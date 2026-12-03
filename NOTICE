@@ -1,0 +1,24 @@
+fission-data
+Copyright 2026 Fission Dev Team
+
+Function ID databases (signatures/fid/)
+----------------------------------------
+The tables are converted, record for record, from Ghidra `.fidb`/`.fidbf`
+Function ID databases by Fission's `pack_fid` (crates/fission-signatures in
+https://github.com/fission-systems/Fission). Validated against Ghidra 12.0.4.
+
+* vs2012_*, vs2015_*, vs2017_*, vs2019_*, vsOlder_* (MSVC runtime libraries):
+  shipped with Ghidra (https://github.com/NationalSecurityAgency/ghidra),
+  Apache License 2.0. source/fid/building_fid.txt and common_symbols_*.txt are
+  Ghidra's own notes on how they were built.
+
+* gcc-*, libc-*, el6.*, el7.*, qt5-el7-*, sigmoid-openssl-*, libsodium-*,
+  SDL-el-*, teskalabs-* (GCC/glibc per architecture, RHEL/CentOS libraries,
+  Qt5, OpenSSL, libsodium, SDL, TeskaLabs):
+  community-built Ghidra FID databases. These were already redistributed in the
+  Fission repository (utils/signatures/fid/) before this repository existed.
+  Their exact upstream and license are NOT yet confirmed; the closest known
+  public source is the threatrack FID generator/repository
+  (https://github.com/threatrack/ghidra-fid-generator). Treat them as
+  third-party data under their upstream terms. Report a provenance correction
+  as an issue.

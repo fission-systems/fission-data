@@ -1,0 +1,32 @@
+name: Release
+
+on:
+  push:
+    tags: ["fid-*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify per-file digests
+        run: cd signatures/fid && sha256sum --check --strict ../../SHA256SUMS.fid
+      - name: Build deterministic archive
+        run: |
+          set -euo pipefail
+          name="fission-${GITHUB_REF_NAME}.tar.gz"
+          tar --sort=name --mtime='2026-01-01 00:00:00 UTC' --owner=0 --group=0 \
+              --numeric-owner --format=gnu -cf - signatures/fid SHA256SUMS.fid NOTICE \
+            | gzip -n -9 > "$name"
+          sha256sum "$name" > "$name.sha256"
+          cat "$name.sha256"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+            --notes "FID databases for Fission. Install with scripts/install-resources.sh from Fission; the digest is pinned in its resources.lock." \
+            fission-${GITHUB_REF_NAME}.tar.gz fission-${GITHUB_REF_NAME}.tar.gz.sha256

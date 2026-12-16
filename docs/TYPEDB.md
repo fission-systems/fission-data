@@ -46,8 +46,11 @@ files are reported as skipped.
 
 Current O0/O2/Os result: 7 checked structs and 129 field offsets pass per
 variant; `config_s` and `static_tree_desc_s` are skipped because they are
-defined in `.c` files. The evaluation workflow preserves this report as a CI
-artifact together with the FunctionDB effectiveness report.
+defined in `.c` files. Prototype accuracy is not part of this benchmark yet.
+`.github/workflows/evaluate.yml` runs TypeDB accuracy as its own
+`typedb-accuracy` job, independent of the `functiondb-effectiveness` job, and
+uploads `typedb-accuracy-report` with `if: always()` so the JSON report is kept
+even when the assertion step fails.
 
 ## Reproduce
 

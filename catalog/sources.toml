@@ -11,7 +11,7 @@ fission_commit = "284ce5ac2a7a47ea520b0782328e6f38ccc24322"
 fission_crate = "fission-signatures"
 packer_binary = "pack_fid"
 rust_version = "1.100.1"
-function_consumer_fission_commit = "7fddeea819372b42a49c274e5f401b3de792aec4"
+function_consumer_fission_commit = "4c1395b8476bba76a53c59672390bb229d6e2026"
 function_toolchain_image = "docker.io/library/gcc:13.3.0@sha256:1d71f0f3450214bef38fe09e6f610fb6cca90cf97b43f4ce845bfc32a4168818"
 function_toolchain_platform = "linux/amd64"
 

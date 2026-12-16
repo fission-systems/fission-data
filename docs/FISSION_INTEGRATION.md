@@ -32,6 +32,10 @@ The first FunctionDB and TypeDB consumer paths are implemented in Fission:
 - `fission_signatures::typedb::TypeDatabase` opens FPK1 kind `21` tables,
   validates `type_id|<json>` records and indexes prototypes by symbol and
   named structs/unions by qualified name.
+- StrongFID and StrongFunctionDb name facts both update generic loader names in
+  `decomp --all` records as well as rendered code signatures, so the O2 FID
+  `gzclose` match no longer appears as a restored-code/unrestored-record miss
+  in the effectiveness benchmark.
 - The decompiler consumes TypeDB prototypes as function-signature hints for
   FunctionDB-identified functions and library call targets. User and debug
   signatures retain precedence; TypeDB fills missing parameter names/types,
@@ -128,9 +132,12 @@ A Fission consumer needs to:
    field-name hints during decompilation, keeping user and debug info
    authoritative.
 4. **Accuracy evaluation** — done for the pinned zlib builds: FunctionDB
-   effectiveness and TypeDB C `_Static_assert` layout checks run in CI, with
-   their JSON reports preserved as artifacts. Cross-toolchain/cross-version
-   generalization remains an open evaluation item.
+   effectiveness and TypeDB C `_Static_assert` layout checks run in independent
+   CI jobs (`functiondb-effectiveness` and `typedb-accuracy`), with their JSON
+   reports preserved as artifacts even on failure. The pinned evaluation
+   Fission commit includes both FunctionDB and TypeDB consumers. Cross-toolchain,
+   cross-version and prototype-accuracy generalization remain open evaluation
+   items.
 
 The `tests/test_typedb.py` extractor tests cover DWARF alignment provenance,
 canonical structural hashing, schema validity and duplicate merging. The

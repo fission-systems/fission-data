@@ -330,11 +330,14 @@ def evaluate_variant(
                 wrong_decomp.append(
                     (address, got, sorted(all_elf_names_by_address.get(address, set())))
                 )
-        expected_unique = sum(
-            1
+        expected_unique_addresses = {
+            address
             for address in gt_addresses
             if len(candidates_by_address.get(address, set())) == 1
-        )
+        }
+        expected_unique = len(expected_unique_addresses)
+        restored_addresses = set(restored)
+        unrestored_unique = sorted(expected_unique_addresses - restored_addresses)
         report["decompiler"] = {
             "functions_decompiled": len(records),
             "expected_restorable_addresses": expected_unique,
@@ -351,6 +354,15 @@ def evaluate_variant(
                     "expected": expected,
                 }
                 for address, got, expected in wrong_decomp[:5]
+            ],
+            "unrestored_unique_samples": [
+                {
+                    "address": hex(address),
+                    "expected": sorted(gt_names_by_address.get(address, set())),
+                    "candidates": sorted(candidates_by_address.get(address, set())),
+                    "got": decomp_names.get(address, ""),
+                }
+                for address in unrestored_unique[:5]
             ],
         }
     return report

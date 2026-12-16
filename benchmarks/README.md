@@ -40,9 +40,12 @@ Pass conditions are reported separately:
 - `--require-strict-precision` makes strict precision a pass requirement;
   otherwise it is reported separately.
 
-The script exits non-zero when `overall_pass` is false. `.github/workflows/evaluate.yml`
-runs this evaluation separately from reproducibility CI and uploads the JSON
-reports as CI artifacts.
+The script exits non-zero when `overall_pass` is false. Its report also records
+`unrestored_unique_samples` (address, expected names, candidate set, observed
+name) when a unique-name match is missing. `.github/workflows/evaluate.yml`
+runs FunctionDB effectiveness and TypeDB layout accuracy as independent jobs,
+so one failing evaluation does not skip the other, and uploads each JSON report
+as a CI artifact even when its evaluation step fails.
 
 ## TypeDB layout accuracy
 
@@ -50,3 +53,5 @@ reports as CI artifacts.
 records (`sizeof`, `_Alignof`, `offsetof`) and compiles them against the pinned
 zlib headers in the pinned GCC container. Result: 7 structs and 129 field
 offsets pass for each of O0/O2/Os; two `.c`-private structs are skipped.
+The evaluate workflow runs it in its own `typedb-accuracy` job and uploads
+`typedb-accuracy-report` with `if: always()` so the report survives failures.

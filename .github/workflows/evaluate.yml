@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 jobs:
-  effectiveness:
+  functiondb-effectiveness:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -39,7 +39,7 @@ jobs:
           rustup toolchain install "${{ steps.pins.outputs.rust_version }}" \
             --profile minimal --no-self-update
           rustup default "${{ steps.pins.outputs.rust_version }}"
-      - name: Build pinned Fission CLI with FunctionDB consumption
+      - name: Build pinned Fission CLI with FunctionDB and TypeDB consumption
         env:
           FISSION_REPO: ${{ steps.pins.outputs.fission_repository }}
           FISSION_COMMIT: ${{ steps.pins.outputs.function_consumer_fission_commit }}
@@ -56,15 +56,27 @@ jobs:
           python3 benchmarks/functiondb_effectiveness.py \
             --fission-cli upstream/Fission/target/debug/fission_cli \
             --report upstream/functiondb-effectiveness.json
+      - name: Upload FunctionDB effectiveness report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: functiondb-effectiveness-report
+          path: upstream/functiondb-effectiveness.json
+          if-no-files-found: warn
+
+  typedb-accuracy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Fetch TypeDB source archive only
+        run: python3 tools/fetch_sources.py --dest upstream/inputs --source-kind source-archive
       - name: Run TypeDB layout accuracy evaluation
         run: python3 benchmarks/typedb_accuracy.py --report upstream/typedb-accuracy.json
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      - name: Upload TypeDB accuracy report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: evaluation-reports
-          path: |
-            upstream/functiondb-effectiveness.json
-            upstream/typedb-accuracy.json
-      - name: Validate catalog and tests
-        run: |
-          python3 tools/validate.py --release
-          python3 -m unittest discover -s tests -v
+          name: typedb-accuracy-report
+          path: upstream/typedb-accuracy.json
+          if-no-files-found: warn

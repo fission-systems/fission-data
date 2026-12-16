@@ -12,13 +12,15 @@ separately so documentation does not overstate what is available.
 | Fission FunctionDB reader + `identify` | yes | Fission PR #2564 | no | n/a |
 | FunctionDB decompiler naming | yes | Fission PR #2564 | no | n/a |
 | Effectiveness benchmark | yes | yes | n/a | n/a |
-| TypeDB layout accuracy benchmark | yes | pending PR | n/a | n/a |
-| Effectiveness evaluation CI + artifact reports | yes (`evaluate.yml`) | pending PR | n/a | n/a |
-| FID freeze CI lock | yes (`catalog/frozen-fid.lock`) | pending PR | n/a | n/a |
-| Cross-database identity model | yes (`docs/DATA_MODEL.md`) | pending PR | n/a | n/a |
-| TypeDB (zlib 1.3.1 O0/O2/Os) | yes | pending PR | no | no |
-| TypeDB runtime distribution (`signatures/types`) | yes | pending PR | no | no |
-| Fission TypeDB reader + prototype/struct hints | yes | pending PR | no | n/a |
+| TypeDB layout accuracy benchmark | yes | yes | n/a | n/a |
+| Effectiveness evaluation CI + artifact reports | yes (`evaluate.yml`) | yes | n/a | n/a |
+| Independent FunctionDB/TypeDB evaluation jobs + failure artifacts | yes (`evaluate.yml`) | yes | n/a | n/a |
+| FID freeze CI lock | yes (`catalog/frozen-fid.lock`) | yes | n/a | n/a |
+| Cross-database identity model | yes (`docs/DATA_MODEL.md`) | yes | n/a | n/a |
+| TypeDB (zlib 1.3.1 O0/O2/Os) | yes | yes | no | no |
+| TypeDB runtime distribution (`signatures/types`) | yes | yes | no | no |
+| Fission TypeDB reader + prototype/struct hints | yes | pending PR (#2572) | no | n/a |
+| Evaluation with FunctionDB + TypeDB consumer (`4c1395b84`) | yes | yes | n/a | n/a |
 | SemanticDB | no | no | no | no |
 
 ## Legacy FID freeze
@@ -47,6 +49,9 @@ replacement's coverage and accuracy are measured and recorded.
 
 The effectiveness benchmark reports strict candidate precision/recall/F1,
 ambiguous-extra candidates, out-of-scope matches, unidentified rate and
-decompiler naming accuracy separately. Current zlib measurements are on the
-same pinned GCC 13.3.0 build used to produce the data; cross-compiler and
-cross-version generalization remains an open evaluation item.
+decompiler naming accuracy separately, including samples for any unique-name
+miss. Current zlib measurements are on the same pinned GCC 13.3.0 build used
+to produce the data; cross-compiler and cross-version generalization remains
+an open evaluation item. The pinned evaluation Fission commit now includes the
+TypeDB prototype/struct-hint consumer as well as FunctionDB and the StrongFid
+record-name fix for O2 `gzclose`.

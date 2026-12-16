@@ -1,0 +1,241 @@
+from __future__ import annotations
+
+import sys
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+
+from semantic_policy import (  # noqa: E402
+    analysis_use,
+    check_review,
+    derive_verification,
+    provably_disjoint,
+)
+from semanticdb import fact_id, fact_sha256  # noqa: E402
+
+SID = "semantic:zlib:1.3.1:deflateInit_"
+AUTHOR = "Claude (Anthropic)"
+
+
+def make_fact(
+    predicate: str,
+    certainty: str,
+    value: object = None,
+    condition: dict | None = None,
+    tag: str | None = None,
+    platforms: tuple[str, ...] = ("linux-x86_64",),
+    author: str = AUTHOR,
+) -> dict:
+    fact = {
+        "predicate": predicate,
+        "certainty": certainty,
+        "value": value,
+        "condition": condition,
+        "scope": {
+            "inputs": "condition" if condition else "all",
+            "platforms": list(platforms),
+            "build_conditions": [],
+        },
+        "evidence": [
+            {
+                "kind": "source",
+                "source": "zlib-1.3.1",
+                "file": "deflate.c",
+                "line_start": 1,
+                "line_end": 2,
+                "sha256": "b" * 64,
+            }
+        ],
+        "author": {"name": author, "kind": "ai-assisted"},
+    }
+    if tag is not None:
+        fact["condition_tag"] = tag
+    fact["fact_id"] = fact_id(SID, fact)
+    fact["fact_sha256"] = fact_sha256(fact)
+    return fact
+
+
+def make_review(fact: dict, decision: str = "approve", **overrides: object) -> dict:
+    review = {
+        "schema_version": 1,
+        "review_id": "r1",
+        "reviewer": {"name": "Alice", "kind": "human", "affiliation": "Example"},
+        "independence": {"authored_reviewed_facts": False, "statement": "Did not author."},
+        "date": "2027-01-05",
+        "method": "source_review",
+        "source": "zlib-1.3.1",
+        "annotation_commit": "a" * 40,
+        "entry": [
+            {
+                "fact_id": fact["fact_id"],
+                "fact_sha256": fact["fact_sha256"],
+                "decision": decision,
+                "comment": "Checked against cited lines.",
+            }
+        ],
+    }
+    review.update(overrides)
+    return review
+
+
+def cond(operand: str, op: str, value: object = None) -> dict:
+    atom: dict = {"return": "value"} if operand == "return" else {"param": operand}
+    atom["op"] = op
+    if value is not None:
+        atom["value"] = value
+    return atom
+
+
+class DisjointnessTests(unittest.TestCase):
+    def test_disjoint_status_codes(self) -> None:
+        a = make_fact("effects.allocation", "must", "heap", cond("return", "eq", "Z_OK"), "ok")
+        b = make_fact("effects.allocation", "never", "heap", cond("return", "ne", "Z_OK"), "fail")
+        self.assertTrue(provably_disjoint(a, b))
+        derive_verification([a, b], [], resolved=True)
+        self.assertEqual(a["verification"]["status"], "unverified")
+        self.assertEqual(b["verification"]["status"], "unverified")
+
+    def test_overlapping_ranges_conflict(self) -> None:
+        a = make_fact("effects.allocation", "must", "heap", cond("level", "ge", 0), "lo")
+        b = make_fact("effects.allocation", "never", "heap", cond("level", "le", 9), "hi")
+        self.assertFalse(provably_disjoint(a, b))
+        derive_verification([a, b], [], resolved=True)
+        for fact in (a, b):
+            self.assertEqual(fact["verification"]["status"], "conflicting")
+            self.assertEqual(fact["analysis_use"], "blocked")
+
+    def test_non_intersecting_ranges_are_disjoint(self) -> None:
+        a = make_fact("effects.allocation", "must", "heap", cond("level", "gt", 9), "hi")
+        b = make_fact("effects.allocation", "never", "heap", cond("level", "le", 9), "lo")
+        self.assertTrue(provably_disjoint(a, b))
+
+    def test_null_checks_are_disjoint(self) -> None:
+        a = make_fact("effects.allocation", "must", "heap", cond("strm", "not_null"), "nn")
+        b = make_fact("effects.allocation", "never", "heap", cond("strm", "is_null"), "n")
+        self.assertTrue(provably_disjoint(a, b))
+
+    def test_any_of_is_never_disjoint(self) -> None:
+        a = make_fact(
+            "effects.allocation", "must", "heap",
+            {"any_of": [cond("return", "eq", "Z_OK")]}, "a",
+        )
+        b = make_fact("effects.allocation", "never", "heap", cond("return", "ne", "Z_OK"), "b")
+        self.assertFalse(provably_disjoint(a, b))
+
+    def test_disjoint_platforms(self) -> None:
+        a = make_fact("effects.allocation", "must", "heap", platforms=("linux-x86_64",))
+        b = make_fact("effects.allocation", "never", "heap", platforms=("windows-x86_64",))
+        self.assertTrue(provably_disjoint(a, b))
+
+    def test_unconditional_overlaps_conditional(self) -> None:
+        a = make_fact("effects.allocation", "never", "heap")
+        b = make_fact("effects.allocation", "must", "heap", cond("return", "eq", "Z_OK"), "ok")
+        derive_verification([a, b], [], resolved=True)
+        self.assertEqual(a["verification"]["status"], "conflicting")
+        self.assertEqual(b["verification"]["status"], "conflicting")
+
+    def test_different_targets_do_not_conflict(self) -> None:
+        a = make_fact("memory.writes", "must", {"target": "param:strm", "extent": "unknown"})
+        b = make_fact("memory.writes", "never", {"target": "param:version", "extent": "unknown"})
+        derive_verification([a, b], [], resolved=True)
+        self.assertEqual(a["verification"]["status"], "unverified")
+
+
+class ReviewTests(unittest.TestCase):
+    def test_valid_human_review_marks_reviewed(self) -> None:
+        fact = make_fact("return.kind", "must", "status_code")
+        review = make_review(fact)
+        errors, warnings = check_review(review, {fact["fact_id"]: fact})
+        self.assertEqual((errors, warnings), ([], []))
+        counters = derive_verification([fact], [review], resolved=True)
+        self.assertEqual(fact["verification"]["status"], "reviewed")
+        self.assertEqual(fact["verification"]["method"], "source_review")
+        self.assertEqual(fact["verification"]["review_ids"], ["r1"])
+        self.assertEqual(fact["verification"]["scope"], fact["scope"])
+        self.assertEqual(fact["analysis_use"], "hint")
+        self.assertEqual(counters, {"stale_reviews": 0, "needs_change": 0})
+
+    def test_stale_review_is_ignored(self) -> None:
+        fact = make_fact("return.kind", "must", "status_code")
+        review = make_review(fact)
+        review["entry"][0]["fact_sha256"] = "0" * 64
+        errors, warnings = check_review(review, {fact["fact_id"]: fact})
+        self.assertEqual(errors, [])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("stale", warnings[0])
+        counters = derive_verification([fact], [review], resolved=True)
+        self.assertEqual(fact["verification"]["status"], "unverified")
+        self.assertEqual(fact["analysis_use"], "blocked")
+        self.assertEqual(counters["stale_reviews"], 1)
+
+    def test_ai_reviewer_is_invalid(self) -> None:
+        fact = make_fact("return.kind", "must", "status_code")
+        review = make_review(fact, reviewer={"name": "Bot", "kind": "ai", "affiliation": ""})
+        errors, _ = check_review(review, {fact["fact_id"]: fact})
+        self.assertTrue(errors)
+        derive_verification([fact], [review], resolved=True)
+        self.assertEqual(fact["verification"]["status"], "unverified")
+
+    def test_self_review_is_invalid(self) -> None:
+        fact = make_fact("return.kind", "must", "status_code")
+        review = make_review(fact, reviewer={"name": AUTHOR, "kind": "human", "affiliation": ""})
+        errors, _ = check_review(review, {fact["fact_id"]: fact})
+        self.assertTrue(any("author" in error for error in errors), errors)
+        derive_verification([fact], [review], resolved=True)
+        self.assertEqual(fact["verification"]["status"], "unverified")
+
+    def test_independence_must_be_declared(self) -> None:
+        fact = make_fact("return.kind", "must", "status_code")
+        review = make_review(fact, independence={"authored_reviewed_facts": True, "statement": ""})
+        errors, _ = check_review(review, {fact["fact_id"]: fact})
+        self.assertTrue(errors)
+
+    def test_unknown_fact_and_bad_commit_are_errors(self) -> None:
+        fact = make_fact("return.kind", "must", "status_code")
+        review = make_review(fact, annotation_commit="HEAD")
+        review["entry"].append(
+            {"fact_id": SID + "#nope", "fact_sha256": "0" * 64, "decision": "approve", "comment": ""}
+        )
+        errors, _ = check_review(review, {fact["fact_id"]: fact})
+        self.assertEqual(len(errors), 2, errors)
+
+    def test_reject_makes_conflicting(self) -> None:
+        fact = make_fact("return.kind", "must", "status_code")
+        derive_verification([fact], [make_review(fact, "reject")], resolved=True)
+        self.assertEqual(fact["verification"]["status"], "conflicting")
+        self.assertEqual(fact["analysis_use"], "blocked")
+
+    def test_needs_change_is_counted(self) -> None:
+        fact = make_fact("return.kind", "must", "status_code")
+        counters = derive_verification([fact], [make_review(fact, "needs_change")], resolved=True)
+        self.assertEqual(fact["verification"]["status"], "unverified")
+        self.assertEqual(counters["needs_change"], 1)
+
+
+class AnalysisUseTests(unittest.TestCase):
+    def test_unresolved_is_blocked(self) -> None:
+        fact = make_fact("return.kind", "must", "status_code")
+        derive_verification([fact], [make_review(fact)], resolved=False)
+        self.assertEqual(fact["verification"]["status"], "reviewed")
+        self.assertEqual(fact["analysis_use"], "blocked")
+
+    def test_unknown_certainty_is_blocked(self) -> None:
+        fact = make_fact("return.kind", "unknown")
+        derive_verification([fact], [make_review(fact)], resolved=True)
+        self.assertEqual(fact["analysis_use"], "blocked")
+
+    def test_tested_scope_must_cover_claim(self) -> None:
+        fact = make_fact("effects.allocation", "never", "heap")
+        narrow = dict(fact["scope"], inputs="condition")
+        fact["verification"] = {"status": "tested", "method": "harness", "scope": narrow, "review_ids": []}
+        self.assertEqual(analysis_use(fact, resolved=True), "blocked")
+        fact["verification"]["scope"] = dict(fact["scope"])
+        self.assertEqual(analysis_use(fact, resolved=True), "scoped")
+        fact["verification"]["scope"] = dict(fact["scope"], platforms=["windows-x86_64"])
+        self.assertEqual(analysis_use(fact, resolved=True), "blocked")
+
+
+if __name__ == "__main__":
+    unittest.main()

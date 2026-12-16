@@ -147,7 +147,7 @@ FreshBench identifiers or paths (section 11).
 | TypeDB | What is the program's structured type and ABI layout? | Structured type expressions, nominal definitions, generic type instantiations, layout, prototypes, vtable/RTTI/interface/drop descriptors, structural and layout hashes | Function code identity, mangling strings, runtime traces |
 | SemanticDB | What does a function or API declaratively do? | Per-fact behavior claims, conditions, scope, evidence, review state | Instruction semantics, call-shape implementation, observed traces, compiler transforms |
 | ProvenanceDB | Where did every artifact and fact come from, and what is its trust state? | Evidence objects, derivations, license binding, attestations, review/test/proof records, trust materialization inputs | Semantic values themselves |
-| RuntimeDB | What was observed when this fixture executed? | Inputs/fixture digest, environment, build refs, trace/output/state observations, sanitizer results, replay records | General "always true" semantic claims, static runtime layout knowledge |
+| RuntimeDB | What was observed when this fixture executed? | Inputs/fixture digest, environment, build refs, layered raw/normalized observations, observation contracts, sanitizer results, replay records | General "always true" semantic claims, static runtime layout knowledge |
 | CompilerDB | Which toolchain, ABI and build produced this artifact? | Compiler identity, language/version, target triple, ABI identity, flags, build graph, toolchain digests, reproducibility fingerprints | Library meaning, symbol ownership |
 | LibraryDB | Which package, version and variant does knowledge belong to? | Package/version identity, components, dependencies, public surface inventory, variants, license bindings, language ecosystem and edition/runtime line | Individual code fingerprints or binary addresses |
 | PatternDB | Which reusable structural features can nominate a candidate? | Pattern rules (bytes/masked bytes/IR/CFG/function-start), language/compiler/runtime detection evidence, applicability, positive/negative fixture results | Canonical entity identity; a match is only a candidate |
@@ -178,22 +178,24 @@ LibraryDB ──> CompilerDB ──> FunctionDB <──reports── SymbolDB
 RuntimeDB ──executes──> CompilerDB build + LibraryDB variant + fixture digest
 ```
 
-Allowed reference directions are acyclic at the release gate except for the
-explicitly typed candidate or observation links:
+Two graphs are validated separately: the **generation/build dependency graph**
+that determines how the release is produced and owned, and the **knowledge
+relation graph** that describes entities and their facts. Only the first is
+globally acyclic; knowledge relations may contain cycles where the domain means
+them (recursive types, symbol association, observation links).
+
+Generation/ownership rules (must be a DAG at the release gate):
 
 - LibraryDB is referenced by all dataset-bearing domains; it does not reference
   FunctionDB/TypeDB/SemanticDB.
 - CompilerDB references LibraryDB and sources; it does not reference semantic
   claims.
-- FunctionDB references SymbolDB definitions/instances/symbols, CompilerDB
-  builds, LibraryDB packages.
-- SymbolDB relation records reference FunctionDB definition/instance entities
-  and TypeDB type entities, and own the name/mangling mapping. A FunctionDB
-  implementation carries the corresponding `symbol_ref`, `definition_ref` and
-  `instance_ref`; the two directions are validated as one bidirectional
-  mapping, not duplicated strings.
-- TypeDB references SymbolDB symbols, LibraryDB and CompilerDB, and FunctionDB
-  associated implementations.
+- FunctionDB owns callable definitions/instances/implementations and references
+  CompilerDB builds and LibraryDB packages.
+- SymbolDB owns name/mangling and definition↔instance relation records for
+  callables and types; its records reference FunctionDB and TypeDB entity IDs.
+- TypeDB owns type entities, references CompilerDB/LibraryDB, and references
+  associated FunctionDB implementations.
 - SemanticDB references SymbolDB entities, FunctionDB definitions/instances,
   TypeDB prototypes/types and CompilerDB build conditions.
 - PatternDB references evidence, fixtures and positive/negative entities; its
@@ -202,8 +204,28 @@ explicitly typed candidate or observation links:
 - RuntimeDB references FunctionDB implementations, CompilerDB builds,
   LibraryDB variants and fixtures; it does not reference SemanticDB claims as
   proof of an observation (evidence links go through ProvenanceDB).
-- ProvenanceDB and trust are cross-cutting; every domain references evidence
-  and attestations, and ProvenanceDB references artifacts by digest.
+- ProvenanceDB and trust are cross-cutting. Evidence derivation and attestation
+  target edges are acyclic; attestations never derive from the records or trust
+  values they support (section 3).
+
+Reference-edge policy (enforced per edge label, not as a global cycle ban):
+
+| Relation kind | Cycle policy | Validation |
+|---|---|---|
+| Build / toolchain dependency, dataset ownership, provenance derivation | Forbidden | topological closure; any cycle is a release failure |
+| Attestation → claim/evidence target | Forbidden (attestation itself is not a claim input) | claim hash excludes trust and attestations; section 3 |
+| Symbol association (FunctionDB/SymbolDB implementation, definition/instance/symbol refs) | Allowed as one bidirectional mapping | both directions resolve to the same pair; no unmatched one-sided refs; no identity creation from ambiguity |
+| Generic definition → instance, type instantiation expansion | Allowed between entities; expansion edges must be well-founded | instantiation arguments match canonical definition parameters; recursive instantiation must pass through a nominal/indirection boundary; no infinite structural expansion |
+| Recursive type reference (struct/class/enum/interface referring to itself or mutually) | Allowed by pointer/reference/indirection; by-value containment cycles forbidden unless the pack proves zero-size legal | layout validator builds by-value containment graph and rejects infinite-size cycles; recursion depth bounded and reported |
+| Semantic/type knowledge references (for example callbacks, aliases, trait implementations) | Allowed | references resolve; domain-specific validation rules apply; no build-order dependency is implied |
+| Runtime observation links to build/function/fixture | Allowed | refs resolve; observations never act as semantic proof |
+| Pattern candidate match links | Allowed | matches resolve but never create canonical identity or alter FunctionDB ownership |
+
+The generation graph produces datasets in dependency order (for example
+LibraryDB and CompilerDB before datasets that reference build IDs). Knowledge
+relations are validated after all records exist and use their own edge
+policies, so a bidirectional FunctionDB↔SymbolDB mapping or a recursive type
+is valid while a build-dependency cycle is fatal.
 
 ---
 
@@ -216,9 +238,9 @@ schemas with language-pack extensions.
 {
   "schema": "fission-kb/functions/2",
   "domain": "function",
-  "entity_id": "function:zlib:1.3.1:linux-x86_64:deflate.o:deflate",
-  "record_id": "function:zlib:1.3.1:linux-x86_64:deflate.o:deflate",
-  "record_sha256": "<JCS SHA-256>",
+  "entity_id": "fnimpl:zlib:1.3.1:sha256:<implementation-key-digest>",
+  "record_id": "fnimpl:zlib:1.3.1:sha256:<implementation-key-digest>",
+  "legacy_ids": ["function:zlib:1.3.1:linux-x86_64:deflate.o:deflate"],
   "dataset_id": "functions/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2",
   "language": "c",
   "library_ref": "library:native:zlib:1.3.1",
@@ -227,41 +249,69 @@ schemas with language-pack extensions.
     "platforms": ["linux-x86_64"],
     "architectures": ["x86_64"],
     "abis": ["sysv"],
-    "build_refs": ["build:zlib:1.3.1:linux-x86_64:gcc-13.3.0:O2"]
+    "build_refs": ["build:zlib:1.3.1:sha256:<build-spec-digest>"]
   },
   "payload": {},
   "evidence_refs": ["evidence:source:sha256:..."],
-  "attestation_refs": ["attestation:review:sha256:..."],
+  "attestation_refs": ["attestation:test:sha256:..."],
   "trust": {
     "origin": "source_verified",
     "derivation": "deterministic_generated",
     "verification": "tested",
     "consumer_policy": "hint"
-  }
+  },
+  "claim_sha256": "<JCS claim SHA-256>",
+  "record_sha256": "<JCS final-record SHA-256>"
 }
 ```
 
 Rules:
 
 1. **Authored vs derived.** `schema`, `domain`, ids, `dataset_id`, `language`,
-   `applicability`, `payload`, `evidence_refs`, `attestation_refs` are authored
-   or build-derived inputs. `record_sha256` and `trust` are derived by the
-   builder from the canonical record and ProvenanceDB attestations. A validator
-   rejects authored `trust`, `record_sha256`, `verification` or
-   `consumer_policy` fields. This extends SemanticDB's existing rule.
-2. **Record hash.** v2 hashes use RFC 8785 JSON Canonicalization Scheme (JCS)
-   over the record without `record_sha256`. The hash covers identity, dataset,
-   applicability, payload, language and evidence refs; attestation refs are
-   excluded so adding evidence does not stale unrelated hashes. Fact-level
-   hashes inside SemanticDB remain defined by `SEMANTIC_MODEL.md` and are
-   recomputed over JCS-encoded fact inputs in v2; the v1→v2 migration records
-   both legacy canonical and JCS hashes in a migration manifest so existing
-   review bindings are not silently reinterpreted.
+   `applicability`, `payload`, `evidence_refs` are authored or build-derived
+   inputs. `attestation_refs` is materialized as the sorted set of applicable
+   ProvenanceDB attestation IDs (attestations are the source of truth).
+   `claim_sha256`, `trust` and `record_sha256` are derived by the builder. A
+   validator rejects authored `trust`, `claim_sha256`, `record_sha256`,
+   `verification` or `consumer_policy` fields. This extends SemanticDB's
+   existing rule.
+2. **Three hashes, no cycle.** All hashes use RFC 8785 JSON Canonicalization
+   Scheme (JCS) bytes. The preimages are distinct:
+   - `claim_sha256 = SHA-256(JCS({schema, domain, entity_id, record_id,
+     dataset_id, language, library_ref, applicability, payload,
+     evidence_refs}))`. `evidence_refs` is sorted and de-duplicated. It excludes
+     `attestation_refs`, `trust`, `claim_sha256` and `record_sha256`. For
+     fact-structured domains the domain defines a fact-level claim hash
+     (`fact_sha256` in SemanticDB, computed from fact claim inputs only,
+     excluding author and derived fields); the record claim covers the sorted
+     fact hashes and record claim inputs. Attestations bind to claim/fact
+     hashes, never to `record_sha256` or `trust`.
+   - `attestation_sha256 = SHA-256(JCS(attestation body))`, where the body
+     contains kind, target claim/fact hash, normative ruleset hashes (pack,
+     schema and policy versions), evidence/reviewer/proof references, result
+     and deterministic metadata. The attestation ID is
+     `attestation:<kind>:sha256:<attestation_sha256>`. Attestations cannot
+     reference the record whose trust they help derive; review records that
+     historically referenced record hashes are migrated to target claim hashes
+     with an explicit migration binding.
+   - `record_sha256 = SHA-256(JCS(final record with record_sha256 omitted))`.
+     It covers claim fields, sorted `attestation_refs`, `claim_sha256` and
+     materialized `trust`. Adding an attestation changes the record digest and
+     trust without invalidating earlier attestations; changing a claim changes
+     `claim_sha256` and makes attestations for the old claim stale.
+   - SemanticDB v1 hash definitions in `SEMANTIC_MODEL.md` are preserved as a
+     migration input: the migration records both legacy canonical and JCS
+     hashes in a migration manifest and re-binds reviews only to the recomputed
+     v2 claim/fact hashes, never silently reinterpreting existing reviews as
+     valid for a changed preimage.
 3. **Entity vs revision.** `entity_id` is stable across releases and dataset
    revisions. `record_id` identifies a revision where a domain can have more
    than one record for an entity (for example platform-scoped records); v2
    defaults `record_id == entity_id` and requires a domain-defined discriminator
    only where needed. `record_sha256` identifies the exact record bytes.
+   `legacy_ids` holds v1 identifiers that map to the v2 entity; migration
+   records the dataset scope of ambiguous legacy mappings so a legacy ID is
+   never resolved across builds to an arbitrary implementation.
 4. **Language.** `language` is one of `c`, `cpp`, `rust`, `go` for
    language-specific records. Domain records that describe shared artifacts
    (for example a GCC container build) use `language: "multi"` and enumerate
@@ -274,10 +324,13 @@ Rules:
    with documented meaning per domain. Build refs must resolve to CompilerDB.
 6. **Legacy compatibility.** v1 schemas and records remain readable. A v1
    record is mapped to the v2 envelope by a deterministic migration with a
-   recorded mapping version; the v2 record preserves the v1 `function_id`,
-   `type_id` or `semantic_id` unchanged as `entity_id`. New v2 fields (language,
-   structured type expressions, trust axes) are additive where possible; FPK
-   kind 20/21/22 remain valid.
+   recorded mapping version; the v1 `function_id`, `type_id` or `semantic_id`
+   is preserved as a `legacy_id` (and as the v2 identity itself where the v1
+   identity is already unique, as for semantic records). New v2 fields
+   (language, structured type expressions, trust axes) are additive where
+   possible; FPK kinds 20/21/22 remain valid. Reader compatibility with v2
+   records inside those kinds is a Fission consumer requirement, not assumed
+   from the kind number alone (section 9).
 
 ### Trust model
 
@@ -295,11 +348,28 @@ semantic accuracy:
   (SemanticDB and any future fact-structured domain), per fact. Record trust
   for a fact-structured record is the conservative aggregation of its facts and
   never upgrades an unverified fact.
-- Attestations are immutable ProvenanceDB objects targeting a record or fact
-  hash and a normative ruleset hash (pack version, schema version, review
-  policy). Changing a claim, its evidence, or a normative pack rule makes an
-  attestation stale; stale attestations do not contribute to trust and block
-  release when the fact is required for completion claims.
+- Attestations are immutable ProvenanceDB objects targeting a claim or fact
+  hash (`claim_sha256`/`fact_sha256`) and a normative ruleset hash (pack
+  version, schema version, review policy). They never target `record_sha256`
+  or a trust value. Changing a claim, its evidence, or a normative pack rule
+  makes an attestation stale; stale attestations do not contribute to trust and
+  block release when the fact is required for completion claims.
+- Trust materialization is a deterministic function of the valid current
+  attestations, origin/license inputs and conflict analysis. It is not an
+  authored input and does not feed back into any attestation target.
+- **Knowledge conflict policy.** When independent records/facts make
+  incompatible claims about the same target (for example two sources give
+  different layout sizes or semantic effects), the builder never selects one
+  by ordering or source priority. It preserves all conflicting claims, marks
+  the target `verification = conflicting` and `consumer_policy = blocked`, and
+  records a conflict set in ProvenanceDB referencing the conflicting claim
+  hashes and evidence. Conflict resolution requires an explicit adjudication
+  attestation that names the superseded claims and the accepted claim; the
+  superseded claims remain in history with their status, and the adjudication
+  is subject to the same hash/ruleset binding. Conflicts that involve a claim
+  required for a release completion cell fail that cell until adjudicated.
+  Absence or inability to resolve a conflict is never treated as agreement.
+  This generalizes the existing SemanticDB verification/conflict policy.
 - A source-verified artifact can still contain `ai_assisted` + `unverified` +
   `blocked` facts. An observation in RuntimeDB is `measured` and verifies
   itself as an observation, not as a universal semantic claim.
@@ -313,32 +383,39 @@ semantic accuracy:
 
 ### Identity namespaces
 
-Existing v1 identifiers remain canonical:
+Existing v1 identifiers remain readable and are preserved as compatibility
+references or unchanged identities where they were already unique:
 
 ```text
-function:<library>:<version>:<platform>:<object>:<symbol>
-type:<library>:<version>:<platform>:<kind>:<qualified-name>
-semantic:<library>:<version>:<symbol>
+function:<library>:<version>:<platform>:<object>:<symbol>   # v1 build implementation alias
+type:<library>:<version>:<platform>:<kind>:<qualified-name> # v1 type entity
+semantic:<library>:<version>:<symbol>                      # v1 semantic record
 ```
 
-New namespaces extend the same scheme. Segments use the existing safe charset;
-qualified names and symbols use percent-encoding for `:`, `%`, `/` and control
-characters so an ID parses unambiguously. Namespaces:
+A v1 `function:` ID does not include compiler/optimization/build and does not
+uniquely identify an implementation across builds. v2 therefore uses explicit
+canonical keys below; v1 IDs are carried as `legacy_ids` and resolved only
+through a dataset-scoped compatibility index in the release manifest.
+
+Segments use the existing safe charset; qualified names and symbols use
+percent-encoding for `:`, `%`, `/` and control characters so an ID parses
+unambiguously. New namespaces:
 
 ```text
-# FunctionDB callable entities (build-independent)
-fndef:<library>:<version>:<language>:<qualified-callable-name>
-fninst:<library>:<version>:<fndef-sha256-prefix>:<type-args-sha256>
+# FunctionDB callable identities (all keys are pack-canonical SHA-256 digests)
+fndef:<library>:<version>:<language>:sha256:<declaration-key-sha256>
+fninst:<library>:<version>:<language>:sha256:<instance-key-sha256>
+fnimpl:<library>:<version>:<language>:sha256:<implementation-key-sha256>
 
 # SymbolDB names, definitions and instance relations
 symbol:<library>:<version>:<scheme>:<mangled-sha256>
-symdef:<library>:<version>:<language>:<definition-sha256>
-syminst:<library>:<version>:<symdef-sha256-prefix>:<canonical-instance-sha256>
+symdef:<library>:<version>:<language>:sha256:<definition-relation-key-sha256>
+syminst:<library>:<version>:<language>:sha256:<instance-relation-key-sha256>
 
 # LibraryDB, CompilerDB
 library:<ecosystem-or-native>:<name>:<version>
-compiler:<family>:<version>:<target-triple>
-build:<library>:<version>:<platform>:<compiler-version>:<variant>
+compiler:<family>:sha256:<compiler-descriptor-sha256>
+build:<library>:<version>:sha256:<build-spec-sha256>
 
 # ProvenanceDB, RuntimeDB, PatternDB
 evidence:<kind>:sha256:<digest>
@@ -347,32 +424,87 @@ runtime:<library>:<version>:<scenario>:<execution-id>
 pattern:<scope>:<kind>:<stable-name>
 ```
 
+Display names, human-readable compiler versions and build variants are record
+fields, not identity keys. They can be corrected without changing identity;
+two objects that share a display version but differ in descriptor never collide.
+
+### Canonical keys
+
+Every key preimage is a pack-versioned canonical JSON object hashed with JCS
+SHA-256. A key digest is 64 lowercase hexadecimal characters; no truncation is
+used for canonical identities.
+
+- **Declaration key (`fndef`).** Normalized source-level declaration identity:
+  language and pack version; declaration kind (function, method, trait method,
+  constructor, destructor, operator); canonical module/namespace/class/trait/
+  impl parent path; unqualified source name; normalized parameter types, return
+  type and variadic marker; cv/ref/qualifiers; generic parameter list with kind
+  (type/const/lifetime) and constraints alpha-renamed by position; language
+  attributes that affect identity (for example Rust impl self type, Go receiver
+  type). File-local/internal-linkage definitions include the canonical
+  translation-unit/source identity in their scope. Overloaded C++ functions
+  differ in parameters/qualifiers; Rust trait impl methods differ by trait and
+  self type; Go methods differ by receiver type. Names alone are never the key.
+- **Instance key (`fninst`).** `fndef` identity plus canonical generic
+  arguments. Arguments are typed and canonicalized by the pack: types by
+  structural identity, Rust const generics and C++ non-type template arguments
+  by type plus canonical value/expression encoding (arbitrary-precision
+  integers, typed values, symbolic references for pack-defined non-scalar
+  expressions), never by a mangled string or display name. The key is
+  independent of alpha-renaming of the definition's generic parameters.
+  Non-generic callables have an instance with the canonical empty argument
+  list. Generic definitions and their instances are distinct entities.
+- **Compiler descriptor key (`compiler`).** Canonical descriptor containing
+  compiler family (globally unique registered id, including forks), version
+  and build/vendor/patch identity, target triple, frontend/backend
+  identification and executable/package digests. Two compilers with the same
+  version string have different descriptors and IDs.
+- **Build key (`build`).** Canonical build specification containing library,
+  source revision, target OS/architecture, ABI, compiler descriptor ID, fully
+  normalized ordered flags and codegen options (optimization, LTO, PIE,
+  sanitizer, debug info, target features), and toolchain/container digest where
+  it can affect artifact bytes. Same compiler variant names therefore never
+  merge across different flags, compilers or ABI settings.
+- **Implementation key (`fnimpl`).** `fninst` identity, `build` identity and an
+  implementation discriminator: object/translation-unit/module, section,
+  symbol and linkage/binding, occurrence index for duplicate or locally cloned
+  bodies, and code identity hashes (`code_sha256`,
+  `normalized_code_sha256`). The discriminator separates multiple code bodies
+  for one instance even inside one build (duplicate COMDAT, local clones, ICF
+  aliases with distinct symbol ownership) and all implementations across
+  builds. Every v2 implementation record carries `fnimpl` as `entity_id`.
+
 ### Callable layers
 
-The three callable layers are distinct entities:
+The three callable layers are distinct entities, plus the legacy alias:
 
 | Layer | ID | Identity basis | Owner |
 |---|---|---|---|
-| Definition | `fndef:` | Language-level declared callable (function, method, trait method, generic origin) independent of build | FunctionDB entity; name and mangling relations in SymbolDB |
-| Instance | `fninst:` | Definition plus canonical normalized type arguments; non-generic callables have an instance with empty type arguments only when an instance record is needed for an indirect call or function pointer; otherwise definition is directly realized | FunctionDB entity; mangling and definition↔instance relation in SymbolDB |
-| Build implementation | `function:` (existing) | Concrete object file, symbol and build producing code; preserves the existing v1 ID and code hashes | FunctionDB |
+| Definition | `fndef:` | Pack-normalized language-level declaration independent of build; overloads and generic origins are distinct by key | FunctionDB entity; `symdef` name/mangling relation owned by SymbolDB |
+| Instance | `fninst:` | Definition key plus canonical typed generic arguments (empty list for non-generic callables) | FunctionDB entity; `syminst` definition↔instance relation and mangling owned by SymbolDB |
+| Build implementation | `fnimpl:` | Instance key + build ID + object/symbol/occurrence/code discriminator; unique across builds and datasets | FunctionDB |
+| Legacy alias | `function:` (v1) | Original v1 build-scoped identifier, not globally unique; mapped through dataset-scoped compatibility records | Migration metadata; never used as a v2 canonical reference |
 
-Every v2 FunctionDB implementation references exactly one SymbolDB
-`symdef:`/`syminst:` pair (or a documented `unresolved` state) and at most one
-FunctionDB `fndef:`/`fninst:` realization. Multiple implementations of the same
-instance across optimization levels, compiler versions, platforms or duplicate
-code symbols are separate `function:` records. Generic monomorphizations are
-separate `fninst:` entities with canonical type-argument hashes, never inferred
-from a symbol string alone; SymbolDB records the mangled-symbol evidence and
-definition↔instance relation, while FunctionDB records the code identity.
+Every v2 FunctionDB implementation references exactly one `fninst:` and its
+`fndef:`, one SymbolDB `syminst:`/`symdef:` relation pair (or a documented
+`unresolved` state), its CompilerDB build ID and LibraryDB package. Multiple
+implementations of the same instance across optimization levels, compiler
+versions, platforms, duplicate code symbols or local clones are separate
+`fnimpl:` records. Generic monomorphizations are separate `fninst:` entities
+whose arguments come from canonical type/value normalization, never inferred
+from a symbol string alone. SymbolDB records the mangled-symbol evidence and
+definition↔instance relation, while FunctionDB records code identity.
 Demangling is a SymbolDB capability: records carry the scheme (`itanium`,
 `msvc`, `rust-legacy`, `rust-v0`, `go`, `c-plain`, `unspecified`), mangled and
 canonical forms, and evidence for any inferred mapping. A failed or ambiguous
-demangling never invents a definition link.
+demangling never invents a definition link, and a successful demangle is cross-
+checked against the canonical declaration/instance key before linking.
 
 Type identity follows the same principle: TypeDB owns nominal and instantiated
-type entities (`type:` preserved; generic type instances use the existing
-`kind` segment extended with pack-defined kinds), and SymbolDB owns the mangled
+type entities (`type:` preserved for v1-compatible nominal identities; generic
+type instances use the existing `kind` segment extended with pack-defined kinds
+and canonical argument hashes; layout-specific records carry a build/layout
+`record_id` while sharing the structural entity), and SymbolDB owns the mangled
 name forms that refer to them. Structural identity and layout identity are
 separate hashes:
 
@@ -393,26 +525,30 @@ be declared as an external ref with a pinned digest and reason. Dangling
 references fail the release gate. Required checks include:
 
 ```text
-FunctionDB.symbol_ref              -> SymbolDB symbol
-FunctionDB.definition_ref          -> FunctionDB fndef / SymbolDB symdef
-FunctionDB.instance_ref            -> FunctionDB fninst / SymbolDB syminst
-FunctionDB.build_ref               -> CompilerDB build
-TypeDB.associated_function_ids     -> FunctionDB function
+FunctionDB.symbol_ref              -> SymbolDB symbol / syminst / symdef
+FunctionDB.instance_ref            -> FunctionDB fninst (which references fndef)
+FunctionDB.definition_ref          -> FunctionDB fndef (derived from instance_ref)
+FunctionDB.build_ref               -> CompilerDB build (which references compiler)
+TypeDB.associated_function_ids     -> FunctionDB fnimpl
 TypeDB.symbol_refs                 -> SymbolDB symbol
 TypeDB.layout.applicability        -> CompilerDB ABI/build + pack version
-SemanticDB.references              -> FunctionDB function/instance, TypeDB type, SymbolDB symbol
-RuntimeDB.function_ref/build_ref   -> FunctionDB function + CompilerDB build
+SemanticDB.references              -> FunctionDB fninst/fndef/fnimpl, TypeDB type, SymbolDB symbol
+RuntimeDB.function_ref/build_ref   -> FunctionDB fnimpl + CompilerDB build
 PatternDB.validation.matches[*]    -> FunctionDB/SymbolDB/TypeDB/LibraryDB entity
-SymbolDB.definition/instance links -> FunctionDB fndef/fninst, TypeDB type
+SymbolDB symdef/syminst links      -> FunctionDB fndef/fninst, TypeDB type
+Legacy aliases (function:/type:)   -> dataset-scoped v2 entity via manifest compat index
 All library_ref                    -> LibraryDB library
 All evidence_refs                  -> ProvenanceDB evidence
 All attestation_refs               -> ProvenanceDB attestation
-SemanticDB / fact-level claims     -> matching fact_sha256 / record_sha256
+Attestation targets                -> matching claim_sha256 / fact_sha256
 ```
 
 References name entities by ID, never embed the target's payload. The validator
 runs closure checks within a domain, across all nine domains, and against the
-release manifest artifact digests.
+release manifest artifact digests, and applies the per-edge cycle rules from
+section 2. Bidirectional SymbolDB↔FunctionDB/TypeDB associations are checked as
+one relation, recursive types are checked by the layout containment validator,
+and generation/evidence/attestation derivation edges are checked as a DAG.
 
 ---
 
@@ -537,22 +673,46 @@ Collection rules:
   SHA-256, matching SemanticDB policy. AI-assisted annotations remain
   `ai_assisted`/`unverified`/`blocked` until independent human review binds a
   new attestation to the fact hash.
-- RuntimeDB executes scenarios in a pinned environment and records fixture
-  digest, argv/env, exit/output hashes, observed state/lifecycle events,
-  sanitizer results, runner version and build refs. Observations are
-  reproducible by rerunning the scenario; nondeterminism is recorded as an
-  observation property and cannot be promoted to a semantic claim.
+- RuntimeDB executes scenarios in a pinned environment and separates
+  observations into three layers so nondeterminism does not conflict with
+  reproducibility:
+  1. **Raw observation.** The immutable, content-addressed execution artifact:
+     raw trace/output, sanitizer log, runner metadata and environment. It is
+     preserved verbatim for audit and evidence; it may contain ASLR addresses,
+     pids, timestamps, scheduling order and goroutine/task IDs, and is not
+     required to be byte-identical across runs. Its digest provides integrity,
+     not reproducibility of values.
+  2. **Normalized observation.** A deterministic canonical record derived from
+     a raw artifact and a pinned normalizer id/version. Nondeterministic fields
+     are projected by declared domain rules (symbolized or relative addresses,
+     timestamps relative to scenario start or removed, pids/paths canonicalized,
+     scheduling events sorted within declared partial-order groups, bounded
+     resource observations); the normalization function is deterministic for
+     the same raw bytes and normalizer rules. Normalized records do not claim
+     that a new run produces the same raw bytes.
+  3. **Observation contract.** A named, versioned equivalence predicate over
+     observations that a replay must satisfy: exit status, output hashes,
+     required event sequence or partial order, sanitizer outcomes, lifecycle
+     state transitions, and bounded ranges where appropriate. Scenario,
+     environment pins, build refs, normalizer version and contract id/version
+     are deterministic inputs; replay passes by contract equivalence, never by
+     raw trace byte equality.
+  Observations are `measured` evidence and cannot be promoted to universal
+  semantic claims. Raw artifacts and reports stay in the metadata archive;
+  compact normalized records and contracts needed at runtime may ship in
+  RuntimeDB FPK tables.
 - PatternDB patterns include producer, applicability, positive and negative
   fixture refs, and false-positive/false-negative reports. A match is a
   candidate; FunctionDB identity remains authoritative.
 - Validation stages are separate jobs: static contract validation (schemas,
   JCS hashes, ordering, FPK equivalence, references, licenses, forbidden
-  authored trust fields), deterministic rebuild equality, accuracy/trust gates
-  (per-language layout/identity/recovery benchmarks, review policy, runtime
-  fixture replay, pattern fixtures, symbol reconciliation), and consumer E2E.
-  Report artifacts are uploaded even on failure. Existing FunctionDB and
-  TypeDB benchmark coverage is not reduced; cross-version/compiler claims may
-  only be made from completed evaluations.
+  authored trust fields), deterministic rebuild equality for static generated
+  artifacts, RuntimeDB normalization determinism plus observation-contract
+  replay equivalence, accuracy/trust gates (per-language layout/identity/
+  recovery benchmarks, review policy, runtime fixture replay, pattern fixtures,
+  symbol reconciliation), and consumer E2E. Report artifacts are uploaded even
+  on failure. Existing FunctionDB and TypeDB benchmark coverage is not reduced;
+  cross-version/compiler claims may only be made from completed evaluations.
 
 ---
 
@@ -648,6 +808,33 @@ installed later from a separate URL; all nine belong to one generation. Logical
 pack files may be split within one archive, but the installer never mixes
 versions.
 
+### Installer and reader prerequisites for FKB 1.0.0
+
+The current Fission installer accepts only `signatures/*`, `SHA256SUMS.*` and
+`NOTICE` and the current release flow uses gzip tar archives. Therefore the
+existing installer cannot install a generation containing `fission-kb.json` or
+a `tar.zst` archive, and existing Fission readers for kinds 20/21/22 are not
+guaranteed to parse envelope v2 rows. These are blocking prerequisites for FKB
+1.0.0, not optional follow-ups:
+
+- Fission's installer must accept `tar.zst` runtime archives (or both
+  compression formats with codec selected from the pinned artifact), accept
+  and verify the top-level `fission-kb.json` generation manifest, support the
+  manifest/schema/kind version checks, install into an immutable generation
+  directory and activate it atomically with rollback and idempotent reinstall.
+- The Fission pinned consumer must read envelope v2 for kinds 20/21/22 while
+  retaining v1 readers, or a release must include a separately tested legacy
+  projection. No implicit v1-reader compatibility is claimed from reusing a
+  kind number. Old Fission without these changes continues to use `fid-1` and
+  `functiondb-1` and must reject or ignore `fkb-1.0.0` cleanly rather than
+  partially loading it.
+- The concrete Fission commit implementing these capabilities is pinned as the
+  manifest's `consumer_baseline` (full SHA) and tested before the tag; the
+  compatibility matrix separately proves old Fission + old releases keep
+  working. The new archive's `SHA256SUMS` covers internal artifacts and never
+  itself or the outer archive; the outer digest lives in the distribution
+  manifest outside the archive (section 12).
+
 ---
 
 ## 9. Fission consumer API contract
@@ -711,14 +898,42 @@ Installation semantics:
 - `resources.lock` pins one KB generation (tag, archive SHA-256, URL) while
   retaining old entries where needed for old binaries. The installer keeps
   double verification: outer archive hash and internal artifact/pack checksums.
-  The existing `signatures/*`, `SHA256SUMS.*`, `NOTICE` installer allowlist is
-  preserved; extending it is a separate Fission decision.
+  The Fission installer allowlist and extraction support are extended as a
+  prerequisite for FKB 1.0.0 to accept top-level `fission-kb.json` and `tar.zst`
+  archives (section 8); the legacy allowlist stays valid for old archives.
+
+### Query performance contract
+
+The consumer contract includes measurable performance budgets so large Rust/Go
+standard-library coverage cannot silently make discovery or lookup unusable.
+All measurements use a pinned reference runner (documented in tests/manifest:
+CPU, memory, OS, Fission consumer commit, data on local disk), report the KB
+version and table sizes, and are gated in CI on representative datasets with
+large synthetic row counts in addition to the small 1.0.0 corpus:
+
+| Metric | Measurement | Initial 1.0.0 budget |
+|---|---|---|
+| Cold generation verification + index open | full manifest hash verification, all nine domain tables opened, caches dropped | recorded per release and must stay within 20% of the `fkb-1.0.0` baseline on the reference runner; no untracked regression in MINOR releases without justification in the manifest |
+| Cold query latency | first lookup after open for function hash, symbol, type and semantic query | p95 ≤ 50 ms on the reference runner for tables up to 1M records |
+| Warm query latency | repeated lookups after warm cache | function/symbol/type p95 ≤ 5 ms; semantic query with trust filter p95 ≤ 10 ms up to 1M records |
+| Peak resident memory | process RSS after loading metadata and running the standard query mix | ≤ index/mapped data size + 64 MiB overhead; no full-table materialization for point lookups |
+| Index size overhead | FPK table bytes, hash index bytes and manifest bytes versus canonical JSONL bytes | reported per domain; sparse/keyed indexes must not exceed 25% overhead of the compressed FPK payload unless a domain-specific size justification is in the manifest |
+| Concurrent lookups | 8 concurrent readers on the standard query mix | no errors/deadlocks; aggregate throughput at least linear within 2× single-reader rate on the reference runner and memory remains bounded |
+| Semantic trust filter | filtered query with blocked facts present | within the warm semantic budget; must not scan all fact rows for a point entity when an entity index exists |
+
+Budgets are evaluated as release gates and reported as artifacts; a lower
+budget requires a manifest-approved baseline update, not only a benchmark note.
+Exact numbers are calibrated against the pinned runner during Phase 0 and
+frozen before the consumer E2E gate, but cannot be relaxed silently after the
+1.0.0 baseline is recorded.
 
 Consumer compatibility matrix: manifest schema, query result shapes and FPK
 kind support use explicit minimum consumer versions in the manifest. A release
 gate tests old Fission + old release, new Fission + old release, and new
 Fission + new KB, and verifies environment behaviour with checkout-local
-authoring files hidden.
+authoring files hidden. Direct compatibility tests also open v1 and v2 records
+of kinds 20/21/22 with both old and new reader builds, and verify old readers
+reject v2 generations with a clear incompatibility instead of misreading rows.
 
 ---
 
@@ -734,14 +949,18 @@ Migration principles:
 1. **Preserve, do not convert blindly.** `fid-1` artifacts stay published and
    unchanged. FID signature matches are not automatically relabeled as
    FunctionDB identities; only independently extracted FunctionDB code records
-   with provenance create `function:` entities.
+   with provenance create `fnimpl:` entities (with legacy `function:` aliases
+   scoped to their dataset).
 2. **Compatibility layer.** The integrated release provides a legacy-compatible
    runtime subtree (`signatures/functions`, `types`, `semantics`, and
-   `SHA256SUMS.<domain>`) and `compatibility.json` declaring provided legacy
+   `SHA256SUMS.<domain>`) plus compatibility aliases in the internal generation
+   manifest and external distribution manifest declaring provided legacy
    resources. Old Fission versions can continue to install `fid-1` and
-   `functiondb-1`; new Fission can install the single KB generation. FID remains
-   an optional resource for libraries not yet covered by FunctionDB, read
-   through the existing reader behind a compatibility path.
+   `functiondb-1`; new Fission (with the installer/readers prerequisites of
+   section 8) can install the single KB generation. FID remains an optional
+   resource for libraries not yet covered by FunctionDB, read through the
+   existing reader behind a compatibility path. Legacy subtrees are verified by
+   direct reader tests, not assumed compatible from the directory layout.
 3. **Transition states.** In Fission, KB native data is additive first. FID
    name/signature facts keep their existing precedence only in the legacy path;
    new KB-backed naming uses documented FactStore precedence with no silent
@@ -778,7 +997,7 @@ defines both the evaluation metrics and the anti-leakage rules.
 | Function recovery | Function identification precision/recall and naming | FunctionDB/SymbolDB; preserves existing stripped/unstripped, ambiguity and out-of-scope reporting |
 | Type recovery | Type/struct/layout/prototype recovery accuracy | TypeDB structured expressions and layouts; distinguishes structural vs layout accuracy |
 | Semantic recovery | High-level behavior recovery quality | SemanticDB facts under consumer policy; blocked/unverified facts excluded from "KB-on" scoring |
-| KB ablation | Quality delta with domains/packs selectively disabled | FreshBench controls which domains/packs are enabled or absent in a clean install, not just query flags; report per-domain and per-language deltas |
+| KB ablation | Quality delta with domains/packs selectively disabled | FreshBench defines a manifest-bound ablation mask (domains and/or language packs) enforced by the consumer or presented as a filtered resource view; report per-domain and per-language deltas, unresolved-dependency diagnostics and fallback checks |
 | Cross-version generalization | Quality on unregistered compiler versions/toolchains | Holdout toolchain versions never in released KB; reports are explicit about tested scope |
 | Runtime equivalence | Execution equivalence of original vs recovered representation | FreshBench harness executing recovered code; Fission/recovered artifacts, with KB release facts linked |
 
@@ -805,10 +1024,29 @@ capability beyond its measured scope.
   compiler/ABI versions; released datasets must not add those held-out
   builds. Contamination checks are part of FreshBench scoring, not merely
   advisory documentation.
-- Ablation uses clean installs or FreshBench-controlled absence of selected
-  domains/packs and verified status; it must not accidentally fall back to legacy
-  FID or another installed resource. The harness records which resources were
-  present.
+- **Ablation mask semantics.** A general release archive always contains one
+  complete generation and its full manifest; an ablation never edits that
+  manifest or produces a public partial release. FreshBench supplies an
+  ablation mask (disabled domain ids and/or language pack ids) bound to the
+  generation's `manifest_sha256`. The consumer must enforce the mask before
+  loading/querying disabled tables, or FreshBench may present a filtered view
+  to a clean resource root together with the mask descriptor. The full
+  generation's referential integrity is validated before masking. Under a
+  mask, a reference into a disabled domain is reported as a typed
+  `unavailable_domain` / `unavailable_pack` outcome (with the original ref),
+  never silently dropped, never treated as a dangling-data failure, and never
+  resolved by falling back to a disabled domain, another installed KB version,
+  legacy FID, or authoring checkout files. Records shared across languages
+  stay only when at least one enabled pack still uses them; language-specific
+  records of a disabled pack are excluded. Dependencies are not auto-enabled:
+  for example FunctionDB identity remains queryable when SymbolDB is disabled,
+  while name resolution reports unavailable; disabling CompilerDB leaves build
+  applicability unresolved. FreshBench's ablation report records the exact
+  mask, disabled tables, unavailable lookup counts and per-metric scores so
+  missing-domain effects are distinguishable from wrong answers.
+- Ablation runs use clean resource environments and record which resources
+  were present; query-time masks are not the only path, and no installed
+  legacy resource may satisfy a disabled dependency.
 
 ---
 
@@ -840,42 +1078,72 @@ CompilerDB build ┴─> FunctionDB + TypeDB + SymbolDB
                                       │
                         cross-domain schema/identity/license/reference validation
                                       │
-                        deterministic rebuild gate (byte-identical committed outputs)
+                        reproducibility gate (static outputs byte-identical;
+                        RuntimeDB normalization deterministic + contract replay)
                                       │
-                        runtime archive + metadata archive + single manifest
+                        installer/consumer prerequisite check (pinned Fission commit:
+                        tar.zst, generation manifest, v2 readers, activation)
                                       │
-                        SHA256SUMS · SPDX · compatibility · coverage ledger · provenance attestation
+                        runtime archive + metadata archive + internal generation manifest
                                       │
-                        pinned Fission consumer E2E (matrix, clean environment, rollback)
+                        external distribution manifest · SHA256SUMS · SPDX ·
+                        compatibility · coverage ledger · provenance attestation
+                                      │
+                        pinned Fission consumer E2E (matrix, clean environment, rollback, perf)
                                       │
                         publish tag/release: fkb-X.Y.Z
 ```
 
-Release artifacts:
+Release artifacts (external distribution assets):
 
 ```text
-fission-kb-X.Y.Z-runtime.tar.zst
-fission-kb-X.Y.Z-metadata.tar.zst
-SHA256SUMS
-fission-kb.json          # machine manifest, JCS-hashed
-fission-kb.toml          # human mirror
-fission-kb.spdx.json
-fission-kb.intoto.jsonl  # build provenance attestation where supported
-compatibility.json
+fission-kb-X.Y.Z-runtime.tar.zst     # contains internal generation manifest + signatures/* + NOTICE
+fission-kb-X.Y.Z-metadata.tar.zst    # JSONL, stats, schemas, catalogs, evidence, reports
+fission-kb-X.Y.Z-distribution.json   # external distribution manifest
+SHA256SUMS                          # external checksums of the assets above (not itself)
+fission-kb-X.Y.Z.spdx.json
+fission-kb-X.Y.Z.intoto.jsonl       # build provenance attestation where supported
 ```
 
-The manifest records schema and version, tag, source commit (full SHA), pinned
-consumer baseline commit (full SHA), all nine domain dataset descriptors,
-pack versions, FPK kind registry version, artifacts with path/media type/size/
-SHA-256/record count, source/fixture/toolchain digests, licenses, provenance
-references, compatibility aliases, knowledge-breaking changes and the coverage/
-validation ledger summary. Manifest hash uses JCS. Build provenance (for
-example SLSA-style attestation tying builder, inputs and outputs) is attached at
-the strongest level the hosted build supports; it never substitutes for the
-deterministic rebuild gate.
+Release manifest separation avoids self-referential hashes:
 
-Every domain is built and deterministically regenerated in CI from pinned
-inputs; the final gate checks the whole release closure, not only per-domain
+- **Internal generation manifest** (`fission-kb.json` inside the runtime
+  archive, with a human-readable mirror in metadata) is the content contract:
+  schema/version, tag, source commit (full SHA), pinned consumer baseline commit
+  (full SHA), all nine domain dataset descriptors, pack versions, FPK kind
+  registry version, internal artifact paths/media types/sizes/SHA-256/record
+  counts, source/fixture/toolchain digests, licenses, provenance references,
+  compatibility aliases, knowledge-breaking changes and the coverage/validation
+  ledger summary. Its artifact digests cover only other archive members; it
+  does not contain its own digest or the enclosing archive digest. Its canonical
+  hash (`manifest_sha256`) is computed outside as `SHA-256(JCS(manifest))` and
+  recorded by the distribution manifest and attestations.
+- **External distribution manifest** (`fission-kb-X.Y.Z-distribution.json`,
+  outside both archives) is the distribution contract: tag/version,
+  `manifest_sha256`, runtime/metadata archive names, sizes and SHA-256 digests,
+  external checksum file digest, public compatibility aliases and
+  `knowledge_breaking_changes`, release/attestation subject digests and
+  discovery metadata. It is the root of trust handed to installers and never
+  embeds its own digest. Release checksums cover it, and build provenance
+  attests the distribution manifest plus both archive digests. Installers fetch
+  the pinned archive digest from `resources.lock` (or release discovery), verify
+  the archive against the distribution manifest/attestation, then verify the
+  internal manifest and all internal artifacts. No object hashes a file that
+  contains it.
+- The internal `SHA256SUMS` files cover their domain tables and not themselves,
+  sibling checksum files, `fission-kb.json` or the outer archive.
+
+Build provenance (for example SLSA-style attestation tying builder, inputs and
+outputs) is attached at the strongest level the hosted build supports; it never
+substitutes for the reproducibility gate.
+
+For static generated outputs (LibraryDB/CompilerDB/FunctionDB/TypeDB/
+SymbolDB/PatternDB, SemanticDB build products and normalized RuntimeDB
+records derived from preserved raw artifacts), CI rebuilds from pinned inputs
+and requires byte equality. RuntimeDB raw observations may vary between runs;
+their gate is deterministic normalization from preserved raw artifacts plus
+observation-contract replay equivalence (section 6), not raw trace byte
+equality. The final gate checks the whole release closure, not only per-domain
 success. Semantic annotations and independent reviews are human-authored inputs;
 their generated downstream artifacts are deterministic. Accuracy reports from
 the trust gate are preserved as release evidence even on failure and block
@@ -886,10 +1154,11 @@ publication when required criteria are unmet.
 ## 13. FKB 1.0.0 completion criteria
 
 FKB 1.0.0 is the first public release and must contain all nine domains with
-implemented, non-placeholder data for all four languages, one manifest/version
-and end-to-end verification. It is an architecture-completeness release, not a
-large-coverage release. Later MINOR releases expand libraries, compilers, ABIs,
-platforms, versions and verified facts without changing the public release unit.
+implemented, non-placeholder data for all four languages, one version and one
+internal/external manifest pair, and end-to-end verification. It is an
+architecture-completeness release, not a large-coverage release. Later MINOR
+releases expand libraries, compilers, ABIs, platforms, versions and verified
+facts without changing the public release unit.
 
 ### 1.0.0 capability matrix (all cells required)
 
@@ -949,26 +1218,40 @@ schema presence or table existence.
    distinct compiler/ABI evidence where required (C++, Rust, Go minimal
    fixtures; GCC/Clang distinction where claimed). Claims beyond the measured
    fixtures are not made.
-5. Every generated artifact and the final manifest can be regenerated
+5. Every static generated artifact and the final manifests can be regenerated
    byte-identically from a clean checkout with pinned sources, fixtures,
-   toolchains and containers. The deterministic rebuild gate applies to all
-   nine domains.
-6. Runtime archive passes outer SHA-256, internal artifact digests, schema/pack
-   compatibility, reference-integrity and smoke-query checks before activation.
-   Installation uses immutable generations with atomic activation, no-op
-   reinstall, failure-preserves-current and rollback to a previous generation.
-7. Pinned Fission consumer E2E passes against the release with authoring-tree
+   toolchains and containers. RuntimeDB satisfies reproducibility through
+   preserved raw artifacts, deterministic normalization under the pinned
+   normalizer version, and successful observation-contract replay equivalence;
+   raw trace byte equality is not required. The gate covers all nine domains.
+6. The pinned Fission consumer baseline commit implements and passes the
+   installer/reader prerequisites: `tar.zst` support, top-level generation
+   manifest acceptance/verification, immutable generation activation and
+   rollback, and envelope v2 readers for kinds 20/21/22 (or a tested legacy
+   projection). Old-format and v2 reader compatibility tests pass; an old Fission
+   build without the prerequisites rejects `fkb-1.0.0` cleanly.
+7. Runtime archive passes outer SHA-256 against the distribution manifest,
+   internal artifact digests, schema/pack compatibility, reference-integrity
+   and smoke-query checks before activation. Installation uses immutable
+   generations with atomic activation, no-op reinstall, failure-preserves-
+   current and rollback to a previous generation.
+8. Pinned Fission consumer E2E passes against the release with authoring-tree
    hidden dependencies, including domain lookup, trust filtering, language/ABI
-   scoping, `resources status --json`, legacy compatibility and rollback.
-8. Release artifacts include source commit, pinned consumer commit, upstream/
+   scoping, `resources status --json`, legacy compatibility and rollback, and
+   meets the query performance budgets on the reference runner with reported
+   measurements.
+9. Release artifacts include source commit, pinned consumer commit, upstream/
    fixture/toolchain digests, license texts and SPDX metadata, coverage ledger,
-   compatibility metadata and build provenance attestation.
-9. `fid-1` and `functiondb-1` artifacts remain unchanged and compatibility
-   declarations/tests cover old release with new and old Fission combinations;
-   no FID requirement is introduced into the new KB path.
-10. FreshBench-facing release facts and contamination policy hold: no
+   compatibility metadata, external distribution manifest with manifest/archive
+   hashes and build provenance attestation. No manifest or checksum file hashes
+   itself or a file that contains it.
+10. `fid-1` and `functiondb-1` artifacts remain unchanged and compatibility
+    declarations/tests cover old release with new and old Fission combinations;
+    no FID requirement is introduced into the new KB path.
+11. FreshBench-facing release facts and contamination policy hold: no
     FreshBench evaluation corpus content was used to build KB records; the
-    release manifest identifies exact KB inputs for ablation.
+    release identifies exact KB inputs and supports manifest-bound ablation
+    masks with explicit unavailable-dependency semantics.
 
 ---
 
@@ -981,19 +1264,32 @@ backbone and current C data migration before adding language depth.
 
 ### Phase 0 — Backbone, common contract and migration tooling
 
-- Establish schemas/common (envelope v2, identity/reference types, trust axes,
-  JCS canonicalization), schema registry with per-domain and per-pack
-  references, FPK kind registry skeleton, ProvenanceDB/LibraryDB/CompilerDB
-  contracts, catalog manifest schema, coverage ledger schema.
+- Establish schemas/common (envelope v2, canonical declaration/instance/
+  implementation/compiler/build keys, reference-edge policies, claim/
+  attestation/record hash preimages, trust axes and conflict sets, JCS
+  canonicalization), schema registry with per-domain and per-pack references,
+  FPK kind registry skeleton, ProvenanceDB/LibraryDB/CompilerDB contracts,
+  internal generation manifest and external distribution manifest schemas,
+  catalog schema and coverage ledger schema.
 - Add deterministic v1→v2 migration tools preserving existing `function:`,
-  `type:`, `semantic:` IDs, payloads, FPK kinds 20/21/22 and SemanticDB
-  review/fact policy; ensure existing zlib datasets validate under v2 with
-  dual-hash migration records where review bindings exist.
+  `type:`, `semantic:` IDs as compatibility inputs, payloads, FPK kinds
+  20/21/22 and SemanticDB review/fact policy; ensure existing zlib datasets
+  validate under v2 with dual-hash migration records where review bindings
+  exist, and re-bind attestations only to claim/fact hashes.
 - Audit Fission's complete FPK kind namespace and pin kinds 23–28 in the
-  registry before new tables ship; document the source-contract audit.
-- Tests: schema validation, JCS/canonical hash golden vectors, migration
-  idempotence and round-trip, forbidden authored trust fields, reference-cycle
-  checks, FPK decode equivalence, legacy schema compatibility.
+  registry before new tables ship; document the source-contract audit. File the
+  Fission installer/reader prerequisite work (tar.zst, generation manifest,
+  generation activation, v2 readers for kinds 20/21/22) and verify the
+  pinned baseline supports it before Phase 5.
+- Tests: schema validation, JCS/canonical hash golden vectors proving
+  attestation → claim and record → trust+attestation has no cycle and that
+  editing a claim stales its attestation, canonical identity tests for C++
+  overloads, same-version different compilers, same object/symbol across builds,
+  Rust/C++ const generics and non-type template arguments, migration idempotence
+  and dataset-scoped legacy resolution, forbidden authored trust fields,
+  build/evidence DAG checks, allowed symbol/recursive-type/generic/observation
+  cycles and forbidden by-value type cycles, FPK decode equivalence, legacy
+  schema compatibility.
 
 ### Phase 1 — Cross-cutting domains on the existing C fixture
 
@@ -1004,11 +1300,14 @@ backbone and current C data migration before adding language depth.
 - Migrate FunctionDB/TypeDB/SemanticDB to envelope v2 and register them on the
   shared catalog. Begin SymbolDB for C symbols, header/ELF reconciliation and
   macro/platform unresolved relations; begin PatternDB and RuntimeDB with
-  small positive/negative zlib fixtures and pinned legal executions.
-- Tests: deterministic rebuild byte equality, cross-domain closure (catalog ↔
-  dataset ↔ evidence ↔ manifest), license/SPDX notices, trust materialization
-  and stale-attestation tests, existing FunctionDB effectiveness and TypeDB
-  layout accuracy unchanged.
+  small positive/negative zlib fixtures and pinned legal executions using the
+  raw/normalized/contract layers.
+- Tests: deterministic rebuild byte equality for static outputs, RuntimeDB
+  normalization determinism and contract replay on nondeterministic traces
+  (ASLR, timestamps, scheduling), cross-domain closure (catalog ↔ dataset ↔
+  evidence ↔ manifest), license/SPDX notices, trust materialization, conflict
+  detection/adjudication and stale-attestation tests, existing FunctionDB
+  effectiveness and TypeDB layout accuracy unchanged.
 
 ### Phase 2 — C++ Knowledge Pack vertical slice
 
@@ -1054,15 +1353,24 @@ backbone and current C data migration before adding language depth.
   compatibility metadata, SPDX/provenance attestation, coverage ledger
   integration, single `fkb-X.Y.Z` release workflow depending on the full
   reproducibility gate.
-- Implement/verify pinned Fission consumer contract (discovery, all domain
-  queries, trust filter, language scoping, `resources status --json`, immutable
-  generation install, atomic activation, reinstall idempotence, rollback) and
-  FID compatibility/migration matrix. Keep old FID reader path optional.
-- Tests: release archive reconstruction and byte determinism, outer/inner digest
-  tamper rejection, path traversal/symlink safety, schema incompatibility
-  rejection, old/new release-Fission compatibility combinations, clean
-  environment with authoring checkout hidden, failure/rollback/idempotence,
-  no-FID default environment, FreshBench identifier/path leakage rejection.
+- Implement/verify pinned Fission consumer contract including the required
+  Fission-side installer/reader changes (tar.zst, generation manifest,
+  generation install/activation/rollback, envelope v2 readers for kinds
+  20/21/22) and query performance budgets on the pinned reference runner. Keep
+  the FID compatibility/migration matrix and old FID reader path optional.
+- Compose internal generation manifest and external distribution manifest with
+  one-way digest references, no self-referential hashes; verify manifest-bound
+  ablation masks and unavailable-dependency behaviour with FreshBench-facing
+  fixtures.
+- Tests: release archive reconstruction and byte determinism of static outputs,
+  RuntimeDB normalization/replay checks, outer/inner digest tamper rejection,
+  manifest/checksum self-reference absence, path traversal/symlink safety,
+  schema incompatibility rejection, old/new release-Fission compatibility
+  combinations, direct v1/v2 reader tests for kinds 20/21/22, old reader clean
+  rejection of v2 generations, clean environment with authoring checkout
+  hidden, failure/rollback/idempotence, no-FID default environment, performance
+  budget gates, ablation mask tests, FreshBench identifier/path leakage
+  rejection.
 
 ### Phase 6 — 1.0.0 acceptance and release
 
@@ -1082,16 +1390,33 @@ backbone and current C data migration before adding language depth.
 - **Golden and negative fixture tests** for malformed records, dangling refs,
   duplicate IDs, wrong trust authorship, stale attestations, forbidden content,
   license failures and kind-registry mismatches.
-- **Reproducibility tests** require byte-identical rebuilds of all committed
-  generated outputs from clean state with pinned inputs; builds must not depend
-  on host paths, time or network beyond pinned fetches.
+- **Reproducibility tests** require byte-identical rebuilds of static committed
+  outputs from clean state with pinned inputs; builds must not depend on host
+  paths, time or network beyond pinned fetches. RuntimeDB tests verify raw
+  evidence preservation, deterministic normalization under a pinned normalizer
+  and observation-contract replay equivalence rather than raw trace byte
+  equality, including deliberately nondeterministic frames (ASLR, pids,
+  timestamps, goroutine/scheduler ordering).
 - **Independent accuracy gates** separate from FreshBench and from the release
   tests: FunctionDB identification, TypeDB layout assertions per language,
   Symbol reconciliation, Pattern positive/negative thresholds, RuntimeDB replay,
   Semantic review policy. Failed reports remain artifacts.
+- **Knowledge conflict tests** cover conflicting facts from independent sources,
+  deterministic `conflicting`/`blocked` materialization, adjudication
+  attestations, stale adjudications and release-cell failure until resolution.
 - **Compatibility and installer tests** cover all release/source/consumer
-  combinations, FID coexistence and removal from default flow, atomic generation
-  activation, rollback and offline/missing-artifact failure.
+  combinations, FID coexistence and removal from default flow, tar.zst and
+  manifest acceptance, direct v1/v2 readers for kinds 20/21/22, atomic
+  generation activation, rollback and offline/missing-artifact failure.
+- **Performance tests** run the query contract on the pinned reference runner
+  and synthetic large tables, measuring cold verification/open, cold and warm
+  lookup latency percentiles, peak RSS, index overhead and 8-reader concurrency
+  against the budgets in section 9; reports are release artifacts.
+- **Manifest integrity tests** verify internal/external manifest hash
+  separation, archive-to-distribution hash binding, no self-hash, and that
+  installers never trust an internal manifest without the distribution/outer
+  archive check.
 - **Evaluation discipline** keeps FreshBench corpora and expected outputs out
   of this repository and out of datasets; ablation experiments use FreshBench
-  with pinned KB release facts and explicit contamination status.
+  with pinned KB release facts, manifest-bound masks and explicit contamination
+  status.

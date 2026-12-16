@@ -425,6 +425,9 @@ def _validate_functions(
     builds = {spec["id"]: spec for spec in sources.get("function_build", [])}
     function_schema_path = root / "schemas" / "function.schema.json"
     function_schema = json.loads(function_schema_path.read_text(encoding="utf-8"))
+    stats_schema = json.loads(
+        (root / "schemas" / "function-stats.schema.json").read_text(encoding="utf-8")
+    )
     datasets = document.get("dataset", [])
 
     toolchain = sources.get("toolchain", {})
@@ -573,6 +576,129 @@ def _validate_functions(
 
         if records and not any(record.get("binding") == "global" for record in records):
             errors.append(f"{dataset_id}: no global functions found")
+
+        stats_path = jsonl_path.with_name("functions.stats.json")
+        stats_rel = stats_path.relative_to(root).as_posix()
+        if dataset.get("stats_path") != stats_rel:
+            errors.append(
+                f"catalog/functions.toml: {dataset_id}: stats_path does not match {stats_rel}"
+            )
+        if not stats_path.is_file():
+            errors.append(f"{dataset_id}: missing FunctionDB stats {stats_rel}")
+        else:
+            stats_data = stats_path.read_bytes()
+            if len(stats_data) != dataset.get("stats_bytes"):
+                errors.append(
+                    f"catalog/functions.toml: {dataset_id}: stats_bytes mismatch"
+                )
+            if hashlib.sha256(stats_data).hexdigest() != dataset.get("stats_sha256"):
+                errors.append(
+                    f"catalog/functions.toml: {dataset_id}: stats_sha256 mismatch"
+                )
+            try:
+                stats = json.loads(stats_data)
+            except json.JSONDecodeError as exc:
+                errors.append(f"{dataset_id}: invalid functions.stats.json: {exc}")
+            else:
+                for error in validate_schema(stats, stats_schema, path="stats"):
+                    errors.append(f"{dataset_id}: {error}")
+                if isinstance(stats, dict):
+                    if stats.get("dataset") != dataset_id:
+                        errors.append(
+                            f"{dataset_id}: stats dataset {stats.get('dataset')!r} does not match"
+                        )
+                    if stats.get("functions_emitted") != len(records):
+                        errors.append(
+                            f"{dataset_id}: stats functions_emitted "
+                            f"{stats.get('functions_emitted')!r} != JSONL records {len(records)}"
+                        )
+                    if stats.get("function_symbols_total") != (
+                        stats.get("named_function_symbols", 0)
+                        + stats.get("unnamed_function_symbols", 0)
+                    ):
+                        errors.append(
+                            f"{dataset_id}: stats function symbol breakdown is inconsistent"
+                        )
+                    if stats.get("named_function_symbols") != (
+                        stats.get("functions_emitted", 0)
+                        + stats.get("skipped_non_text", 0)
+                        + stats.get("skipped_zero_size", 0)
+                    ):
+                        errors.append(
+                            f"{dataset_id}: stats named symbol breakdown is inconsistent"
+                        )
+                    binding_counts = {
+                        "functions_global": sum(
+                            1 for item in records if item.get("binding") == "global"
+                        ),
+                        "functions_local": sum(
+                            1 for item in records if item.get("binding") == "local"
+                        ),
+                        "functions_weak": sum(
+                            1 for item in records if item.get("binding") == "weak"
+                        ),
+                    }
+                    for field, actual in binding_counts.items():
+                        if stats.get(field) != actual:
+                            errors.append(
+                                f"{dataset_id}: stats {field} is {stats.get(field)!r}, "
+                                f"JSONL has {actual}"
+                            )
+                    relocation_total = sum(
+                        item.get("relocation_count", 0)
+                        for item in records
+                        if isinstance(item, dict)
+                    )
+                    if stats.get("relocations_in_functions") != relocation_total:
+                        errors.append(
+                            f"{dataset_id}: stats relocations_in_functions does not match JSONL"
+                        )
+                    if stats.get("covered_bytes", 0) > stats.get("text_bytes", 0):
+                        errors.append(
+                            f"{dataset_id}: stats covered_bytes exceeds text_bytes"
+                        )
+                    omissions = stats.get("omissions", [])
+                    if len(omissions) != (
+                        stats.get("unnamed_function_symbols", 0)
+                        + stats.get("skipped_non_text", 0)
+                        + stats.get("skipped_zero_size", 0)
+                    ):
+                        errors.append(
+                            f"{dataset_id}: stats omission list does not match counts"
+                        )
+                    by_object = stats.get("by_object", [])
+                    if len(by_object) != stats.get("objects_total"):
+                        errors.append(
+                            f"{dataset_id}: stats objects_total does not match by_object"
+                        )
+                    if stats.get("objects_with_functions") != sum(
+                        1
+                        for item in by_object
+                        if isinstance(item, dict)
+                        and item.get("functions_emitted", 0) > 0
+                    ):
+                        errors.append(
+                            f"{dataset_id}: stats objects_with_functions is inconsistent"
+                        )
+                    for field in (
+                        "text_bytes",
+                        "covered_bytes",
+                        "function_symbols_total",
+                        "functions_emitted",
+                        "skipped_non_text",
+                        "skipped_zero_size",
+                        "relocations_total",
+                        "relocations_in_functions",
+                    ):
+                        total = sum(
+                            item.get(field, 0)
+                            for item in by_object
+                            if isinstance(item, dict)
+                        )
+                        if stats.get(field) != total:
+                            errors.append(
+                                f"{dataset_id}: stats {field} does not equal by_object sum"
+                            )
 
         try:
             info = inspect_fpk(fpk_path)

@@ -30,6 +30,14 @@ collection.
       library (zlib 1.3.1, `O0`/`O2`/`Os`)
 - [x] Record compiler, architecture, version and optimization variants in
       `catalog/sources.toml` and `catalog/functions.toml`
+- [x] Record extraction coverage and omission statistics (`functions.stats.json`)
+- [x] Add synthetic ELF extractor tests for unsupported objects, skip reasons,
+      relocation masking and source resolution
+- [x] Publish FunctionDB as an independent `functiondb-*` release archive
+- [ ] Connect FunctionDB to a Fission runtime consumer and measure its
+      effectiveness (see `docs/FISSION_INTEGRATION.md`)
+- [ ] Build an independent FunctionDB accuracy benchmark against ground-truth
+      binaries (separate from FreshBench)
 - [ ] Expand FunctionDB to more libraries and architectures (glibc, musl,
       LLVM libc, Rust std, Go runtime)
 - [ ] Define TypeDB records for structs, enums and function prototypes

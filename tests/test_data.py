@@ -181,6 +181,30 @@ class RepositoryValidationTests(unittest.TestCase):
             errors,
         )
 
+    def test_functiondb_stats_tamper_is_detected(self) -> None:
+        tmp, root = self._temp_root()
+        self.addCleanup(tmp.cleanup)
+        stats = (
+            root
+            / "databases"
+            / "functions"
+            / "zlib"
+            / "1.3.1"
+            / "linux-x86_64-gcc-13.3.0"
+            / "O2"
+            / "functions.stats.json"
+        )
+        data = json.loads(stats.read_text(encoding="utf-8"))
+        data["functions_emitted"] = 1
+        stats.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+        errors = validate_repository(root)
+        self.assertTrue(
+            any("stats_sha256 mismatch" in error for error in errors), errors
+        )
+        self.assertTrue(
+            any("stats functions_emitted" in error for error in errors), errors
+        )
+
     def test_functiondb_quality_requires_global_functions(self) -> None:
         tmp, root = self._temp_root()
         self.addCleanup(tmp.cleanup)

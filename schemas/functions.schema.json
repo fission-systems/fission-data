@@ -36,6 +36,9 @@
         "jsonl_bytes",
         "jsonl_sha256",
         "jsonl_records",
+        "stats_path",
+        "stats_bytes",
+        "stats_sha256",
         "fpk_path",
         "fpk_bytes",
         "fpk_sha256",
@@ -74,6 +77,12 @@
         "jsonl_bytes": { "type": "integer", "minimum": 1 },
         "jsonl_sha256": { "$ref": "#/$defs/sha256" },
         "jsonl_records": { "type": "integer", "minimum": 1 },
+        "stats_path": {
+          "type": "string",
+          "pattern": "^databases/functions/.+/functions\\.stats\\.json$"
+        },
+        "stats_bytes": { "type": "integer", "minimum": 1 },
+        "stats_sha256": { "$ref": "#/$defs/sha256" },
         "fpk_path": {
           "type": "string",
           "pattern": "^databases/functions/.+/functions\\.fpk$"

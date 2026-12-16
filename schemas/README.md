@@ -19,6 +19,7 @@ standard library.
 | [`manifest.schema.json`](manifest.schema.json) | `catalog/manifest.toml` |
 | [`functions.schema.json`](functions.schema.json) | `catalog/functions.toml` |
 | [`function.schema.json`](function.schema.json) | one FunctionDB JSONL record |
+| [`function-stats.schema.json`](function-stats.schema.json) | `functions.stats.json` extraction statistics |
 | [`provenance.schema.json`](provenance.schema.json) | `catalog/provenance.toml` |
 | [`license.schema.json`](license.schema.json) | `catalog/licenses.toml` |
 | [`sources.schema.json`](sources.schema.json) | `catalog/sources.toml` |

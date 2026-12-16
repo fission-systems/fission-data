@@ -121,6 +121,13 @@ member allowlist accepted by Fission's installer. Fission pins the version and
 digest in its `resources.lock`. Updating the data means a new tag here, then a
 lock bump there.
 
+Pushing a tag `functiondb-<n>` runs `.github/workflows/functiondb-release.yml`,
+which depends on the same reproducibility gate and builds a separate
+deterministic archive `fission-functiondb-<n>.tar.gz` containing FunctionDB
+JSONL/FPK/stats files, catalogs, schemas, license texts and `NOTICE`, plus its
+`.sha256`. Fission runtime consumption of this archive is still pending; see
+[`docs/FISSION_INTEGRATION.md`](docs/FISSION_INTEGRATION.md).
+
 ## Provenance and licenses
 
 See [NOTICE](NOTICE), [`catalog/provenance.toml`](catalog/provenance.toml) and

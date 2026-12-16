@@ -146,7 +146,7 @@ def _cstr(data: bytes, section: dict, offset: int) -> str:
     return data[start:end].decode("utf-8", "replace")
 
 
-def parse_elf(data: bytes, object_name: str) -> list[dict]:
+def parse_elf_with_stats(data: bytes, object_name: str) -> tuple[list[dict], dict]:
     if data[:4] != ELF_MAGIC or data[4] != ELFCLASS64 or data[5] != ELFDATA2LSB:
         raise ValueError(f"{object_name}: expected ELF64 little-endian")
     (
@@ -205,7 +205,23 @@ def parse_elf(data: bytes, object_name: str) -> list[dict]:
 
     by_name = {section["name"]: section for section in sections}
     if ".text" not in by_name:
-        return []
+        return [], {
+            "object": object_name,
+            "text_bytes": 0,
+            "function_symbols_total": 0,
+            "named_function_symbols": 0,
+            "unnamed_function_symbols": 0,
+            "functions_emitted": 0,
+            "functions_global": 0,
+            "functions_local": 0,
+            "functions_weak": 0,
+            "skipped_non_text": 0,
+            "skipped_zero_size": 0,
+            "covered_bytes": 0,
+            "relocations_total": 0,
+            "relocations_in_functions": 0,
+            "omissions": [],
+        }
     text = by_name[".text"]
 
     symtab = next(
@@ -274,10 +290,53 @@ def parse_elf(data: bytes, object_name: str) -> list[dict]:
 
     text_bytes = data[text["offset"] : text["offset"] + text["size"]]
     functions: list[dict] = []
+    stats = {
+        "object": object_name,
+        "text_bytes": len(text_bytes),
+        "function_symbols_total": 0,
+        "named_function_symbols": 0,
+        "unnamed_function_symbols": 0,
+        "functions_emitted": 0,
+        "functions_global": 0,
+        "functions_local": 0,
+        "functions_weak": 0,
+        "skipped_non_text": 0,
+        "skipped_zero_size": 0,
+        "covered_bytes": 0,
+        "relocations_total": len(relocations),
+        "relocations_in_functions": 0,
+        "omissions": [],
+    }
     for symbol in symbols:
-        if symbol["type"] != STT_FUNC or symbol["shndx"] != text["index"]:
+        if symbol["type"] != STT_FUNC:
             continue
-        if symbol["size"] <= 0 or not symbol["name"]:
+        stats["function_symbols_total"] += 1
+        if not symbol["name"]:
+            stats["unnamed_function_symbols"] += 1
+            stats["omissions"].append(
+                {"object": object_name, "symbol": "", "reason": "unnamed"}
+            )
+            continue
+        stats["named_function_symbols"] += 1
+        if symbol["shndx"] != text["index"]:
+            stats["skipped_non_text"] += 1
+            stats["omissions"].append(
+                {
+                    "object": object_name,
+                    "symbol": symbol["name"],
+                    "reason": "non_text",
+                }
+            )
+            continue
+        if symbol["size"] <= 0:
+            stats["skipped_zero_size"] += 1
+            stats["omissions"].append(
+                {
+                    "object": object_name,
+                    "symbol": symbol["name"],
+                    "reason": "zero_size",
+                }
+            )
             continue
         start = symbol["value"]
         end = start + symbol["size"]
@@ -298,10 +357,11 @@ def parse_elf(data: bytes, object_name: str) -> list[dict]:
             rel_end = min(rel_start + width, len(normalized))
             for position in range(rel_start, rel_end):
                 normalized[position] = 0
+        binding = BINDING_NAMES.get(symbol["bind"], f"unknown-{symbol['bind']}")
         functions.append(
             {
                 "name": symbol["name"],
-                "binding": BINDING_NAMES.get(symbol["bind"], f"unknown-{symbol['bind']}"),
+                "binding": binding,
                 "address": start,
                 "size": symbol["size"],
                 "code_sha256": hashlib.sha256(bytes(code)).hexdigest(),
@@ -309,7 +369,19 @@ def parse_elf(data: bytes, object_name: str) -> list[dict]:
                 "relocation_count": len(in_func),
             }
         )
-    return functions
+        stats["functions_emitted"] += 1
+        if binding in ("global", "local", "weak"):
+            stats[f"functions_{binding}"] += 1
+        stats["covered_bytes"] += symbol["size"]
+        stats["relocations_in_functions"] += len(in_func)
+    stats["omissions"].sort(
+        key=lambda item: (item["object"], item["symbol"], item["reason"])
+    )
+    return functions, stats
+
+
+def parse_elf(data: bytes, object_name: str) -> list[dict]:
+    return parse_elf_with_stats(data, object_name)[0]
 
 
 def resolve_sources(
@@ -412,10 +484,12 @@ def build_variant(
 
     object_names = sorted(run_quiet(["ar", "t", "libz.a"], cwd=source_root).split())
     records: list[dict] = []
+    object_stats: list[dict] = []
     for object_name in object_names:
         obj_path = source_root / object_name
         data = obj_path.read_bytes()
-        functions = parse_elf(data, object_name)
+        functions, stats_for_object = parse_elf_with_stats(data, object_name)
+        object_stats.append(stats_for_object)
         sources = resolve_sources(obj_path, functions, source_root)
         for function in functions:
             records.append(
@@ -436,6 +510,60 @@ def build_variant(
             raise ValueError(f"{spec['id']}: duplicate function {identity!r}")
         seen.add(identity)
 
+    text_bytes = sum(item["text_bytes"] for item in object_stats)
+    covered_bytes = sum(item["covered_bytes"] for item in object_stats)
+    stats = {
+        "schema_version": 1,
+        "dataset": spec["id"],
+        "objects_total": len(object_names),
+        "objects_with_functions": sum(
+            1 for item in object_stats if item["functions_emitted"] > 0
+        ),
+        "text_bytes": text_bytes,
+        "covered_bytes": covered_bytes,
+        "function_symbols_total": sum(
+            item["function_symbols_total"] for item in object_stats
+        ),
+        "named_function_symbols": sum(
+            item["named_function_symbols"] for item in object_stats
+        ),
+        "unnamed_function_symbols": sum(
+            item["unnamed_function_symbols"] for item in object_stats
+        ),
+        "functions_emitted": len(records),
+        "functions_global": sum(
+            item["functions_global"] for item in object_stats
+        ),
+        "functions_local": sum(item["functions_local"] for item in object_stats),
+        "functions_weak": sum(item["functions_weak"] for item in object_stats),
+        "skipped_non_text": sum(item["skipped_non_text"] for item in object_stats),
+        "skipped_zero_size": sum(
+            item["skipped_zero_size"] for item in object_stats
+        ),
+        "relocations_total": sum(item["relocations_total"] for item in object_stats),
+        "relocations_in_functions": sum(
+            item["relocations_in_functions"] for item in object_stats
+        ),
+        "omissions": sorted(
+            (omission for item in object_stats for omission in item["omissions"]),
+            key=lambda item: (item["object"], item["symbol"], item["reason"]),
+        ),
+        "by_object": [
+            {
+                "object": item["object"],
+                "text_bytes": item["text_bytes"],
+                "covered_bytes": item["covered_bytes"],
+                "function_symbols_total": item["function_symbols_total"],
+                "functions_emitted": item["functions_emitted"],
+                "skipped_non_text": item["skipped_non_text"],
+                "skipped_zero_size": item["skipped_zero_size"],
+                "relocations_total": item["relocations_total"],
+                "relocations_in_functions": item["relocations_in_functions"],
+            }
+            for item in sorted(object_stats, key=lambda item: item["object"])
+        ],
+    }
+
     jsonl_lines = [
         json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
         for record in records
@@ -453,9 +581,17 @@ def build_variant(
     fpk_path = out_root / spec["fpk"]
     fpk_path.parent.mkdir(parents=True, exist_ok=True)
     fpk_path.write_bytes(fpk_data)
+
+    stats_data = (
+        json.dumps(stats, sort_keys=True, indent=2, ensure_ascii=True) + "\n"
+    ).encode("utf-8")
+    stats_path = jsonl_path.with_name("functions.stats.json")
+    stats_path.write_bytes(stats_data)
     print(
         f"{spec['id']}: {len(records)} functions, "
-        f"jsonl={len(jsonl_data)} bytes, fpk={len(fpk_data)} bytes"
+        f"jsonl={len(jsonl_data)} bytes, fpk={len(fpk_data)} bytes, "
+        f"skipped_non_text={stats['skipped_non_text']}, "
+        f"skipped_zero_size={stats['skipped_zero_size']}"
     )
 
 

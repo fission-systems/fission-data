@@ -1,0 +1,42 @@
+name: FunctionDB Release
+
+on:
+  push:
+    tags: ["functiondb-*"]
+
+permissions:
+  contents: write
+
+jobs:
+  reproduce:
+    uses: ./.github/workflows/reproducibility.yml
+
+  release:
+    needs: reproduce
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Validate FunctionDB catalog and policy
+        run: python3 tools/validate.py --release
+      - name: Build deterministic FunctionDB archive
+        run: |
+          set -euo pipefail
+          name="fission-${GITHUB_REF_NAME}.tar.gz"
+          tar --sort=name --mtime='2026-01-01 00:00:00 UTC' --owner=0 --group=0 \
+              --numeric-owner --format=gnu -cf - \
+              databases/functions \
+              catalog/functions.toml catalog/sources.toml \
+              catalog/provenance.toml catalog/licenses.toml \
+              schemas/function.schema.json schemas/functions.schema.json \
+              schemas/function-stats.schema.json \
+              licenses NOTICE docs/FUNCTIONDB.md \
+            | gzip -n -9 > "$name"
+          sha256sum "$name" > "$name.sha256"
+          cat "$name.sha256"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
+            --notes "Native FunctionDB datasets (JSONL sources, FPK tables, schemas, catalogs and licenses). See docs/FUNCTIONDB.md." \
+            fission-${GITHUB_REF_NAME}.tar.gz fission-${GITHUB_REF_NAME}.tar.gz.sha256

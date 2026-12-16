@@ -229,14 +229,112 @@ class TypeContext:
         params = self.parameters(die, seen)
         return f"{return_type} (*)({', '.join(p['type'] for p in params) or 'void'})"
 
+    def canonical(self, ref: int | None, seen: frozenset[int] = frozenset()) -> str:
+        die = self._die(ref)
+        if die is None:
+            return "void"
+        if die["offset"] in seen:
+            return "recursive"
+        tag = die["tag"]
+        attrs = die["attrs"]
+        if tag == "DW_TAG_base_type":
+            encoding = parse_int(attrs.get("DW_AT_encoding"))
+            size = parse_int(attrs.get("DW_AT_byte_size")) or 0
+            bits = size * 8
+            if encoding == 2:
+                return "bool"
+            if encoding in (4, 3, 9, 15):
+                return f"f{bits}"
+            if encoding in (5, 6):
+                return f"i{bits}"
+            if encoding in (7, 8):
+                return f"u{bits}"
+            name = parse_string(attrs.get("DW_AT_name", ""))
+            return f"base:{name}:{bits}"
+        if tag == "DW_TAG_typedef":
+            return self.canonical(parse_ref(attrs.get("DW_AT_type")), seen | {die["offset"]})
+        if tag == "DW_TAG_pointer_type":
+            target_ref = parse_ref(attrs.get("DW_AT_type"))
+            target_die = self._die(target_ref)
+            if target_die is not None and target_die["tag"] == "DW_TAG_subroutine_type":
+                return self.canonical_subroutine(target_die, seen | {die["offset"]})
+            return f"ptr({self.canonical(target_ref, seen | {die['offset']})})"
+        if tag in ("DW_TAG_const_type", "DW_TAG_volatile_type", "DW_TAG_restrict_type", "DW_TAG_atomic_type"):
+            prefix = {
+                "DW_TAG_const_type": "const",
+                "DW_TAG_volatile_type": "volatile",
+                "DW_TAG_restrict_type": "restrict",
+                "DW_TAG_atomic_type": "atomic",
+            }[tag]
+            inner = self.canonical(parse_ref(attrs.get("DW_AT_type")), seen | {die["offset"]})
+            return f"{prefix}({inner})"
+        if tag == "DW_TAG_array_type":
+            elem = self.canonical(parse_ref(attrs.get("DW_AT_type")), seen | {die["offset"]})
+            dims = []
+            for child in self._die_children.get(die["offset"], []):
+                if child["tag"] == "DW_TAG_subrange_type":
+                    upper = parse_int(child["attrs"].get("DW_AT_upper_bound"))
+                    dims.append(str(upper + 1) if upper is not None else "?")
+            return f"array({','.join(dims)};{elem})"
+        if tag == "DW_TAG_subroutine_type":
+            return self.canonical_subroutine(die, seen | {die["offset"]})
+        if tag == "DW_TAG_structure_type":
+            name = parse_string(attrs.get("DW_AT_name", ""))
+            return f"struct:{name}" if name else "struct:<anonymous>"
+        if tag == "DW_TAG_union_type":
+            name = parse_string(attrs.get("DW_AT_name", ""))
+            return f"union:{name}" if name else "union:<anonymous>"
+        if tag == "DW_TAG_enumeration_type":
+            name = parse_string(attrs.get("DW_AT_name", ""))
+            return f"enum:{name}" if name else "enum:<anonymous>"
+        if tag == "DW_TAG_unspecified_type":
+            return "void"
+        return f"raw:{self.display(ref, seen)}"
+
+    def canonical_subroutine(self, die: dict, seen: frozenset[int]) -> str:
+        return_type = self.canonical(parse_ref(die["attrs"].get("DW_AT_type")), seen)
+        params = self.parameters(die, seen)
+        variadic = any(
+            child["tag"] == "DW_TAG_unspecified_parameters"
+            for child in self._die_children.get(die["offset"], [])
+        )
+        types = ",".join(item["canonical_type"] for item in params)
+        return f"fn({return_type};{types}{';...' if variadic else ''})"
+
     def parameters(self, die: dict, seen: frozenset[int]) -> list[dict]:
         params = []
         for child in self._die_children.get(die["offset"], []):
             if child["tag"] == "DW_TAG_formal_parameter":
                 name = parse_string(child["attrs"].get("DW_AT_name", ""))
-                type_name = self.display(parse_ref(child["attrs"].get("DW_AT_type")), seen)
-                params.append({"name": name, "type": type_name})
+                ref = parse_ref(child["attrs"].get("DW_AT_type"))
+                params.append(
+                    {
+                        "name": name,
+                        "type": self.display(ref, seen),
+                        "canonical_type": self.canonical(ref, seen),
+                    }
+                )
         return params
+
+    def alignment_source(self, ref: int | None, seen: frozenset[int] = frozenset()) -> str:
+        die = self._die(ref)
+        if die is None:
+            return "inferred"
+        if "DW_AT_alignment" in die["attrs"]:
+            return "dwarf"
+        if die["offset"] in seen:
+            return "inferred"
+        if die["tag"] in (
+            "DW_TAG_typedef",
+            "DW_TAG_const_type",
+            "DW_TAG_volatile_type",
+            "DW_TAG_restrict_type",
+            "DW_TAG_atomic_type",
+        ):
+            return self.alignment_source(
+                parse_ref(die["attrs"].get("DW_AT_type")), seen | {die["offset"]}
+            )
+        return "inferred"
 
     def type_size(self, ref: int | None, seen: frozenset[int] = frozenset()) -> int | None:
         die = self._die(ref)
@@ -423,6 +521,7 @@ def extract_typedb_from_object(
                         field = {
                             "name": member_name,
                             "type": member_type,
+                            "canonical_type": ctx.canonical(member_ref),
                             "offset": offset,
                             "size": member_size,
                         }
@@ -434,6 +533,7 @@ def extract_typedb_from_object(
                                 field["bit_offset"] = bit_offset
                         fields.append(field)
                 alignment = ctx.type_alignment(die["offset"]) or 1
+                alignment_source = ctx.alignment_source(die["offset"])
                 type_id = _type_id(
                     spec["library"], spec["library_version"], spec["platform"], kind, name
                 )
@@ -461,11 +561,17 @@ def extract_typedb_from_object(
                     },
                     "kind": kind,
                     "qualified_name": name,
-                    "layout": {"size": size, "alignment": alignment},
+                    "layout": {
+                        "size": size,
+                        "alignment": alignment,
+                        "alignment_source": alignment_source,
+                    },
                     "fields": fields,
                     "enumerators": enumerators,
                     "underlying_type": None,
+                    "underlying_type_canonical": None,
                     "return_type": None,
+                    "return_type_canonical": None,
                     "parameters": [],
                     "variadic": False,
                     "associated_function_ids": [],
@@ -492,8 +598,10 @@ def extract_typedb_from_object(
                     continue
                 target_ref = parse_ref(attrs.get("DW_AT_type"))
                 underlying = ctx.display(target_ref)
+                underlying_canonical = ctx.canonical(target_ref)
                 size = ctx.type_size(target_ref) or 0
                 alignment = ctx.type_alignment(target_ref) or 1
+                alignment_source = ctx.alignment_source(target_ref)
                 enumerators = []
                 target_die = ctx._die(target_ref)
                 if (
@@ -535,11 +643,17 @@ def extract_typedb_from_object(
                     },
                     "kind": "typedef",
                     "qualified_name": name,
-                    "layout": {"size": size, "alignment": alignment},
+                    "layout": {
+                        "size": size,
+                        "alignment": alignment,
+                        "alignment_source": alignment_source,
+                    },
                     "fields": [],
                     "enumerators": enumerators,
                     "underlying_type": underlying,
+                    "underlying_type_canonical": underlying_canonical,
                     "return_type": None,
+                    "return_type_canonical": None,
                     "parameters": [],
                     "variadic": False,
                     "associated_function_ids": [],
@@ -574,7 +688,9 @@ def extract_typedb_from_object(
             if source[0] not in library_files:
                 stats["skipped_external_file"] += 1
                 continue
-            return_type = ctx.display(parse_ref(die["attrs"].get("DW_AT_type")))
+            return_ref = parse_ref(die["attrs"].get("DW_AT_type"))
+            return_type = ctx.display(return_ref)
+            return_type_canonical = ctx.canonical(return_ref)
             parameters = ctx.parameters(die, frozenset())
             variadic = any(
                 child["tag"] == "DW_TAG_unspecified_parameters"
@@ -607,11 +723,13 @@ def extract_typedb_from_object(
                 },
                 "kind": "prototype",
                 "qualified_name": name,
-                "layout": {"size": 0, "alignment": 0},
+                "layout": {"size": 0, "alignment": 0, "alignment_source": "none"},
                 "fields": [],
                 "enumerators": [],
                 "underlying_type": None,
+                "underlying_type_canonical": None,
                 "return_type": return_type,
+                "return_type_canonical": return_type_canonical,
                 "parameters": parameters,
                 "variadic": variadic,
                 "associated_function_ids": sorted(function_ids_by_symbol[name]),
@@ -646,14 +764,15 @@ def merge_records(records: list[dict]) -> tuple[list[dict], int]:
                 f"{existing['objects']} vs {record['objects']}"
             )
         duplicates += 1
-        if not same_layout and existing_size == 0 and new_size > 0:
-            merged[type_id] = record
-            existing = merged[type_id]
-        existing["objects"] = sorted(set(existing["objects"]) | set(record["objects"]))
-        existing["associated_function_ids"] = sorted(
-            set(existing["associated_function_ids"])
-            | set(record["associated_function_ids"])
+        combined_objects = set(existing["objects"]) | set(record["objects"])
+        combined_functions = set(existing["associated_function_ids"]) | set(
+            record["associated_function_ids"]
         )
+        if not same_layout and existing_size == 0 and new_size > 0:
+            merged[type_id] = dict(record)
+            existing = merged[type_id]
+        existing["objects"] = sorted(combined_objects)
+        existing["associated_function_ids"] = sorted(combined_functions)
     return [merged[key] for key in sorted(merged)], duplicates
 
 

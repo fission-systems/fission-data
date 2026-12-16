@@ -56,6 +56,14 @@ jobs:
           python3 benchmarks/functiondb_effectiveness.py \
             --fission-cli upstream/Fission/target/debug/fission_cli \
             --report upstream/functiondb-effectiveness.json
+      - name: Run TypeDB layout accuracy evaluation
+        run: python3 benchmarks/typedb_accuracy.py --report upstream/typedb-accuracy.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: evaluation-reports
+          path: |
+            upstream/functiondb-effectiveness.json
+            upstream/typedb-accuracy.json
       - name: Validate catalog and tests
         run: |
           python3 tools/validate.py --release

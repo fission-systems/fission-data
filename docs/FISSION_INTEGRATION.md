@@ -2,12 +2,14 @@
 
 ## Current state
 
-The first consumer path is implemented in Fission:
+The first FunctionDB and TypeDB consumer paths are implemented in Fission:
 
 - `PathConfig::detect` resolves `functions_dir` from an explicit resource root
-  (`<root>/databases/functions`), workspace `databases/functions`, or an
-  ambient bundle root, and discovers `*.fpk` recursively. `resources status`
-  reports `functions_dir` and `functions_present`.
+  (`<root>/databases/functions`), workspace `databases/functions`, an
+  ambient bundle root, or the installed `signatures/functions` directory, and
+  discovers `*.fpk` recursively. `types_dir` resolves the matching
+  `databases/types` or `signatures/types` locations. `resources status`
+  reports `functions_dir`/`functions_present` and `types_dir`/`types_present`.
 - `fission_signatures::functiondb::FunctionDatabase` opens FPK1 kind `20`
   tables, validates `symbol|<json>` records and indexes code hashes,
   normalized hashes, sizes and symbols. `identify_bytes` tries the raw code
@@ -27,9 +29,22 @@ The first consumer path is implemented in Fission:
   several symbol names is left unnamed instead of guessing, and PDB/export
   names stay authoritative. Decompiled code bodies and `decomp` records use
   the resolved name.
+- `fission_signatures::typedb::TypeDatabase` opens FPK1 kind `21` tables,
+  validates `type_id|<json>` records and indexes prototypes by symbol and
+  named structs/unions by qualified name.
+- The decompiler consumes TypeDB prototypes as function-signature hints for
+  FunctionDB-identified functions and library call targets. User and debug
+  signatures retain precedence; TypeDB fills missing parameter names/types,
+  return type and variadic arity before inferred/structural hints. Named
+  TypeDB struct/union records are overlaid as aggregate field-name hints
+  after binary DWARF/PDB inferred types, so they can recover field names for
+  pointer parameters typed from a prototype such as `z_stream *`.
 
-Packaging remains separate: FunctionDB is released as its own archive and is
-not yet pinned in Fission's `resources.lock` by the existing FID installer.
+Packaging remains separate: FunctionDB and TypeDB are released together in the
+`functiondb-*` archive under `signatures/functions` and `signatures/types`,
+which Fission's installer handles through its existing `signatures/*` and
+`SHA256SUMS.*` rules. They are not yet pinned in Fission's `resources.lock` by
+the default FID installer.
 
 ## Measured effectiveness
 
@@ -77,6 +92,21 @@ The FunctionDB artifact contract is:
 - `functions.stats.json` records extraction coverage and omissions for the
   dataset.
 
+The TypeDB artifact contract is:
+
+- `catalog/types.toml` describes each TypeDB dataset build (library, version,
+  target, compiler, optimization, flags, source/FPK hashes and record counts).
+- `databases/types/<library>/<version>/<target>/<opt>/types.jsonl` contains
+  canonical JSONL records validated by `schemas/type.schema.json`.
+- `databases/types/<library>/<version>/<target>/<opt>/types.fpk` is an FPK1
+  table with header kind `21`, zlib+row codec, sorted by `type_id`. Each
+  record is `type_id|<compact canonical JSON>` and decodes to the exact JSONL
+  line.
+- `types.stats.json` records extraction coverage and omissions for the
+  dataset.
+- Runtime archive path is `signatures/types/**/types.fpk` with sibling
+  `SHA256SUMS.types`, alongside `signatures/functions`.
+
 A Fission consumer needs to:
 
 1. discover FunctionDB tables under the installed resource root (for example a
@@ -88,17 +118,24 @@ A Fission consumer needs to:
 
 ## Integration stages
 
-1. **Packaging** — ship FunctionDB as its own release archive and teach
-   Fission's resource installer to unpack it into a separate `functions/`
-   directory without changing the FID archive layout.
-2. **Reader** — add a Fission-side reader/smoke test that opens a pinned
-   FunctionDB FPK from this repository and resolves known zlib symbols.
-3. **Matching** — use FunctionDB records in the analysis pipeline (name
-   recovery and/or function fingerprint matching) behind a feature flag, and
-   measure its effect separately from FID.
-4. **Accuracy evaluation** — evaluate against compiled binaries with known
-   ground truth (compiled from the same pinned source with independent
-   toolchains/flags). This is independent of FreshBench evaluation data.
+1. **Packaging** — done in the release workflow: FunctionDB and TypeDB ship in
+   the installer-compatible `signatures/functions` and `signatures/types`
+   trees without changing the FID archive layout.
+2. **Reader** — done: Fission-side readers open FPK kind `20` and kind `21`
+   tables and resolve symbols, prototypes and named aggregates.
+3. **Matching and type recovery** — done: FunctionDB identifies library code
+   and restores names; TypeDB supplies prototype hints and aggregate
+   field-name hints during decompilation, keeping user and debug info
+   authoritative.
+4. **Accuracy evaluation** — done for the pinned zlib builds: FunctionDB
+   effectiveness and TypeDB C `_Static_assert` layout checks run in CI, with
+   their JSON reports preserved as artifacts. Cross-toolchain/cross-version
+   generalization remains an open evaluation item.
+
+The `tests/test_typedb.py` extractor tests cover DWARF alignment provenance,
+canonical structural hashing, schema validity and duplicate merging. The
+Fission TypeDB reader and hint conversions have unit tests; `decomp` receives
+the same prototypes and struct hints as any other signature source.
 
 ## Non-goals here
 

@@ -18,11 +18,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Validate FunctionDB catalog and policy
         run: python3 tools/validate.py --release
-      - name: Build deterministic FunctionDB archives
+      - name: Build deterministic FunctionDB and TypeDB archives
         run: |
           set -euo pipefail
           staging=$(mktemp -d)
-          mkdir -p "$staging/signatures/functions"
+          mkdir -p "$staging/signatures/functions" "$staging/signatures/types"
           (
             cd databases/functions
             find . -type f -name 'functions.fpk' -print0 | LC_ALL=C sort -z |
@@ -33,22 +33,43 @@ jobs:
               done
           )
           (
+            cd databases/types
+            find . -type f -name 'types.fpk' -print0 | LC_ALL=C sort -z |
+              while IFS= read -r -d '' file; do
+                rel=${file#./}
+                mkdir -p "$staging/signatures/types/$(dirname "$rel")"
+                cp "$file" "$staging/signatures/types/$rel"
+              done
+          )
+          (
             cd "$staging/signatures/functions"
             find . -type f | LC_ALL=C sort | while IFS= read -r file; do
               rel=${file#./}
               printf '%s  %s\n' "$(sha256sum "$rel" | awk '{print $1}')" "$rel"
             done
           ) > "$staging/SHA256SUMS.functions"
+          (
+            cd "$staging/signatures/types"
+            find . -type f | LC_ALL=C sort | while IFS= read -r file; do
+              rel=${file#./}
+              printf '%s  %s\n' "$(sha256sum "$rel" | awk '{print $1}')" "$rel"
+            done
+          ) > "$staging/SHA256SUMS.types"
           cp NOTICE "$staging/NOTICE"
           (
             cd "$staging/signatures/functions"
             sha256sum --check --strict ../../SHA256SUMS.functions >/dev/null
           )
+          (
+            cd "$staging/signatures/types"
+            sha256sum --check --strict ../../SHA256SUMS.types >/dev/null
+          )
 
           bundle="fission-${GITHUB_REF_NAME}.tar.gz"
           tar --sort=name --mtime='2026-01-01 00:00:00 UTC' --owner=0 --group=0 \
               --numeric-owner --format=gnu -C "$staging" -cf - \
-              signatures/functions SHA256SUMS.functions NOTICE \
+              signatures/functions signatures/types \
+              SHA256SUMS.functions SHA256SUMS.types NOTICE \
             | gzip -n -9 > "$bundle"
           sha256sum "$bundle" > "$bundle.sha256"
 
@@ -72,6 +93,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
-            --notes "Native FunctionDB datasets. The bundle archive is compatible with Fission's install-resources script (signatures/functions, SHA256SUMS.functions, NOTICE). The metadata archive carries JSONL, catalogs, schemas and docs for other consumers." \
+            --notes "Native FunctionDB and TypeDB datasets. The bundle archive is compatible with Fission's install-resources script (signatures/functions, signatures/types, SHA256SUMS.functions, SHA256SUMS.types, NOTICE). The metadata archive carries JSONL, catalogs, schemas and docs for other consumers." \
             fission-${GITHUB_REF_NAME}.tar.gz fission-${GITHUB_REF_NAME}.tar.gz.sha256 \
             fission-${GITHUB_REF_NAME}-metadata.tar.gz fission-${GITHUB_REF_NAME}-metadata.tar.gz.sha256

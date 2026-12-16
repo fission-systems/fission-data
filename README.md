@@ -145,8 +145,9 @@ which depends on the same reproducibility gate and builds two deterministic
 archives plus their `.sha256` files:
 
 - `fission-functiondb-<n>.tar.gz`: runtime-only installer-compatible bundle
-  with `signatures/functions/**/functions.fpk`, `SHA256SUMS.functions` and
-  `NOTICE`;
+  with `signatures/functions/**/functions.fpk` and
+  `signatures/types/**/types.fpk`, their `SHA256SUMS.functions` /
+  `SHA256SUMS.types`, and `NOTICE`;
 - `fission-functiondb-<n>-metadata.tar.gz`: JSONL sources, FPK, stats,
   catalogs, schemas, license texts and docs for other consumers.
 

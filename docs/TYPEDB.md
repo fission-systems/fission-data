@@ -26,12 +26,28 @@ Each record carries:
 
 - `type_id`: `type:<library>:<version>:<platform>:<kind>:<qualified-name>`
 - shared library/target/build envelope and source file/line;
-- layout (`size`, `alignment`), fields (`offset`, `size`, `type`, optional
-  bitfield metadata), enumerators, typedef underlying type, or prototype
+- layout (`size`, `alignment`, `alignment_source` = `dwarf`/`inferred`/`none`),
+  fields (`offset`, `size`, `type`, `canonical_type`, optional bitfield
+  metadata), enumerators, typedef underlying type, or prototype
   return/parameter types;
 - `associated_function_ids` referencing FunctionDB `function_id` values;
-- `structural_sha256` (name/layout-independent structural equality) and
-  `layout_sha256` (ABI layout equality).
+- `structural_sha256` (canonicalized definition structure: typedef aliases
+  expanded to `canonical_type`, field/enumerator names and layout excluded;
+  named aggregate references still use qualified names) and `layout_sha256`
+  (ABI layout equality).
+
+## Accuracy evaluation
+
+`benchmarks/typedb_accuracy.py` generates C `_Static_assert` checks from
+TypeDB struct records (`sizeof`, `_Alignof`, every named field's `offsetof`)
+and compiles them with the pinned GCC container against the pinned zlib
+headers. Header-defined structs are checked; structs defined only in `.c`
+files are reported as skipped.
+
+Current O0/O2/Os result: 7 checked structs and 129 field offsets pass per
+variant; `config_s` and `static_tree_desc_s` are skipped because they are
+defined in `.c` files. The evaluation workflow preserves this report as a CI
+artifact together with the FunctionDB effectiveness report.
 
 ## Reproduce
 
@@ -47,5 +63,22 @@ The reproducibility workflow rebuilds TypeDB in the pinned container and
 requires byte-identical `databases/types` and `catalog/types.toml` outputs.
 Validation checks schemas, canonical JSONL ordering, identity/layout
 invariants, hash recomputation, FunctionDB cross-references and FPK/JSONL
-equivalence. TypeDB release consumption is not yet wired into Fission; it is
-distributed in the FunctionDB metadata archive.
+equivalence.
+
+## Runtime distribution and Fission consumption
+
+The `functiondb-*` release bundle carries runtime TypeDB tables under
+`signatures/types/**/types.fpk` with `SHA256SUMS.types` beside
+`signatures/functions` and `SHA256SUMS.functions`, so Fission's
+`install-resources` script installs both kinds into the per-user resource
+bundle. The metadata archive also includes JSONL, catalogs, schemas and docs.
+
+Fission's `PathConfig` resolves `types_dir` from an explicit resource root
+(`<root>/databases/types`), the workspace, an ambient bundle, or the installed
+`signatures/types` directory; `resources status` reports `types_dir` and
+`types_present`. `fission_signatures::typedb::TypeDatabase` reads FPK kind
+`21` tables and indexes prototypes by symbol and aggregates by name. The
+decompiler consumes prototypes as function-signature hints for
+FunctionDB-identified functions (after user/DWARF signatures, before inferred
+hints) and named struct/union records as aggregate field-name hints after
+binary debug info.

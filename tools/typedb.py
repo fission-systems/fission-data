@@ -3,6 +3,14 @@
 
 Used by both the DWARF builder and tools/validate.py so structural and layout
 hashes cannot drift between producer and validator.
+
+`structural_sha256` hashes a canonicalized definition structure: member names
+and source type spellings are excluded, typedef aliases are expanded by the
+builder into `canonical_type`, and named aggregate references remain
+qualified-name references. `layout_sha256` hashes ABI layout size/alignment
+and member offsets/sizes plus canonical member types. It is a canonical
+definition comparison hash, not a complete nominal/recursive type-equivalence
+decision procedure.
 """
 
 from __future__ import annotations
@@ -27,30 +35,33 @@ def _hash_payload(payload: object) -> str:
 def structural_payload(record: dict) -> dict:
     fields = []
     for field in record.get("fields", []):
-        item = {"name": field.get("name", ""), "type": field.get("type", "")}
+        item = {"canonical_type": field.get("canonical_type", "")}
         if field.get("bit_size") is not None:
             item["bit_size"] = field["bit_size"]
         fields.append(item)
     return {
         "kind": record.get("kind"),
         "fields": fields,
-        "enumerators": record.get("enumerators", []),
-        "underlying_type": record.get("underlying_type"),
-        "return_type": record.get("return_type"),
-        "parameters": [
-            {"name": item.get("name", ""), "type": item.get("type", "")}
-            for item in record.get("parameters", [])
+        "enumerator_values": sorted(
+            item.get("value", 0) for item in record.get("enumerators", [])
+        ),
+        "underlying_type_canonical": record.get("underlying_type_canonical"),
+        "return_type_canonical": record.get("return_type_canonical"),
+        "parameter_canonical_types": [
+            item.get("canonical_type", "") for item in record.get("parameters", [])
         ],
         "variadic": record.get("variadic", False),
     }
 
 
 def layout_payload(record: dict) -> dict:
+    layout = record.get("layout", {})
     fields = []
     for field in record.get("fields", []):
         item = {
             "offset": field.get("offset", 0),
             "size": field.get("size", 0),
+            "canonical_type": field.get("canonical_type", ""),
         }
         if field.get("bit_offset") is not None:
             item["bit_offset"] = field["bit_offset"]
@@ -59,7 +70,10 @@ def layout_payload(record: dict) -> dict:
         fields.append(item)
     return {
         "kind": record.get("kind"),
-        "layout": record.get("layout", {"size": 0, "alignment": 0}),
+        "layout": {
+            "size": layout.get("size", 0),
+            "alignment": layout.get("alignment", 0),
+        },
         "fields": fields,
     }
 

@@ -6,3 +6,99 @@ category = "compression.oneshot"
 platforms = ["linux-x86_64"]
 architectures = ["x86_64"]
 build_conditions = []
+
+# uncompress calls uncompress2 with a local copy of sourceLen. inflate() can return
+# Z_STREAM_ERROR as well, so it is listed although uncompr.c documents only four codes.
+[[fact]]
+predicate = "return.kind"
+certainty = "must"
+value = "status_code"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 82, line_end = 85, sha256 = "3048440fd2bfb2a2f5256c0ce509e3c3dcfd20d11fd790c7e991d45fc5aa5b35" },
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 27, line_end = 80, sha256 = "8335c2a99be002c36e5438023b04d1b4e9d98e189e264cc62c9fd9e030bf8b4b" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "uncompr.c", line_start = 22, line_end = 25, sha256 = "f46f17ed2e0527aaee55dcd4f13efca710f3f1d275f68fde1d1e55e000ac8745" },
+]
+
+[[fact]]
+predicate = "return.status_values"
+certainty = "must"
+value = ["Z_BUF_ERROR", "Z_DATA_ERROR", "Z_MEM_ERROR", "Z_OK", "Z_STREAM_ERROR"]
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 82, line_end = 85, sha256 = "3048440fd2bfb2a2f5256c0ce509e3c3dcfd20d11fd790c7e991d45fc5aa5b35" },
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 27, line_end = 80, sha256 = "8335c2a99be002c36e5438023b04d1b4e9d98e189e264cc62c9fd9e030bf8b4b" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 590, line_end = 1264, sha256 = "c647a6e20d7ade5f9e57e961c9adeafbec06309ca6e85c6baf4fc59247aa94d0" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 178, line_end = 221, sha256 = "412f9544eb92e094e651be4332087649a337eb04ee22f195feb910ec7540f408" },
+]
+
+[[fact]]
+predicate = "memory.reads"
+certainty = "must"
+value = { target = "param:destLen", extent = "bytes:8" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 82, line_end = 85, sha256 = "3048440fd2bfb2a2f5256c0ce509e3c3dcfd20d11fd790c7e991d45fc5aa5b35" },
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 36, line_end = 36, sha256 = "c31e4ebb4184bca154a8c70b1bd43a62c81e9718a50f643f26f308c723aa48ae" },
+]
+
+[[fact]]
+predicate = "memory.writes"
+certainty = "may"
+value = { target = "param:destLen", extent = "bytes:8" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 82, line_end = 85, sha256 = "3048440fd2bfb2a2f5256c0ce509e3c3dcfd20d11fd790c7e991d45fc5aa5b35" },
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 36, line_end = 39, sha256 = "49d2cf349a0d6e31f2b2d51a4fcc9ed1709c42eb85c74ec817580d5ec8831407" },
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 70, line_end = 71, sha256 = "f0a5f7bc0fe482bf0f4eabcc9b5199dc49dc68ae27964717aeca317a7f301b60" },
+]
+
+[[fact]]
+predicate = "memory.writes"
+certainty = "may"
+value = { target = "param:dest", extent = "unknown" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 82, line_end = 85, sha256 = "3048440fd2bfb2a2f5256c0ce509e3c3dcfd20d11fd790c7e991d45fc5aa5b35" },
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 27, line_end = 80, sha256 = "8335c2a99be002c36e5438023b04d1b4e9d98e189e264cc62c9fd9e030bf8b4b" },
+]
+
+[[fact]]
+predicate = "memory.reads"
+certainty = "may"
+value = { target = "param:source", extent = "param:sourceLen" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 82, line_end = 85, sha256 = "3048440fd2bfb2a2f5256c0ce509e3c3dcfd20d11fd790c7e991d45fc5aa5b35" },
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 27, line_end = 80, sha256 = "8335c2a99be002c36e5438023b04d1b4e9d98e189e264cc62c9fd9e030bf8b4b" },
+]
+
+[[fact]]
+predicate = "effects.allocation"
+certainty = "may"
+value = "heap"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 27, line_end = 80, sha256 = "8335c2a99be002c36e5438023b04d1b4e9d98e189e264cc62c9fd9e030bf8b4b" },
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 47, line_end = 51, sha256 = "040ed68f4a1d5ebf621146c2df135aa1b864bc3481c4790a15387fb635f52c52" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 188, line_end = 204, sha256 = "9949514699275bd51cf26976528ef9b55d9369be8e9b7755157ec1c89bd949b9" },
+]
+
+[[fact]]
+predicate = "effects.deallocation"
+certainty = "may"
+value = "heap"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 27, line_end = 80, sha256 = "8335c2a99be002c36e5438023b04d1b4e9d98e189e264cc62c9fd9e030bf8b4b" },
+  { kind = "source", source = "zlib-1.3.1", file = "uncompr.c", line_start = 75, line_end = 75, sha256 = "fd0f9bff2bebc03fefda2271a70f65a1c22a58ff246be978d99672770a9a920f" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 1266, line_end = 1276, sha256 = "5ad5a5b8f93a67926dc1924860f00d5b02263028105832c8401b0f0cf9082143" },
+]

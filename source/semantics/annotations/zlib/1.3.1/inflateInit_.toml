@@ -6,3 +6,132 @@ category = "resource.create"
 platforms = ["linux-x86_64"]
 architectures = ["x86_64"]
 build_conditions = []
+
+# inflateInit_ forwards to inflateInit2_ with DEF_WBITS. Allocation uses strm->zalloc,
+# a caller callback unless zero (then zcalloc).
+[[fact]]
+predicate = "return.kind"
+certainty = "must"
+value = "status_code"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 218, line_end = 221, sha256 = "dc8bb098f1074a560bbc3e75078373a3972d58e495fbb51dd005c1c2e9bb1bb4" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 178, line_end = 216, sha256 = "38c0b843c7452753ddcc4d5de2edcbff5567b0ef287a04d058990cc7a3abfcf8" },
+]
+
+[[fact]]
+predicate = "return.status_values"
+certainty = "must"
+value = ["Z_MEM_ERROR", "Z_OK", "Z_STREAM_ERROR", "Z_VERSION_ERROR"]
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 218, line_end = 221, sha256 = "dc8bb098f1074a560bbc3e75078373a3972d58e495fbb51dd005c1c2e9bb1bb4" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 178, line_end = 216, sha256 = "38c0b843c7452753ddcc4d5de2edcbff5567b0ef287a04d058990cc7a3abfcf8" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 106, line_end = 176, sha256 = "cdf35e5b3363c69608cf52421b7309c1b2396a8bd7be4e380b5c840fcbea14ee" },
+]
+
+[[fact]]
+predicate = "return.status_values"
+certainty = "must"
+value = ["Z_VERSION_ERROR"]
+condition = { param = "version", op = "is_null" }
+condition_tag = "version_null"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 218, line_end = 221, sha256 = "dc8bb098f1074a560bbc3e75078373a3972d58e495fbb51dd005c1c2e9bb1bb4" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 183, line_end = 185, sha256 = "e3241a8bce56fc16730974a7c21c48d6c4f67b6ee6b4153a919ea25a87c085d0" },
+]
+
+# sizeof(z_stream) is 112 on linux-x86_64 (TypeDB struct z_stream layout).
+[[fact]]
+predicate = "return.status_values"
+certainty = "must"
+value = ["Z_VERSION_ERROR"]
+condition = { param = "stream_size", op = "ne", value = 112 }
+condition_tag = "stream_size_mismatch"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 218, line_end = 221, sha256 = "dc8bb098f1074a560bbc3e75078373a3972d58e495fbb51dd005c1c2e9bb1bb4" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 183, line_end = 185, sha256 = "e3241a8bce56fc16730974a7c21c48d6c4f67b6ee6b4153a919ea25a87c085d0" },
+]
+
+[[fact]]
+predicate = "return.status_values"
+certainty = "must"
+value = ["Z_STREAM_ERROR", "Z_VERSION_ERROR"]
+condition = { param = "strm", op = "is_null" }
+condition_tag = "strm_null"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 218, line_end = 221, sha256 = "dc8bb098f1074a560bbc3e75078373a3972d58e495fbb51dd005c1c2e9bb1bb4" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 183, line_end = 186, sha256 = "2dae1336ca03a39db4616a644d34bc2ca1d3915265e0d8cc818b88ba4a9806a8" },
+]
+
+[[fact]]
+predicate = "lifecycle.creates"
+certainty = "must"
+value = { resource = "zlib.z_stream_state", handle = "param:strm" }
+condition = { return = "value", op = "eq", value = "Z_OK" }
+condition_tag = "status_ok"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 218, line_end = 221, sha256 = "dc8bb098f1074a560bbc3e75078373a3972d58e495fbb51dd005c1c2e9bb1bb4" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 202, line_end = 215, sha256 = "cb7a17191ebd00ad4cd33a25cf2bd4304c236b1265757a4dd2d69a0367aba0f2" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 106, line_end = 176, sha256 = "cdf35e5b3363c69608cf52421b7309c1b2396a8bd7be4e380b5c840fcbea14ee" },
+]
+
+[[fact]]
+predicate = "memory.writes"
+certainty = "must"
+value = { target = "param:strm.state", extent = "bytes:8" }
+condition = { return = "value", op = "eq", value = "Z_OK" }
+condition_tag = "status_ok"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 218, line_end = 221, sha256 = "dc8bb098f1074a560bbc3e75078373a3972d58e495fbb51dd005c1c2e9bb1bb4" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 206, line_end = 215, sha256 = "c26df484370c54f988a41ff216034a8e962021274b0aea44c3bc6f9426389e4a" },
+]
+
+[[fact]]
+predicate = "memory.writes"
+certainty = "must"
+value = { target = "param:strm.msg", extent = "bytes:8" }
+condition = { return = "value", op = "eq", value = "Z_OK" }
+condition_tag = "status_ok"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 218, line_end = 221, sha256 = "dc8bb098f1074a560bbc3e75078373a3972d58e495fbb51dd005c1c2e9bb1bb4" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 187, line_end = 187, sha256 = "ed11e940707b73cc6baf59acba3a2205d6c5dcf342be02ef7174219cfd9f698e" },
+]
+
+[[fact]]
+predicate = "memory.reads"
+certainty = "must"
+value = { target = "param:version", extent = "bytes:1" }
+condition = { param = "version", op = "not_null" }
+condition_tag = "version_set"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 218, line_end = 221, sha256 = "dc8bb098f1074a560bbc3e75078373a3972d58e495fbb51dd005c1c2e9bb1bb4" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 183, line_end = 185, sha256 = "e3241a8bce56fc16730974a7c21c48d6c4f67b6ee6b4153a919ea25a87c085d0" },
+]
+
+[[fact]]
+predicate = "effects.allocation"
+certainty = "may"
+value = "heap"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 218, line_end = 221, sha256 = "dc8bb098f1074a560bbc3e75078373a3972d58e495fbb51dd005c1c2e9bb1bb4" },
+  { kind = "source", source = "zlib-1.3.1", file = "inflate.c", line_start = 188, line_end = 204, sha256 = "9949514699275bd51cf26976528ef9b55d9369be8e9b7755157ec1c89bd949b9" },
+]

@@ -6,3 +6,94 @@ category = "io.file.close"
 platforms = ["linux-x86_64"]
 architectures = ["x86_64"]
 build_conditions = []
+
+# gzclose dispatches to gzclose_r or gzclose_w by state->mode. For a valid handle both
+# free the gz_state and close the descriptor, even when they report an error.
+[[fact]]
+predicate = "return.kind"
+certainty = "must"
+value = "status_code"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzclose.c", line_start = 11, line_end = 23, sha256 = "814d8ce96c28b09c7daafae8bc7385261f93519b42efb25df4144a530ae5b0c5" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzread.c", line_start = 577, line_end = 602, sha256 = "42270c97d9d38d32166f52e8b0043bb6ebe67021aca83947c469e40440d4a939" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 595, line_end = 631, sha256 = "9a07d910af14cf16e93b8c9e7a9de55358d880fe36c71748622d2c6b4a2d5a26" },
+]
+
+[[fact]]
+predicate = "return.status_values"
+certainty = "must"
+value = ["Z_BUF_ERROR", "Z_ERRNO", "Z_MEM_ERROR", "Z_OK", "Z_STREAM_ERROR"]
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzclose.c", line_start = 11, line_end = 23, sha256 = "814d8ce96c28b09c7daafae8bc7385261f93519b42efb25df4144a530ae5b0c5" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzread.c", line_start = 577, line_end = 602, sha256 = "42270c97d9d38d32166f52e8b0043bb6ebe67021aca83947c469e40440d4a939" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 595, line_end = 631, sha256 = "9a07d910af14cf16e93b8c9e7a9de55358d880fe36c71748622d2c6b4a2d5a26" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1642, line_end = 1644, sha256 = "c8df4886ce8f3028a65e54d3f8c928f1e8fdcd1c642224f95afaf8a16da3ffe9" },
+]
+
+[[fact]]
+predicate = "return.status_values"
+certainty = "must"
+value = ["Z_STREAM_ERROR"]
+condition = { param = "file", op = "is_null" }
+condition_tag = "file_null"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzclose.c", line_start = 15, line_end = 16, sha256 = "e451196260c9faf494433aa4d7abd63f9fde9ea24876b2bab687f039dfb4973d" },
+]
+
+[[fact]]
+predicate = "lifecycle.requires_live"
+certainty = "must"
+value = { resource = "zlib.gz_state", handle = "param:file" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzclose.c", line_start = 11, line_end = 23, sha256 = "814d8ce96c28b09c7daafae8bc7385261f93519b42efb25df4144a530ae5b0c5" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1636, line_end = 1640, sha256 = "469f295496d1f2525727ec3371239d44e5c1ebd1d8ea6a046a56468257d95b02" },
+]
+
+[[fact]]
+predicate = "lifecycle.releases"
+certainty = "must"
+value = { resource = "zlib.gz_state", handle = "param:file" }
+condition = { param = "file", op = "not_null" }
+condition_tag = "file_set"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzclose.c", line_start = 11, line_end = 23, sha256 = "814d8ce96c28b09c7daafae8bc7385261f93519b42efb25df4144a530ae5b0c5" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzread.c", line_start = 598, line_end = 600, sha256 = "5a2b89e7fc776d2fd277dcfaefe37ce20a7236f5dd326454d28d6d846a492e1e" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 626, line_end = 629, sha256 = "075d7d67d17da9194f9fcfb22e8edb3b63b4f8248257fb66754afd5c1ac8ab4a" },
+]
+
+[[fact]]
+predicate = "effects.deallocation"
+certainty = "must"
+value = "heap"
+condition = { param = "file", op = "not_null" }
+condition_tag = "file_set"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzclose.c", line_start = 11, line_end = 23, sha256 = "814d8ce96c28b09c7daafae8bc7385261f93519b42efb25df4144a530ae5b0c5" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzread.c", line_start = 598, line_end = 600, sha256 = "5a2b89e7fc776d2fd277dcfaefe37ce20a7236f5dd326454d28d6d846a492e1e" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 626, line_end = 629, sha256 = "075d7d67d17da9194f9fcfb22e8edb3b63b4f8248257fb66754afd5c1ac8ab4a" },
+]
+
+[[fact]]
+predicate = "effects.external_io"
+certainty = "must"
+condition = { param = "file", op = "not_null" }
+condition_tag = "file_set"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzclose.c", line_start = 11, line_end = 23, sha256 = "814d8ce96c28b09c7daafae8bc7385261f93519b42efb25df4144a530ae5b0c5" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzread.c", line_start = 599, line_end = 599, sha256 = "7a3b5b3127fd8dff47fe31a4ff500c4ff6553f47cd2a6eed9b2f4c2d7bd8ec46" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 627, line_end = 628, sha256 = "520f15b6584b011d8ac7f0a37586f52229f8a5b7d743398b7f8c59201e43abf2" },
+]

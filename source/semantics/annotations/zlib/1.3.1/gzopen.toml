@@ -6,3 +6,102 @@ category = "io.file.open"
 platforms = ["linux-x86_64"]
 architectures = ["x86_64"]
 build_conditions = []
+
+# gzopen forwards to gz_open (gzlib.c:85-257), which mallocs a gz_state and path copy and
+# calls open(2); every failure path frees what it allocated and returns NULL.
+[[fact]]
+predicate = "return.kind"
+certainty = "must"
+value = "pointer"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 260, line_end = 262, sha256 = "409f70915f95083253f0b0b9e1f4df9d46c811ea2b0e4939a05bf45a9652894b" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 85, line_end = 257, sha256 = "800fcb26ad3da20039b554ff2d5cc71c669ea44d81a47d112c0fbf97bc055afb" },
+]
+
+[[fact]]
+predicate = "return.nullable"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 260, line_end = 262, sha256 = "409f70915f95083253f0b0b9e1f4df9d46c811ea2b0e4939a05bf45a9652894b" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 85, line_end = 257, sha256 = "800fcb26ad3da20039b554ff2d5cc71c669ea44d81a47d112c0fbf97bc055afb" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1338, line_end = 1340, sha256 = "340745d8b4df9858901b77b1433007b318b902d6c5ef3e89d159fa2aad4aea47" },
+]
+
+[[fact]]
+predicate = "return.ownership"
+certainty = "must"
+value = "owned"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 260, line_end = 262, sha256 = "409f70915f95083253f0b0b9e1f4df9d46c811ea2b0e4939a05bf45a9652894b" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 255, line_end = 256, sha256 = "764d57573f8b9d6597b9cd1827e9626bfc7d840f99d1f1e1815470033359ede0" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1636, line_end = 1640, sha256 = "469f295496d1f2525727ec3371239d44e5c1ebd1d8ea6a046a56468257d95b02" },
+]
+
+[[fact]]
+predicate = "lifecycle.creates"
+certainty = "must"
+value = { resource = "zlib.gz_state", handle = "return" }
+condition = { return = "value", op = "not_null" }
+condition_tag = "opened"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 260, line_end = 262, sha256 = "409f70915f95083253f0b0b9e1f4df9d46c811ea2b0e4939a05bf45a9652894b" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 100, line_end = 103, sha256 = "53819b876490fd00235d1270af85c012301fd61f036f5666b7d4d54e1c7354e9" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 255, line_end = 256, sha256 = "764d57573f8b9d6597b9cd1827e9626bfc7d840f99d1f1e1815470033359ede0" },
+]
+
+[[fact]]
+predicate = "effects.allocation"
+certainty = "must"
+value = "heap"
+condition = { return = "value", op = "not_null" }
+condition_tag = "opened"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 260, line_end = 262, sha256 = "409f70915f95083253f0b0b9e1f4df9d46c811ea2b0e4939a05bf45a9652894b" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 100, line_end = 103, sha256 = "53819b876490fd00235d1270af85c012301fd61f036f5666b7d4d54e1c7354e9" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 190, line_end = 193, sha256 = "edd8b964f2c8cc076ab831a3703c957316ac4c1150debbe7b1d63e4d7b787473" },
+]
+
+# A non-NULL result implies open(2) succeeded on path.
+[[fact]]
+predicate = "effects.external_io"
+certainty = "must"
+condition = { return = "value", op = "not_null" }
+condition_tag = "opened"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 260, line_end = 262, sha256 = "409f70915f95083253f0b0b9e1f4df9d46c811ea2b0e4939a05bf45a9652894b" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 230, line_end = 239, sha256 = "6e00176f6ee10c235d3c5b9ed754087f50a0929c6baafb9f2727a0a0b4db6c60" },
+]
+
+[[fact]]
+predicate = "memory.reads"
+certainty = "may"
+value = { target = "param:path", extent = "unknown" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 260, line_end = 262, sha256 = "409f70915f95083253f0b0b9e1f4df9d46c811ea2b0e4939a05bf45a9652894b" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 85, line_end = 257, sha256 = "800fcb26ad3da20039b554ff2d5cc71c669ea44d81a47d112c0fbf97bc055afb" },
+]
+
+[[fact]]
+predicate = "memory.reads"
+certainty = "may"
+value = { target = "param:mode", extent = "unknown" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 260, line_end = 262, sha256 = "409f70915f95083253f0b0b9e1f4df9d46c811ea2b0e4939a05bf45a9652894b" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 85, line_end = 257, sha256 = "800fcb26ad3da20039b554ff2d5cc71c669ea44d81a47d112c0fbf97bc055afb" },
+]

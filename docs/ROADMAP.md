@@ -66,7 +66,6 @@ collection.
 
 ## P2 — Broader knowledge databases
 
-- [ ] ABIDB: calling conventions and argument-passing rules
 - [ ] CompilerDB: compiler and optimization characteristics
 - [ ] RuntimeDB: Rust, Go, Swift and C++ runtime metadata
 - [ ] LibraryDB: versions, packages and dependencies

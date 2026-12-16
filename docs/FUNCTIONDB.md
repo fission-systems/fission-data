@@ -19,7 +19,9 @@ a pinned Linux x86_64 GCC toolchain.
 
 `schemas/function.schema.json` defines each JSONL line (one function per line):
 
-- dataset identity, library name/version/license, target and build metadata;
+- dataset identity, cross-database `function_id`
+  (`function:<library>:<version>:<platform>:<object>:<symbol>`), library
+  name/version/license, target and build metadata;
 - ELF object file, symbol name, binding, `.text` offset and size;
 - DWARF source file and line resolved through `addr2line`;
 - raw code SHA-256;

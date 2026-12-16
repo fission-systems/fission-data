@@ -60,8 +60,10 @@ FunctionDB starts from a pinned source archive, not a prebuilt database:
 and writes deterministic JSONL and FPK1 (kind `20`, zlib+row) outputs.
 `tools/generate_catalog.py` then regenerates `catalog/functions.toml`, and
 `tools/validate.py` checks schema, hashes, record ordering and FPK/JSONL
-equivalence. The reproducibility workflow rebuilds these files in the same
-container and fails if `git diff` shows any change.
+equivalence. `tools/build_typedb.py` extracts DWARF types/prototypes from the
+same pinned build into `databases/types` and `catalog/types.toml`; the
+reproducibility workflow rebuilds both databases and fails if `git diff` shows
+any change.
 
 ## Boundary of the guarantee
 

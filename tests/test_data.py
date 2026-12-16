@@ -181,6 +181,41 @@ class RepositoryValidationTests(unittest.TestCase):
             errors,
         )
 
+    def test_frozen_fid_policy_detects_checksum_changes(self) -> None:
+        tmp, root = self._temp_root()
+        self.addCleanup(tmp.cleanup)
+        sums = root / "SHA256SUMS.fid"
+        text = sums.read_text(encoding="utf-8")
+        sums.write_text(text + "\n", encoding="utf-8")
+        errors = validate_repository(root)
+        self.assertTrue(
+            any("legacy FID corpus is frozen" in error for error in errors), errors
+        )
+
+    def test_typedb_jsonl_tamper_is_detected(self) -> None:
+        tmp, root = self._temp_root()
+        self.addCleanup(tmp.cleanup)
+        jsonl = (
+            root
+            / "databases"
+            / "types"
+            / "zlib"
+            / "1.3.1"
+            / "linux-x86_64-gcc-13.3.0"
+            / "O2"
+            / "types.jsonl"
+        )
+        text = jsonl.read_text(encoding="utf-8")
+        jsonl.write_text(text.replace("z_stream_s", "z_stream_x", 1), encoding="utf-8")
+        errors = validate_repository(root)
+        self.assertTrue(
+            any("jsonl_sha256 mismatch" in error for error in errors), errors
+        )
+        self.assertTrue(
+            any("FPK records do not match types.jsonl" in error for error in errors),
+            errors,
+        )
+
     def test_functiondb_stats_tamper_is_detected(self) -> None:
         tmp, root = self._temp_root()
         self.addCleanup(tmp.cleanup)

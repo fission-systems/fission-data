@@ -25,5 +25,20 @@ python3 benchmarks/functiondb_effectiveness.py \
   --report /tmp/functiondb-effectiveness.json
 ```
 
-Use `--variants O2` or `--skip-decomp` for a faster run. The script exits
-non-zero if any ground-truth zlib name is missed or mismatched.
+Use `--variants O2` or `--skip-decomp` for a faster run. Dataset selection uses
+`--datasets library/version` (all FunctionDB datasets with a registered build
+adapter by default); add future library builders to `BUILD_ADAPTERS`.
+
+Pass conditions are reported separately:
+
+- `identify_recall_pass`: recall 100% with zero unexpected false positives
+  (out-of-scope or wrong-name candidates at non-ambiguous addresses);
+- `identify_strict_precision_pass`: strict candidate precision 100% (fails
+  when identical-code aliases add valid alternate candidates);
+- `decompiler_naming_pass`: all unique-name matches restored, zero wrong
+  names;
+- `--require-strict-precision` makes strict precision a pass requirement;
+  otherwise it is reported separately.
+
+The script exits non-zero when `overall_pass` is false. `.github/workflows/evaluate.yml`
+runs this evaluation separately from reproducibility CI.

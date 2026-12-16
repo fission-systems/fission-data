@@ -22,8 +22,16 @@ jobs:
         run: |
           set -euo pipefail
           staging=$(mktemp -d)
-          mkdir -p "$staging/signatures"
-          cp -R databases/functions "$staging/signatures/functions"
+          mkdir -p "$staging/signatures/functions"
+          (
+            cd databases/functions
+            find . -type f -name 'functions.fpk' -print0 | LC_ALL=C sort -z |
+              while IFS= read -r -d '' file; do
+                rel=${file#./}
+                mkdir -p "$staging/signatures/functions/$(dirname "$rel")"
+                cp "$file" "$staging/signatures/functions/$rel"
+              done
+          )
           (
             cd "$staging/signatures/functions"
             find . -type f | LC_ALL=C sort | while IFS= read -r file; do
@@ -47,12 +55,15 @@ jobs:
           metadata="fission-${GITHUB_REF_NAME}-metadata.tar.gz"
           tar --sort=name --mtime='2026-01-01 00:00:00 UTC' --owner=0 --group=0 \
               --numeric-owner --format=gnu -cf - \
-              databases/functions \
-              catalog/functions.toml catalog/sources.toml \
+              databases/functions databases/types \
+              catalog/functions.toml catalog/types.toml catalog/sources.toml \
               catalog/provenance.toml catalog/licenses.toml \
               schemas/function.schema.json schemas/functions.schema.json \
               schemas/function-stats.schema.json \
-              licenses NOTICE docs/FUNCTIONDB.md docs/FISSION_INTEGRATION.md \
+              schemas/type.schema.json schemas/types.schema.json \
+              schemas/type-stats.schema.json \
+              licenses NOTICE docs/FUNCTIONDB.md docs/TYPEDB.md \
+              docs/FISSION_INTEGRATION.md docs/DATA_MODEL.md \
             | gzip -n -9 > "$metadata"
           sha256sum "$metadata" > "$metadata.sha256"
           cat "$bundle.sha256" "$metadata.sha256"

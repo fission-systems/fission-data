@@ -1,0 +1,62 @@
+name: Evaluate
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  effectiveness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Read pinned consumer toolchain
+        id: pins
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import tomllib
+          with open("catalog/sources.toml", "rb") as f:
+              toolchain = tomllib.load(f)["toolchain"]
+          for key in (
+              "fission_repository",
+              "function_consumer_fission_commit",
+              "rust_version",
+          ):
+              print(f"{key}={toolchain[key]}")
+          PY
+      - name: Fetch FunctionDB source archive only
+        run: python3 tools/fetch_sources.py --dest upstream/inputs --source-kind source-archive
+      - name: Install pinned Rust toolchain
+        run: |
+          set -euo pipefail
+          rustup toolchain install "${{ steps.pins.outputs.rust_version }}" \
+            --profile minimal --no-self-update
+          rustup default "${{ steps.pins.outputs.rust_version }}"
+      - name: Build pinned Fission CLI with FunctionDB consumption
+        env:
+          FISSION_REPO: ${{ steps.pins.outputs.fission_repository }}
+          FISSION_COMMIT: ${{ steps.pins.outputs.function_consumer_fission_commit }}
+        run: |
+          set -euo pipefail
+          git init upstream/Fission
+          git -C upstream/Fission remote add origin "$FISSION_REPO"
+          git -C upstream/Fission fetch --depth 1 origin "$FISSION_COMMIT"
+          git -C upstream/Fission checkout --detach FETCH_HEAD
+          test "$(git -C upstream/Fission rev-parse HEAD)" = "$FISSION_COMMIT"
+          (cd upstream/Fission && cargo build --locked -p fission-cli)
+      - name: Run FunctionDB effectiveness evaluation
+        run: |
+          python3 benchmarks/functiondb_effectiveness.py \
+            --fission-cli upstream/Fission/target/debug/fission_cli \
+            --report upstream/functiondb-effectiveness.json
+      - name: Validate catalog and tests
+        run: |
+          python3 tools/validate.py --release
+          python3 -m unittest discover -s tests -v

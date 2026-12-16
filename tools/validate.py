@@ -17,6 +17,7 @@ import hashlib
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -26,11 +27,13 @@ from catalog import (  # noqa: E402
     TABLE_ROLES,
     build_function_catalog,
     build_manifest,
+    build_type_catalog,
     load_toml,
 )
 from fpk import FpkError, inspect_fpk, read_zlib_row_records  # noqa: E402
 from schema_check import validate as validate_schema  # noqa: E402
 from schema_check import validate_document  # noqa: E402
+from typedb import compute_hashes  # noqa: E402
 
 PROVENANCE_STATUSES = {"verified", "identified", "unknown"}
 LICENSE_STATUSES = {"verified", "unverified"}
@@ -305,6 +308,10 @@ def _validate_sources(
     for field in ("fission_crate", "packer_binary", "rust_version"):
         if not toolchain.get(field):
             errors.append(f"catalog/sources.toml: missing toolchain.{field}")
+    if not COMMIT_RE.match(toolchain.get("function_consumer_fission_commit", "")):
+        errors.append(
+            "catalog/sources.toml: toolchain.function_consumer_fission_commit is not 40-hex"
+        )
     if not SHA256_RE.match(
         toolchain.get("function_toolchain_image", "").rsplit("@sha256:", 1)[-1]
     ) or "@sha256:" not in toolchain.get("function_toolchain_image", ""):
@@ -519,6 +526,7 @@ def _validate_functions(
 
         records: list[dict] = []
         seen_functions: set[tuple[str, str]] = set()
+        seen_function_ids: set[str] = set()
         previous_sort_key: tuple[str, str, int] | None = None
         for lineno, line in enumerate(lines, 1):
             try:
@@ -541,6 +549,20 @@ def _validate_functions(
                 errors.append(
                     f"{dataset_id}:{lineno}: record dataset {record.get('dataset')!r} does not match"
                 )
+            expected_function_id = (
+                f"function:{spec['library']}:{spec['library_version']}:"
+                f"{spec['platform']}:{record.get('object')}:{record.get('symbol')}"
+            )
+            if record.get("function_id") != expected_function_id:
+                errors.append(
+                    f"{dataset_id}:{lineno}: function_id {record.get('function_id')!r} "
+                    f"does not match {expected_function_id!r}"
+                )
+            if record.get("function_id") in seen_function_ids:
+                errors.append(
+                    f"{dataset_id}:{lineno}: duplicate function_id {record.get('function_id')!r}"
+                )
+            seen_function_ids.add(record.get("function_id"))
             if record.get("library") != {
                 "name": spec["library"],
                 "version": spec["library_version"],
@@ -789,6 +811,311 @@ def _validate_functions(
     return datasets
 
 
+def _validate_types(
+    root: Path,
+    provenance_records: dict[str, dict],
+    licenses: dict[str, dict],
+    errors: list[str],
+) -> list[dict]:
+    types_path = root / "catalog" / "types.toml"
+    if not types_path.exists():
+        errors.append("missing catalog/types.toml")
+        return []
+    _check_schema(root, "catalog/types.toml", errors)
+    document = load_toml(types_path)
+    if document.get("schema_version") != SCHEMA_VERSION:
+        errors.append("catalog/types.toml: unsupported schema_version")
+    sources = load_toml(root / "catalog" / "sources.toml")
+    builds = {spec["id"]: spec for spec in sources.get("type_build", [])}
+    type_schema = json.loads(
+        (root / "schemas" / "type.schema.json").read_text(encoding="utf-8")
+    )
+    stats_schema = json.loads(
+        (root / "schemas" / "type-stats.schema.json").read_text(encoding="utf-8")
+    )
+    toolchain = sources.get("toolchain", {})
+    datasets = document.get("dataset", [])
+    seen_ids: set[str] = set()
+
+    for dataset in datasets:
+        dataset_id = dataset.get("id", "<missing id>")
+        if dataset_id in seen_ids:
+            errors.append(f"catalog/types.toml: duplicate dataset id {dataset_id}")
+        seen_ids.add(dataset_id)
+        spec = builds.get(dataset_id)
+        if spec is None:
+            errors.append(
+                f"catalog/types.toml: {dataset_id}: no matching [[type_build]]"
+            )
+            continue
+        provenance_id = spec["source"]
+        provenance = provenance_records.get(provenance_id, {})
+        if dataset.get("provenance") != provenance_id:
+            errors.append(
+                f"catalog/types.toml: {dataset_id}: provenance mismatch"
+            )
+        if dataset.get("license") != provenance.get("license"):
+            errors.append(f"catalog/types.toml: {dataset_id}: license mismatch")
+        for field in (
+            "library",
+            "library_version",
+            "platform",
+            "compiler",
+            "compiler_version",
+            "optimization",
+            "flags",
+            "toolchain_image",
+            "function_dataset",
+        ):
+            if dataset.get(field) != spec.get(field):
+                errors.append(
+                    f"catalog/types.toml: {dataset_id}: {field} does not match sources.toml"
+                )
+        if spec.get("toolchain_image") != toolchain.get("function_toolchain_image"):
+            errors.append(
+                f"catalog/types.toml: {dataset_id}: toolchain_image does not match pinned toolchain"
+            )
+        jsonl_rel = spec["jsonl"]
+        fpk_rel = spec["fpk"]
+        if dataset.get("jsonl_path") != jsonl_rel or dataset.get("fpk_path") != fpk_rel:
+            errors.append(f"catalog/types.toml: {dataset_id}: output paths mismatch")
+        jsonl_path = root / jsonl_rel
+        fpk_path = root / fpk_rel
+        if not jsonl_path.is_file():
+            errors.append(f"{dataset_id}: missing TypeDB JSONL {jsonl_rel}")
+            continue
+        if not fpk_path.is_file():
+            errors.append(f"{dataset_id}: missing TypeDB FPK {fpk_rel}")
+            continue
+
+        function_rel = (
+            "databases/functions/"
+            + spec["function_dataset"].removeprefix("functions/")
+            + "/functions.jsonl"
+        )
+        function_path = root / function_rel
+        function_ids: set[str] = set()
+        if not function_path.is_file():
+            errors.append(
+                f"catalog/types.toml: {dataset_id}: missing FunctionDB dataset {function_rel}"
+            )
+        else:
+            for line in function_path.read_text(encoding="utf-8").splitlines():
+                try:
+                    function_ids.add(json.loads(line)["function_id"])
+                except (ValueError, KeyError):
+                    errors.append(
+                        f"catalog/types.toml: {dataset_id}: malformed FunctionDB reference {function_rel}"
+                    )
+                    break
+
+        jsonl_data = jsonl_path.read_bytes()
+        if jsonl_data and not jsonl_data.endswith(b"\n"):
+            errors.append(f"{dataset_id}: types.jsonl must end with a newline")
+        lines = jsonl_data.decode("utf-8").splitlines()
+        if len(lines) != dataset.get("jsonl_records"):
+            errors.append(f"catalog/types.toml: {dataset_id}: jsonl_records mismatch")
+        if len(jsonl_data) != dataset.get("jsonl_bytes"):
+            errors.append(f"catalog/types.toml: {dataset_id}: jsonl_bytes mismatch")
+        if hashlib.sha256(jsonl_data).hexdigest() != dataset.get("jsonl_sha256"):
+            errors.append(f"catalog/types.toml: {dataset_id}: jsonl_sha256 mismatch")
+
+        records: list[dict] = []
+        seen_type_ids: set[str] = set()
+        previous_id: str | None = None
+        for lineno, line in enumerate(lines, 1):
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError as exc:
+                errors.append(f"{dataset_id}:{lineno}: invalid JSON: {exc}")
+                continue
+            for error in validate_schema(record, type_schema, path=f"line {lineno}"):
+                errors.append(f"{dataset_id}: {error}")
+            if not isinstance(record, dict):
+                continue
+            records.append(record)
+            if json.dumps(
+                record, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+            ) != line:
+                errors.append(
+                    f"{dataset_id}:{lineno}: record is not canonical compact JSON"
+                )
+            type_id = record.get("type_id", "")
+            if type_id in seen_type_ids:
+                errors.append(f"{dataset_id}:{lineno}: duplicate type_id {type_id}")
+            seen_type_ids.add(type_id)
+            if previous_id is not None and type_id <= previous_id:
+                errors.append(
+                    f"{dataset_id}:{lineno}: JSONL is not strictly sorted by type_id"
+                )
+            previous_id = type_id
+            expected_type_id = (
+                f"type:{spec['library']}:{spec['library_version']}:{spec['platform']}:"
+                f"{record.get('kind')}:{record.get('qualified_name')}"
+            )
+            if type_id != expected_type_id:
+                errors.append(
+                    f"{dataset_id}:{lineno}: type_id {type_id!r} != {expected_type_id!r}"
+                )
+            if record.get("dataset") != dataset_id:
+                errors.append(f"{dataset_id}:{lineno}: dataset field mismatch")
+            if record.get("library") != {
+                "name": spec["library"],
+                "version": spec["library_version"],
+                "license": provenance.get("license"),
+            }:
+                errors.append(f"{dataset_id}:{lineno}: library metadata mismatch")
+            if record.get("build") != {
+                "compiler": spec["compiler"],
+                "compiler_version": spec["compiler_version"],
+                "optimization": spec["optimization"],
+                "flags": list(spec["flags"]),
+            }:
+                errors.append(f"{dataset_id}:{lineno}: build metadata mismatch")
+            source = record.get("source", {})
+            if isinstance(source, dict) and str(source.get("file", "")).startswith("/"):
+                errors.append(f"{dataset_id}:{lineno}: source file must be relative")
+            objects = record.get("objects", [])
+            if objects != sorted(set(objects)):
+                errors.append(f"{dataset_id}:{lineno}: objects must be sorted unique")
+            associated = record.get("associated_function_ids", [])
+            if associated != sorted(set(associated)):
+                errors.append(
+                    f"{dataset_id}:{lineno}: associated_function_ids must be sorted unique"
+                )
+            missing_functions = sorted(set(associated) - function_ids)
+            if missing_functions:
+                errors.append(
+                    f"{dataset_id}:{lineno}: unknown FunctionDB ids {missing_functions[:3]}"
+                )
+            if record.get("kind") == "prototype":
+                if not associated:
+                    errors.append(
+                        f"{dataset_id}:{lineno}: prototype has no associated_function_ids"
+                    )
+                if not record.get("return_type"):
+                    errors.append(
+                        f"{dataset_id}:{lineno}: prototype has no return_type"
+                    )
+            layout = record.get("layout", {})
+            size = layout.get("size", 0)
+            for field in record.get("fields", []):
+                if not isinstance(field, dict):
+                    continue
+                offset = field.get("offset", 0)
+                field_size = field.get("size", 0)
+                if offset + field_size > size:
+                    errors.append(
+                        f"{dataset_id}:{lineno}: field {field.get('name')!r} exceeds layout size"
+                    )
+            expected_structural, expected_layout = compute_hashes(record)
+            if record.get("structural_sha256") != expected_structural:
+                errors.append(f"{dataset_id}:{lineno}: structural_sha256 mismatch")
+            if record.get("layout_sha256") != expected_layout:
+                errors.append(f"{dataset_id}:{lineno}: layout_sha256 mismatch")
+
+        stats_path = jsonl_path.with_name("types.stats.json")
+        stats_rel = stats_path.relative_to(root).as_posix()
+        if dataset.get("stats_path") != stats_rel:
+            errors.append(f"catalog/types.toml: {dataset_id}: stats_path mismatch")
+        if not stats_path.is_file():
+            errors.append(f"{dataset_id}: missing TypeDB stats {stats_rel}")
+        else:
+            stats_data = stats_path.read_bytes()
+            if len(stats_data) != dataset.get("stats_bytes"):
+                errors.append(f"catalog/types.toml: {dataset_id}: stats_bytes mismatch")
+            if hashlib.sha256(stats_data).hexdigest() != dataset.get("stats_sha256"):
+                errors.append(f"catalog/types.toml: {dataset_id}: stats_sha256 mismatch")
+            try:
+                stats = json.loads(stats_data)
+            except json.JSONDecodeError as exc:
+                errors.append(f"{dataset_id}: invalid types.stats.json: {exc}")
+            else:
+                for error in validate_schema(stats, stats_schema, path="stats"):
+                    errors.append(f"{dataset_id}: {error}")
+                if isinstance(stats, dict):
+                    if stats.get("dataset") != dataset_id:
+                        errors.append(f"{dataset_id}: stats dataset mismatch")
+                    if stats.get("types_emitted") != len(records):
+                        errors.append(f"{dataset_id}: stats types_emitted mismatch")
+                    actual_kinds = Counter(record.get("kind") for record in records)
+                    expected_by_kind = {
+                        kind: actual_kinds.get(kind, 0)
+                        for kind in sorted(actual_kinds)
+                    }
+                    if stats.get("by_kind") != expected_by_kind:
+                        errors.append(f"{dataset_id}: stats by_kind mismatch")
+                    by_object = stats.get("by_object", [])
+                    if len(by_object) != stats.get("objects_total"):
+                        errors.append(f"{dataset_id}: stats objects_total mismatch")
+                    for field in (
+                        "skipped_anonymous",
+                        "skipped_external_file",
+                        "skipped_missing_source",
+                        "skipped_forward_declaration",
+                        "skipped_non_library_subprogram",
+                        "unresolved_type_refs",
+                    ):
+                        if stats.get(field) != sum(
+                            item.get(field, 0)
+                            for item in by_object
+                            if isinstance(item, dict)
+                        ):
+                            errors.append(f"{dataset_id}: stats {field} sum mismatch")
+
+        try:
+            info = inspect_fpk(fpk_path)
+        except FpkError as exc:
+            errors.append(f"{dataset_id}: invalid TypeDB FPK: {exc}")
+            continue
+        for field, expected in {
+            "fpk_bytes": info.file_bytes,
+            "fpk_sha256": info.file_sha256,
+            "fpk_payload_sha256": info.payload_sha256,
+            "fpk_records": info.record_count,
+            "fpk_kind": info.kind,
+            "fpk_codec": info.codec,
+        }.items():
+            if dataset.get(field) != expected:
+                errors.append(
+                    f"catalog/types.toml: {dataset_id}: {field} is "
+                    f"{dataset.get(field)!r}, expected {expected!r}"
+                )
+        try:
+            decoded = read_zlib_row_records(fpk_path.read_bytes())
+        except (FpkError, UnicodeDecodeError) as exc:
+            errors.append(f"{dataset_id}: cannot decode TypeDB FPK: {exc}")
+            continue
+        expected_records = sorted(
+            (
+                f"{record.get('type_id')}|"
+                + json.dumps(
+                    record, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+                )
+                for record in records
+            ),
+            key=lambda item: item.split("|", 1)[0],
+        )
+        if decoded != expected_records:
+            errors.append(f"{dataset_id}: FPK records do not match types.jsonl")
+
+    for build_id in sorted(set(builds) - seen_ids):
+        errors.append(
+            f"catalog/types.toml: missing dataset for [[type_build]] {build_id}"
+        )
+    try:
+        expected = build_type_catalog(root, sources, provenance_records)
+    except (OSError, ValueError, FpkError) as exc:
+        errors.append(f"cannot rebuild catalog/types.toml: {exc}")
+    else:
+        if document != expected:
+            errors.append(
+                "catalog/types.toml is out of date with TypeDB outputs; "
+                "run `python3 tools/generate_catalog.py`"
+            )
+    return datasets
+
+
 def _validate_release_license_texts(
     root: Path,
     provenance_records: dict[str, dict],
@@ -854,10 +1181,31 @@ def validate_repository(root: Path, release: bool = False) -> list[str]:
                 f"SHA256SUMS.fid lists {path}, not present in catalog/manifest.toml"
             )
 
+    lock_path = root / "catalog" / "frozen-fid.lock"
+    if not lock_path.exists():
+        errors.append("missing catalog/frozen-fid.lock")
+    else:
+        lock = load_toml(lock_path)
+        sums_path = root / "SHA256SUMS.fid"
+        if sums_path.is_file():
+            sums_sha = _sha256_file(sums_path)
+            if lock.get("sha256sums_sha256") != sums_sha:
+                errors.append(
+                    "legacy FID corpus is frozen: SHA256SUMS.fid changed; "
+                    "new data must go to FunctionDB"
+                )
+        table_count = sum(len(dataset.get("table", [])) for dataset in datasets)
+        if lock.get("dataset_count") != len(datasets) or lock.get("table_count") != table_count:
+            errors.append(
+                "legacy FID corpus is frozen: dataset/table count differs from "
+                "catalog/frozen-fid.lock"
+            )
+
     _validate_sources(root, provenance_records, datasets, errors)
     function_datasets = _validate_functions(
         root, provenance_records, licenses, errors
     )
+    type_datasets = _validate_types(root, provenance_records, licenses, errors)
 
     if release:
         blocked: list[str] = []
@@ -879,7 +1227,11 @@ def validate_repository(root: Path, release: bool = False) -> list[str]:
                 f"e.g. {sample}"
             )
         _validate_release_license_texts(
-            root, provenance_records, licenses, datasets + function_datasets, errors
+            root,
+            provenance_records,
+            licenses,
+            datasets + function_datasets + type_datasets,
+            errors,
         )
     return errors
 
@@ -908,6 +1260,7 @@ def main() -> int:
 
     manifest = load_toml(args.root / "catalog" / "manifest.toml")
     functions = load_toml(args.root / "catalog" / "functions.toml")
+    types = load_toml(args.root / "catalog" / "types.toml")
     print(
         f"ok: {len(manifest['dataset'])} datasets, "
         f"{sum(len(d['table']) for d in manifest['dataset'])} tables validated"
@@ -915,6 +1268,10 @@ def main() -> int:
     print(
         f"ok: {len(functions['dataset'])} FunctionDB datasets, "
         f"{sum(d['jsonl_records'] for d in functions['dataset'])} JSONL records validated"
+    )
+    print(
+        f"ok: {len(types['dataset'])} TypeDB datasets, "
+        f"{sum(d['jsonl_records'] for d in types['dataset'])} JSONL records validated"
     )
     if args.release:
         print("ok: all datasets cleared for redistribution")

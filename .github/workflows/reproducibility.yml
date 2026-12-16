@@ -77,6 +77,29 @@ jobs:
           python3 tools/generate_catalog.py
           git diff --exit-code -- databases/functions catalog/functions.toml
           test -z "$(git status --porcelain -- databases/functions)"
+      - name: Rebuild native TypeDB and verify byte-identical outputs
+        run: |
+          set -euo pipefail
+          platform=$(python3 - <<'PY'
+          import tomllib
+          with open("catalog/sources.toml", "rb") as f:
+              print(tomllib.load(f)["toolchain"]["function_toolchain_platform"])
+          PY
+          )
+          image=$(python3 - <<'PY'
+          import tomllib
+          with open("catalog/sources.toml", "rb") as f:
+              print(tomllib.load(f)["toolchain"]["function_toolchain_image"])
+          PY
+          )
+          docker run --rm --platform "$platform" \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD":/work -w /work "$image" \
+            python3 tools/build_typedb.py \
+              --inputs upstream/inputs --out-root .
+          python3 tools/generate_catalog.py
+          git diff --exit-code -- databases/types catalog/types.toml
+          test -z "$(git status --porcelain -- databases/types)"
       - name: Validate catalog, policy and tests
         run: |
           python3 tools/validate.py --release

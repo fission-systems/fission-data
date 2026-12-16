@@ -8,6 +8,7 @@
   "required": [
     "schema_version",
     "dataset",
+    "function_id",
     "library",
     "target",
     "build",
@@ -27,6 +28,11 @@
     "dataset": {
       "type": "string",
       "pattern": "^functions/[a-z0-9._-]+/[^/]+/[^/]+/[^/]+$"
+    },
+    "function_id": {
+      "type": "string",
+      "pattern": "^function:[a-z0-9._-]+:[^:]+:[^:]+:[^:]+:[^:]+$",
+      "description": "Cross-database function identity: function:<library>:<version>:<platform>:<object>:<symbol>."
     },
     "library": {
       "type": "object",

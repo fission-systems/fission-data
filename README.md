@@ -14,7 +14,11 @@ and native analysis knowledge. It currently contains:
   Linux x86_64 GCC 13.3.0 toolchain at `O0`, `O2` and `Os`, consumed by
   Fission's `identify` and `decomp` paths (100% identify recall on stripped
   O0/O2/Os binaries and automatic decompiler naming with zero wrong names;
-  see [`docs/FISSION_INTEGRATION.md`](docs/FISSION_INTEGRATION.md)).
+  see [`docs/FISSION_INTEGRATION.md`](docs/FISSION_INTEGRATION.md));
+- **TypeDB** datasets from the same pinned zlib DWARF at `O0`/`O2`/`Os`,
+  covering named structs/unions, typedefs, enums and function prototypes with
+  structural/layout hashes and FunctionDB cross-references
+  ([`docs/TYPEDB.md`](docs/TYPEDB.md)).
 
 The legacy FID corpus is **frozen** as a compatibility resource: existing
 data and `fid-1` stay available, but new data goes to native FunctionDB. See
@@ -54,19 +58,25 @@ explicit `--resource-root` still takes precedence.
 signatures/fid/<stem>.{fn,lib,rel,dom}.fpk   packed FID tables (fission-signatures FPK format)
 SHA256SUMS.fid                               per-file digests of the above
 source/fid/                                  Ghidra's notes and common-symbol lists
-databases/functions/<library>/<version>/<target>/<opt>/functions.{jsonl,fpk}
+databases/functions/<library>/<version>/<target>/<opt>/functions.{jsonl,fpk,stats.json}
                                              native FunctionDB records and FPK tables
+databases/types/<library>/<version>/<target>/<opt>/types.{jsonl,fpk,stats.json}
+                                             native TypeDB records and FPK tables
 catalog/manifest.toml                        generated FID dataset/table inventory with hashes
 catalog/functions.toml                       generated FunctionDB dataset inventory with hashes
+catalog/types.toml                           generated TypeDB dataset inventory with hashes
 catalog/provenance.toml                      upstream, status and provenance per dataset family
 catalog/licenses.toml                        license records referenced by provenance
 catalog/sources.toml                         pinned upstream inputs and build toolchains
+catalog/frozen-fid.lock                      legacy FID freeze guard
 licenses/                                    upstream license texts
 schemas/                                     public JSON Schemas for catalog and FunctionDB records
 tools/                                       catalog generator, validator, source fetcher, rebuilders
 scripts/functiondb-build.sh                  builds FunctionDB in the pinned container
+scripts/typedb-build.sh                      builds TypeDB in the pinned container
 tests/                                       validator tests
-docs/                                        architecture, FunctionDB, data policy, reproducibility, roadmap
+docs/                                        architecture, FunctionDB, data model, policy, reproducibility, roadmap
+benchmarks/                                  FunctionDB effectiveness evaluation and report
 ```
 
 Each `.fpk` carries a SHA-256 of its payload in its header. Fission's test
@@ -108,12 +118,15 @@ the pinned `gcc:13.3.0` container:
 ```sh
 python3 tools/fetch_sources.py --dest upstream/inputs
 scripts/functiondb-build.sh
+scripts/typedb-build.sh
 python3 tools/generate_catalog.py
 ```
 
-See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md) and
-[`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) for the full steps.
-`.github/workflows/reproducibility.yml` runs both rebuilds automatically.
+See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md),
+[`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) and
+[`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) for the full steps and data model.
+`.github/workflows/reproducibility.yml` runs both rebuilds automatically, and
+`.github/workflows/evaluate.yml` runs the effectiveness evaluation.
 
 ## Releases
 
@@ -131,10 +144,11 @@ Pushing a tag `functiondb-<n>` runs `.github/workflows/functiondb-release.yml`,
 which depends on the same reproducibility gate and builds two deterministic
 archives plus their `.sha256` files:
 
-- `fission-functiondb-<n>.tar.gz`: installer-compatible bundle with
-  `signatures/functions/`, `SHA256SUMS.functions` and `NOTICE`;
-- `fission-functiondb-<n>-metadata.tar.gz`: JSONL sources, catalogs, schemas,
-  license texts and docs for other consumers.
+- `fission-functiondb-<n>.tar.gz`: runtime-only installer-compatible bundle
+  with `signatures/functions/**/functions.fpk`, `SHA256SUMS.functions` and
+  `NOTICE`;
+- `fission-functiondb-<n>-metadata.tar.gz`: JSONL sources, FPK, stats,
+  catalogs, schemas, license texts and docs for other consumers.
 
 No `functiondb-*` release has been cut yet; see
 [`docs/STATUS.md`](docs/STATUS.md) and

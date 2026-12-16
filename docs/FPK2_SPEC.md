@@ -185,6 +185,23 @@ is unique; secondary indexes (for example `symbol`, `size`, `build_ref`) may be
 declared non-unique. Lookup returns an empty list when a key is absent. A
 corrupt index can never collapse duplicate entries.
 
+A row may contribute zero, one or multiple entries to a named index. The
+allowed count is not implied by the binary layout: it is declared per index in
+the kind registry as `cardinality`:
+
+| Cardinality | Allowed entries per row |
+|---|---|
+| `exactly_one` | 1 |
+| `zero_or_one` | 0 or 1 |
+| `zero_or_many` | 0 or more |
+| `one_or_many` | 1 or more |
+
+The registry cardinality is enforced by the FKB semantic validator against the
+canonical keys extracted from each row; the physical validator only checks
+ordering, uniqueness flags and that every entry points to a valid row ordinal.
+Generic writers accept missing keys (zero entries) and lists of keys (multiple
+entries) and optionally enforce a declared cardinality.
+
 ## 5. Deterministic writer rules
 
 Given the same `kind`, records, index definitions, block target and writer
@@ -225,7 +242,7 @@ A domain validator additionally checks the kind/index registry (index names,
 key types, uniqueness flags) and, for every row, that each index key equals the
 canonical key derived from the row content, with exactly one entry per row.
 The reference split is `tools/fpk2.py` (format) plus `tools/kb_registry.py`
-(registry and canonical key derivation).
+(registry, cardinality and canonical key derivation).
 
 Index lookup uses binary search on the parsed index entries; duplicate keys are
 returned in row-ordinal order. A point lookup may decompress at most the

@@ -82,6 +82,38 @@ class Fpk2RoundtripTests(unittest.TestCase):
         with self.assertRaises(Fpk2Error):
             pack_fpk2(20, records, INDEXES)
 
+
+    def test_writer_enforces_optional_cardinality_spec(self):
+        specs = {
+            "multi": {
+                "key_type": "utf8",
+                "unique": True,
+                "cardinality": "zero_or_many",
+            },
+            "required": {
+                "key_type": "utf8",
+                "unique": True,
+                "cardinality": "exactly_one",
+            },
+        }
+        records = [
+            {
+                "row": "r0",
+                "indexes": {"multi": ["k1", "k2"], "required": "p0"},
+            },
+            {
+                "row": "r1",
+                "indexes": {"required": "p1"},
+            },
+        ]
+        reader = open_fpk2(pack_fpk2(20, records, specs))
+        self.assertEqual(reader.lookup("multi", "k1"), ["r0"])
+        self.assertEqual(reader.lookup("multi", "k2"), ["r0"])
+        self.assertEqual(reader.lookup("multi", "absent"), [])
+        bad = [{"row": "r0", "indexes": {"multi": ["k1"]}}]
+        with self.assertRaises(Fpk2Error):
+            pack_fpk2(20, bad, specs)
+
     def test_missing_key_returns_empty(self):
         reader = open_fpk2(pack_fpk2(20, sample_records(), INDEXES))
         self.assertEqual(reader.lookup("primary", "missing"), [])
@@ -152,7 +184,7 @@ class Fpk2RoundtripTests(unittest.TestCase):
         with self.assertRaises(Fpk2Error):
             pack_fpk2(20, records, INDEXES)
         records = sample_records(1)
-        del records[0]["indexes"]["size"]
+        records[0]["indexes"]["undeclared"] = "x"
         with self.assertRaises(Fpk2Error):
             pack_fpk2(20, records, INDEXES)
         with self.assertRaises(Fpk2Error):

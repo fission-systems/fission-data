@@ -15,6 +15,7 @@ from kb_common import (  # noqa: E402
     canonical_json,
     jcs_bytes,
     jcs_sha256,
+    parse_canonical_json,
 )
 
 
@@ -62,6 +63,28 @@ class CanonicalGoldenVectorTests(unittest.TestCase):
             with self.subTest(value=repr(value)):
                 with self.assertRaises(CanonicalizationError):
                     canonical_json(value)
+
+
+
+    def test_strict_canonical_parser_rejects_duplicates_and_bad_unicode(self):
+        self.assertEqual(parse_canonical_json('{"a":1,"b":2}'), {"a": 1, "b": 2})
+        bad_inputs = [
+            '{"a":1,"a":2}',  # duplicate key
+            '{"b":2,"a":1}',  # non-canonical key order
+            '{"a": 1}',  # non-canonical whitespace
+            '{"a":1.0}',  # JSON float
+            '{"a":1e0}',  # float/exponent token
+            '{"a":NaN}',  # non-finite constant
+            '{"a":9007199254740992}',  # above safe integer
+            '{"a":"\\ud800"}',  # lone surrogate escape
+            '{"a":"\ud800"}',
+            '[1,2,]',  # invalid JSON
+            b'{"a":"\xff"}',  # invalid UTF-8
+        ]
+        for raw in bad_inputs:
+            with self.subTest(raw=repr(raw)):
+                with self.assertRaises(CanonicalizationError):
+                    parse_canonical_json(raw)
 
 
 if __name__ == "__main__":

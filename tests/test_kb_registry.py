@@ -69,6 +69,15 @@ class Fpk2SemanticValidationTests(unittest.TestCase):
         self.assertEqual(sorted(REGISTRY), list(range(20, 30)))
         self.assertEqual(set(KIND20["indexes"]), set(KIND20["raw_indexes"]))
         self.assertIn("fpk2", KIND20["allowed_formats"])
+        for spec in REGISTRY.values():
+            for index in spec["indexes"].values():
+                self.assertIn(
+                    index["cardinality"],
+                    {"exactly_one", "zero_or_one", "zero_or_many", "one_or_many"},
+                )
+        self.assertEqual(KIND20["indexes"]["code_sha256"]["cardinality"], "zero_or_one")
+        self.assertEqual(REGISTRY[22]["indexes"]["fact"]["cardinality"], "zero_or_many")
+        self.assertEqual(REGISTRY[22]["indexes"]["trust_scope"]["cardinality"], "one_or_many")
 
     def test_valid_table_passes_semantic_validation(self):
         pairs = [row_record(i) for i in range(4)]
@@ -80,6 +89,78 @@ class Fpk2SemanticValidationTests(unittest.TestCase):
         )
         reader = validate_fpk2_semantics(data, 20, extractors())
         self.assertEqual(reader.info.record_count, 4)
+
+
+    def test_cardinality_contract_allows_zero_and_multiple_keys(self):
+        kind22 = REGISTRY[22]
+        specs = {
+            name: {"key_type": spec["key_type"], "unique": spec["unique"]}
+            for name, spec in kind22["indexes"].items()
+        }
+        rows = [
+            {
+                "row": json.dumps(
+                    {
+                        "entity": "semantic:rec0",
+                        "facts": ["f1", "f2"],
+                        "predicates": ["p1", "p2"],
+                        "trust_scopes": ["scope1", "scope2"],
+                    },
+                    separators=(",", ":"),
+                ),
+                "indexes": {
+                    "entity": "semantic:rec0",
+                    "fact": ["f1", "f2"],
+                    "predicate": ["p1", "p2"],
+                    "trust_scope": ["scope1", "scope2"],
+                },
+            },
+            {
+                "row": json.dumps(
+                    {
+                        "entity": "semantic:rec1",
+                        "facts": [],
+                        "predicates": [],
+                        "trust_scopes": ["scope3"],
+                    },
+                    separators=(",", ":"),
+                ),
+                "indexes": {
+                    "entity": "semantic:rec1",
+                    "fact": [],
+                    "predicate": [],
+                    "trust_scope": ["scope3"],
+                },
+            },
+        ]
+        data = pack_fpk2(22, rows, specs)
+        extract = {
+            "entity": lambda ordinal, text: json.loads(text)["entity"],
+            "fact": lambda ordinal, text: json.loads(text).get("facts", []),
+            "predicate": lambda ordinal, text: json.loads(text).get("predicates", []),
+            "trust_scope": lambda ordinal, text: json.loads(text).get("trust_scopes", []),
+        }
+        reader = validate_fpk2_semantics(data, 22, extract)
+        self.assertEqual(reader.info.record_count, 2)
+
+        # Empty trust_scope violates one_or_many even though the physical table
+        # is valid; zero facts remain valid for zero_or_many.
+        bad_rows = json.loads(json.dumps(rows))
+        bad_row = json.loads(bad_rows[1]["row"])
+        bad_row["trust_scopes"] = []
+        bad_rows[1]["row"] = json.dumps(bad_row, separators=(",", ":"))
+        bad_rows[1]["indexes"]["trust_scope"] = []
+        bad_data = pack_fpk2(22, bad_rows, specs)
+        with self.assertRaises(Fpk2SemanticError) as caught:
+            validate_fpk2_semantics(bad_data, 22, extract)
+        self.assertIn("one_or_many", str(caught.exception))
+
+        # Missing entity key violates exactly_one.
+        missing_rows = json.loads(json.dumps(rows))
+        missing_rows[0]["indexes"].pop("entity")
+        missing_data = pack_fpk2(22, missing_rows, specs)
+        with self.assertRaises(Fpk2SemanticError):
+            validate_fpk2_semantics(missing_data, 22, extract)
 
     def test_wrong_key_for_row_content_is_rejected(self):
         pairs = [row_record(i) for i in range(2)]

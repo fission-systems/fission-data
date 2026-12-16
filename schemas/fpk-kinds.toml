@@ -15,36 +15,43 @@ indexes = ["primary", "code_sha256", "normalized_code_sha256", "size", "symbol",
 name = "primary"
 key_type = "utf8"
 unique = true
+cardinality = "exactly_one"
 
 [[kind.index]]
 name = "code_sha256"
 key_type = "sha256"
 unique = false
+cardinality = "zero_or_one"
 
 [[kind.index]]
 name = "normalized_code_sha256"
 key_type = "sha256"
 unique = false
+cardinality = "zero_or_one"
 
 [[kind.index]]
 name = "size"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_one"
 
 [[kind.index]]
 name = "symbol"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_many"
 
 [[kind.index]]
 name = "build_ref"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_one"
 
 [[kind.index]]
 name = "instance_ref"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_one"
 
 [[kind]]
 id = 21
@@ -58,21 +65,25 @@ indexes = ["primary", "typelayout", "name", "symbol"]
 name = "primary"
 key_type = "utf8"
 unique = true
+cardinality = "exactly_one"
 
 [[kind.index]]
 name = "typelayout"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_many"
 
 [[kind.index]]
 name = "name"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_many"
 
 [[kind.index]]
 name = "symbol"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_many"
 
 [[kind]]
 id = 22
@@ -86,21 +97,25 @@ indexes = ["entity", "fact", "predicate", "trust_scope"]
 name = "entity"
 key_type = "utf8"
 unique = false
+cardinality = "exactly_one"
 
 [[kind.index]]
 name = "fact"
 key_type = "utf8"
 unique = true
+cardinality = "zero_or_many"
 
 [[kind.index]]
 name = "predicate"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_many"
 
 [[kind.index]]
 name = "trust_scope"
 key_type = "utf8"
 unique = false
+cardinality = "one_or_many"
 
 [[kind]]
 id = 23
@@ -113,26 +128,31 @@ indexes = ["primary", "mangled", "definition", "instance", "scope"]
 name = "primary"
 key_type = "utf8"
 unique = true
+cardinality = "exactly_one"
 
 [[kind.index]]
 name = "mangled"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_many"
 
 [[kind.index]]
 name = "definition"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_many"
 
 [[kind.index]]
 name = "instance"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_many"
 
 [[kind.index]]
 name = "scope"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_one"
 
 [[kind]]
 id = 24
@@ -145,16 +165,19 @@ indexes = ["primary", "name_version", "component"]
 name = "primary"
 key_type = "utf8"
 unique = true
+cardinality = "exactly_one"
 
 [[kind.index]]
 name = "name_version"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_one"
 
 [[kind.index]]
 name = "component"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_many"
 
 [[kind]]
 id = 25
@@ -167,21 +190,25 @@ indexes = ["primary", "compiler", "build", "library"]
 name = "primary"
 key_type = "utf8"
 unique = true
+cardinality = "exactly_one"
 
 [[kind.index]]
 name = "compiler"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_one"
 
 [[kind.index]]
 name = "build"
 key_type = "utf8"
 unique = true
+cardinality = "zero_or_one"
 
 [[kind.index]]
 name = "library"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_one"
 
 [[kind]]
 id = 26
@@ -194,16 +221,19 @@ indexes = ["evidence", "attestation", "claim_target"]
 name = "evidence"
 key_type = "utf8"
 unique = true
+cardinality = "zero_or_one"
 
 [[kind.index]]
 name = "attestation"
 key_type = "utf8"
 unique = true
+cardinality = "zero_or_one"
 
 [[kind.index]]
 name = "claim_target"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_one"
 
 [[kind]]
 id = 27
@@ -216,21 +246,25 @@ indexes = ["primary", "scenario", "build", "contract"]
 name = "primary"
 key_type = "utf8"
 unique = true
+cardinality = "exactly_one"
 
 [[kind.index]]
 name = "scenario"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_one"
 
 [[kind.index]]
 name = "build"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_one"
 
 [[kind.index]]
 name = "contract"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_one"
 
 [[kind]]
 id = 28
@@ -243,16 +277,19 @@ indexes = ["primary", "kind", "target"]
 name = "primary"
 key_type = "utf8"
 unique = true
+cardinality = "exactly_one"
 
 [[kind.index]]
 name = "kind"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_one"
 
 [[kind.index]]
 name = "target"
 key_type = "utf8"
 unique = false
+cardinality = "zero_or_many"
 
 [[kind]]
 id = 29
@@ -265,3 +302,4 @@ indexes = ["legacy_id"]
 name = "legacy_id"
 key_type = "utf8"
 unique = true
+cardinality = "exactly_one"

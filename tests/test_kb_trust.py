@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 from kb_common import canonical_json, jcs_sha256  # noqa: E402
+from kb_authority import AuthorityRegistry  # noqa: E402
 from kb_provenance import (  # noqa: E402
     make_attestation,
     make_evidence,
@@ -15,9 +16,11 @@ from kb_provenance import (  # noqa: E402
 )
 from kb_trust import (  # noqa: E402
     applicability_intersection,
+    canonical_conflict_record,
     find_conflicts,
     materialize_trust,
     normalize_scope,
+    project_conflicts_for_claim,
     scope_covers,
     select_trust,
 )
@@ -59,7 +62,26 @@ def claim(applicability, *, origin="source_verified", derivation="manual"):
 
 
 EVIDENCE = make_evidence("source", {"file": "zlib.c", "sha256": "0" * 64})
-AUTHOR = {"name": "Independent Reviewer", "kind": "human", "independent": True}
+AUTHOR = {
+    "authority_id": "reviewer-one",
+    "name": "Independent Reviewer",
+    "kind": "human",
+    "independent": True,
+}
+AUTHORITY_REGISTRY = AuthorityRegistry.from_document(
+    {
+        "schema_version": 1,
+        "registry_version": "test-1",
+        "authorities": [
+            {
+                "id": "reviewer-one",
+                "name": "Independent Reviewer",
+                "kind": "human",
+                "roles": ["review", "test", "proof"],
+            }
+        ],
+    }
+)
 
 
 def attestation(
@@ -91,6 +113,7 @@ def verified(attestations, *, evidence=(EVIDENCE,), claim_authors=None):
         claim_sha256s=[CLAIM_HASH],
         rulesets=RULESETS,
         claim_authors=claim_authors,
+        authority_registry=AUTHORITY_REGISTRY,
     )
 
 
@@ -271,6 +294,92 @@ class ScopedTrustTests(unittest.TestCase):
         self.assertEqual(pairs, {("claim:a", "claim:b"), ("claim:a", "claim:c"), ("claim:c", "claim:d")})
         by_pair = {tuple(c["claims"]): c for c in conflicts}
         self.assertEqual(by_pair[("claim:a", "claim:b")]["scope"]["targets"], [X86])
+
+
+
+
+class ConflictPipelineIntegrationTests(unittest.TestCase):
+    def test_find_canonicalize_project_materialize_and_select(self):
+        claim_a_hash = jcs_sha256({"claim": "layout-a"})
+        claim_b_hash = jcs_sha256({"claim": "layout-b"})
+        claims = [
+            {
+                "id": "claim:a",
+                "claim_sha256": claim_a_hash,
+                "target": "type:minlib:1.0.0:c:struct:Pair",
+                "aspect": "layout.size",
+                "value": 16,
+                "applicability": {"languages": ["c"], "targets": [X86, AARCH]},
+            },
+            {
+                "id": "claim:b",
+                "claim_sha256": claim_b_hash,
+                "target": "type:minlib:1.0.0:c:struct:Pair",
+                "aspect": "layout.size",
+                "value": 24,
+                "applicability": {"languages": ["c"], "targets": [X86]},
+            },
+        ]
+        found = find_conflicts(claims)
+        self.assertEqual(len(found), 1)
+        canonical = canonical_conflict_record(
+            found[0], {"claim:a": claim_a_hash, "claim:b": claim_b_hash}
+        )
+        self.assertEqual(canonical["schema"], "fission-kb/conflict/1")
+        self.assertEqual(canonical["claims"], ["claim:a", "claim:b"])
+        self.assertEqual(canonical["scope"]["targets"], [X86])
+
+        # Materialize claim A: attested on both targets, but conflict only on
+        # x86_64 where claim B overlaps. x86_64 becomes conflicting/blocked,
+        # aarch64 stays tested/strong_hint.
+        att_a = make_attestation(
+            "test",
+            claim_a_hash,
+            RULESETS,
+            {"languages": ["c"], "targets": [X86, AARCH]},
+            author=AUTHOR,
+            evidence_refs=[EVIDENCE["id"]],
+        )
+        verified_a = verify_attestations(
+            [att_a],
+            evidence_records=[EVIDENCE],
+            claim_sha256s=[claim_a_hash],
+            rulesets=RULESETS,
+            authority_registry=AUTHORITY_REGISTRY,
+        )
+        projected_a = project_conflicts_for_claim(
+            [canonical], claim_id="claim:a", claim_sha256=claim_a_hash
+        )
+        self.assertEqual(len(projected_a), 1)
+        self.assertEqual(projected_a[0]["target_claim_sha256"], claim_a_hash)
+        trust_a = materialize_trust(
+            {
+                "claim_sha256": claim_a_hash,
+                "origin": "source_verified",
+                "derivation": "manual",
+                "applicability": {"languages": ["c"], "targets": [X86, AARCH]},
+            },
+            verified_a,
+            conflicts=projected_a,
+            rulesets=RULESETS,
+        )
+        self.assertEqual(
+            select_trust(trust_a, {"languages": ["c"], "targets": [X86]})["consumer_policy"],
+            "blocked",
+        )
+        self.assertEqual(
+            select_trust(trust_a, {"languages": ["c"], "targets": [X86]})["verification"],
+            "conflicting",
+        )
+        aarch_policy = select_trust(trust_a, {"languages": ["c"], "targets": [AARCH]})
+        self.assertEqual(aarch_policy["verification"], "tested")
+        self.assertEqual(aarch_policy["consumer_policy"], "strong_hint")
+
+        # Projection preserves the claim-hash binding.
+        with self.assertRaises(Exception):
+            project_conflicts_for_claim(
+                [canonical], claim_id="claim:a", claim_sha256="0" * 64
+            )
 
 
 if __name__ == "__main__":

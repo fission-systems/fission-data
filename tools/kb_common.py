@@ -11,6 +11,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
+from types import MappingProxyType
 from typing import Any, Mapping
 
 CANONICAL_PROFILE = "fission-fkb-json/1"
@@ -52,8 +53,18 @@ def _utf16_sort_key(value: str) -> bytes:
     return value.encode("utf-16-be")
 
 
+def _check_unicode(value: str) -> None:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise CanonicalizationError("strings must contain valid Unicode scalar values") from exc
+
+
 def _canonical(value: Any) -> Any:
-    if value is None or isinstance(value, (bool, str)):
+    if value is None or isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        _check_unicode(value)
         return value
     if isinstance(value, int):
         if not -MAX_SAFE_INTEGER <= value <= MAX_SAFE_INTEGER:
@@ -76,10 +87,24 @@ def _canonical(value: Any) -> Any:
         if any(not isinstance(key, str) for key in value.keys()):
             raise CanonicalizationError("object keys must be strings")
         result: dict[str, Any] = {}
+        for key in value.keys():
+            _check_unicode(key)
         for key in sorted(value.keys(), key=_utf16_sort_key):
             result[key] = _canonical(value[key])
         return result
     raise CanonicalizationError(f"unsupported canonical value type {type(value).__name__}")
+
+
+def deep_freeze(value: Any) -> Any:
+    """Recursively make mappings/lists immutable for verified object contracts."""
+
+    if isinstance(value, Mapping):
+        return MappingProxyType({key: deep_freeze(item) for key, item in value.items()})
+    if isinstance(value, (list, tuple)):
+        return tuple(deep_freeze(item) for item in value)
+    if isinstance(value, (set, frozenset)):
+        return frozenset(deep_freeze(item) for item in value)
+    return value
 
 
 def canonical_json(value: Any) -> str:
@@ -115,6 +140,53 @@ def canonical_json(value: Any) -> str:
 
 def jcs_bytes(value: Any) -> bytes:
     return canonical_json(value).encode("utf-8")
+
+
+def parse_canonical_json(text: str | bytes) -> Any:
+    """Strictly parse canonical FKB JSON.
+
+    Rejects duplicate object keys, invalid/non-scalar Unicode, JSON floats,
+    non-finite constants, integers outside the safe range and non-canonical
+    whitespace/key ordering. Returns the parsed value only if its canonical
+    re-serialization is byte-for-byte identical to the input text.
+    """
+
+    if isinstance(text, bytes):
+        try:
+            source = text.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise CanonicalizationError("input is not valid UTF-8") from exc
+    elif isinstance(text, str):
+        source = text
+    else:
+        raise CanonicalizationError("JSON input must be str or bytes")
+    _check_unicode(source)
+
+    def no_duplicates(pairs):
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise CanonicalizationError(f"duplicate object key {key!r}")
+            result[key] = value
+        return result
+
+    def reject_number(token: str):
+        raise CanonicalizationError(f"non-canonical number token {token!r}")
+
+    try:
+        value = json.loads(
+            source,
+            object_pairs_hook=no_duplicates,
+            parse_float=reject_number,
+            parse_constant=reject_number,
+        )
+    except CanonicalizationError:
+        raise
+    except (TypeError, ValueError) as exc:
+        raise CanonicalizationError(f"invalid JSON: {exc}") from exc
+    if canonical_json(value) != source:
+        raise CanonicalizationError("input is not in canonical FKB JSON form")
+    return value
 
 
 def sha256_bytes(data: bytes) -> str:
@@ -221,7 +293,7 @@ def canonical_target(context: Mapping[str, Any]) -> str:
 
 
 def validate_languages(languages: Any) -> list[str]:
-    if not isinstance(languages, list) or not languages:
+    if not isinstance(languages, (list, tuple)) or not languages:
         raise KBError("languages must be a non-empty list")
     result: list[str] = []
     for language in languages:

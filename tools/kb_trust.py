@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Sequence
 
 from kb_common import (
+    HEX64_RE,
     KBError,
     canonical_json,
     jcs_sha256,
@@ -74,7 +75,7 @@ class Scope:
 
 
 def _string_list(value: Any, field: str) -> frozenset[str]:
-    if not isinstance(value, list) or not value:
+    if not isinstance(value, (list, tuple)) or not value:
         raise KBError(f"scope {field} must be a non-empty list")
     if any(not isinstance(item, str) or not item for item in value):
         raise KBError(f"scope {field} entries must be non-empty strings")
@@ -95,7 +96,7 @@ def normalize_scope(applicability: Mapping[str, Any]) -> Scope:
     targets = None
     if "targets" in applicability:
         raw_targets = applicability["targets"]
-        if not isinstance(raw_targets, list) or not raw_targets:
+        if not isinstance(raw_targets, (list, tuple)) or not raw_targets:
             raise KBError("scope targets must be a non-empty list")
         targets = frozenset(
             canonical_json(validate_target_context(target)) for target in raw_targets
@@ -196,7 +197,7 @@ def _valid_attestations(
             continue
         if attestation.get("result", "approve") != "approve":
             continue
-        if attestation.get("ruleset_hashes") != dict(rulesets):
+        if dict(attestation.get("ruleset_hashes")) != dict(rulesets):
             continue
         kind = attestation.get("kind")
         if kind not in ATTESTATION_KIND:
@@ -455,6 +456,93 @@ def select_trust(
         "attestation_refs": list(match.get("attestation_refs", [])),
         "conflict_refs": list(match.get("conflict_refs", [])),
     }
+
+
+def canonical_conflict_record(
+    conflict: Mapping[str, Any],
+    claim_sha256s: Mapping[str, str],
+) -> dict[str, Any]:
+    """Turn a ``find_conflicts`` descriptor into a canonical conflict record.
+
+    The canonical record binds every participating claim id to its claim hash
+    and normalizes the conflict scope, so downstream projections do not depend
+    on object ordering or loosely structured dictionaries.
+    """
+
+    if not isinstance(conflict, Mapping):
+        raise KBError("conflict descriptor must be an object")
+    claims = conflict.get("claims")
+    if not isinstance(claims, (list, tuple)) or len(claims) < 2 or any(
+        not isinstance(claim_id, str) or not claim_id for claim_id in claims
+    ):
+        raise KBError("conflict claims must contain at least two claim ids")
+    if len(set(claims)) != len(claims):
+        raise KBError("conflict claims must be unique")
+    bound: dict[str, str] = {}
+    for claim_id in sorted(claims):
+        if claim_id not in claim_sha256s:
+            raise KBError(f"conflict claim {claim_id!r} has no claim hash mapping")
+        claim_sha = claim_sha256s[claim_id]
+        if not isinstance(claim_sha, str) or not HEX64_RE.match(claim_sha):
+            raise KBError(f"conflict claim {claim_id!r} has invalid claim hash")
+        bound[claim_id] = claim_sha
+    target = conflict.get("target")
+    aspect = conflict.get("aspect")
+    if not isinstance(target, str) or not target or not isinstance(aspect, str) or not aspect:
+        raise KBError("conflict requires string target and aspect")
+    status = conflict.get("status", "active")
+    if status not in ("active", "resolved"):
+        raise KBError(f"unsupported conflict status {status!r}")
+    scope = scope_to_applicability(normalize_scope(conflict.get("scope", {})))
+    conflict_id = conflict.get("id")
+    if not isinstance(conflict_id, str) or not conflict_id:
+        raise KBError("conflict id is required")
+    return {
+        "schema": "fission-kb/conflict/1",
+        "id": conflict_id,
+        "claims": sorted(claims),
+        "claim_sha256s": bound,
+        "target": target,
+        "aspect": aspect,
+        "scope": scope,
+        "status": status,
+    }
+
+
+def project_conflicts_for_claim(
+    conflicts: Sequence[Mapping[str, Any]],
+    *,
+    claim_id: str,
+    claim_sha256: str,
+) -> list[dict[str, Any]]:
+    """Project canonical conflict records into claim-scoped materializer inputs."""
+
+    if not isinstance(claim_id, str) or not claim_id:
+        raise KBError("claim_id is required for conflict projection")
+    if not isinstance(claim_sha256, str) or not HEX64_RE.match(claim_sha256):
+        raise KBError("claim_sha256 is required for conflict projection")
+    projected: list[dict[str, Any]] = []
+    for conflict in conflicts:
+        if not isinstance(conflict, Mapping) or conflict.get("schema") != "fission-kb/conflict/1":
+            raise KBError("conflicts must be canonical fission-kb/conflict/1 records")
+        claims = conflict.get("claims")
+        bound = conflict.get("claim_sha256s")
+        if not isinstance(claims, (list, tuple)) or not isinstance(bound, Mapping):
+            raise KBError("malformed canonical conflict record")
+        if claim_id not in claims:
+            continue
+        if bound.get(claim_id) != claim_sha256:
+            raise KBError("conflict claim hash mapping does not match the projected claim")
+        projected.append(
+            {
+                "id": conflict["id"],
+                "target_claim_sha256": claim_sha256,
+                "scope": conflict["scope"],
+                "status": conflict.get("status", "active"),
+            }
+        )
+    projected.sort(key=lambda item: item["id"])
+    return projected
 
 
 def find_conflicts(claims: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:

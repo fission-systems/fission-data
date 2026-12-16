@@ -12,10 +12,12 @@ provenance before constructing a claim.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping, Sequence
 
-from kb_common import HEX64_RE, KBError, jcs_sha256
+from kb_authority import AuthorityError, AuthorityRegistry, load_authority_registry
+from kb_common import HEX64_RE, KBError, deep_freeze, jcs_sha256
 from kb_trust import normalize_scope
 
 
@@ -25,12 +27,18 @@ class ProvenanceError(KBError):
 
 @dataclass(frozen=True)
 class VerifiedAttestationSet:
-    """Only provenance module may construct this verified attestation view."""
+    """Only provenance module may construct this verified attestation view.
 
-    attestations: tuple[dict[str, Any], ...]
+    All nested attestation mappings, lists, sets and rule-set mappings are
+    deeply immutable (``MappingProxyType``/tuples/frozensets). Callers cannot
+    mutate verified evidence or policy inputs through this object.
+    """
+
+    attestations: tuple[Mapping[str, Any], ...]
     rulesets: Mapping[str, str]
     claim_sha256s: frozenset[str]
     evidence_ids: frozenset[str]
+    authority_registry_sha256: str
 
     def __iter__(self):
         return iter(self.attestations)
@@ -100,7 +108,7 @@ def make_attestation(
         "kind": kind,
         "target_claim_sha256": target_claim_sha256,
         "ruleset_hashes": dict(ruleset_hashes),
-        "scope": scope,
+        "scope": copy.deepcopy(scope),
         "author": dict(author),
         "evidence_refs": list(evidence_refs),
         "result": result,
@@ -121,6 +129,7 @@ def verify_attestations(
     claim_sha256s: Iterable[str],
     rulesets: Mapping[str, str],
     claim_authors: Mapping[str, Sequence[str]] | None = None,
+    authority_registry: AuthorityRegistry | None = None,
 ) -> VerifiedAttestationSet:
     """Verify provenance and authorization and return active valid attestations.
 
@@ -131,6 +140,9 @@ def verify_attestations(
     the verified active set. Malformed or unauthorized attestations are errors.
     """
 
+    registry = load_authority_registry() if authority_registry is None else authority_registry
+    if not isinstance(registry, AuthorityRegistry):
+        raise ProvenanceError("authority_registry must be an AuthorityRegistry")
     if not isinstance(rulesets, Mapping) or not rulesets or not all(
         isinstance(k, str) and k and isinstance(v, str) and v for k, v in rulesets.items()
     ):
@@ -195,8 +207,9 @@ def verify_attestations(
         if result not in ("approve", "reject"):
             raise ProvenanceError(f"unsupported attestation result {result!r}")
         # Validate scope shape now so malformed scope cannot reach trust.
+        raw_scope = attestation.get("scope", {})
         try:
-            current_scope = normalize_scope(attestation.get("scope", {}))
+            normalize_scope(raw_scope)
         except KBError as exc:
             raise ProvenanceError(f"attestation scope is invalid: {exc}") from exc
         evidence_refs = attestation.get("evidence_refs")
@@ -226,6 +239,16 @@ def verify_attestations(
             raise ProvenanceError("independent human review attestation requires a human author")
         if independent is not True:
             raise ProvenanceError("attestation author must declare independence")
+        try:
+            registry.authorize(
+                authority_id=author.get("authority_id"),
+                name=name,
+                kind=author_kind,
+                role=kind,
+                scope=raw_scope,
+            )
+        except AuthorityError as exc:
+            raise ProvenanceError(str(exc)) from exc
         normalized_author = _normalize_name(name)
         if normalized_author in authors_by_claim.get(target, set()):
             raise ProvenanceError("self-review or self-attestation is not allowed")
@@ -238,8 +261,9 @@ def verify_attestations(
 
     active.sort(key=lambda item: item["id"])
     return VerifiedAttestationSet(
-        attestations=tuple(active),
-        rulesets=expected_rulesets,
+        attestations=tuple(deep_freeze(item) for item in active),
+        rulesets=deep_freeze(expected_rulesets),
         claim_sha256s=frozenset(known_claims),
         evidence_ids=frozenset(evidence_ids),
+        authority_registry_sha256=registry.registry_sha256,
     )

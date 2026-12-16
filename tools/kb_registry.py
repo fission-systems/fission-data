@@ -32,6 +32,21 @@ class Fpk2SemanticError(ValueError):
     """An FPK2 table is structurally valid but violates its domain contract."""
 
 
+CARDINALITIES = {"exactly_one", "zero_or_one", "zero_or_many", "one_or_many"}
+
+
+def _cardinality_allows(cardinality: str, count: int) -> bool:
+    if cardinality == "exactly_one":
+        return count == 1
+    if cardinality == "zero_or_one":
+        return count in (0, 1)
+    if cardinality == "one_or_many":
+        return count >= 1
+    if cardinality == "zero_or_many":
+        return count >= 0
+    raise RegistryError(f"unknown cardinality {cardinality!r}")
+
+
 def load_registry(path: Path = DEFAULT_REGISTRY) -> dict[int, dict[str, Any]]:
     document = tomllib.loads(path.read_text(encoding="utf-8"))
     if document.get("schema_version") != 1:
@@ -75,7 +90,16 @@ def load_registry(path: Path = DEFAULT_REGISTRY) -> dict[int, dict[str, Any]]:
             unique = entry.get("unique")
             if not isinstance(unique, bool):
                 raise RegistryError(f"kind {kind_id} index {name}: unique must be boolean")
-            indexes[name] = {"key_type": key_type, "unique": unique}
+            cardinality = entry.get("cardinality")
+            if cardinality not in CARDINALITIES:
+                raise RegistryError(
+                    f"kind {kind_id} index {name}: cardinality must be one of {sorted(CARDINALITIES)}"
+                )
+            indexes[name] = {
+                "key_type": key_type,
+                "unique": unique,
+                "cardinality": cardinality,
+            }
         fpk1_key = kind.get("fpk1_key")
         if "fpk1" in formats and (not isinstance(fpk1_key, str) or not fpk1_key):
             raise RegistryError(f"kind {kind_id}: fpk1 format requires fpk1_key")
@@ -160,23 +184,49 @@ def validate_fpk2_semantics(
                 f"kind {kind} index {name}: unique {meta['unique']} != registry {expected['unique']}"
             )
         entries = reader.index_entries(name)
-        if len(entries) != reader.info.record_count:
-            raise Fpk2SemanticError(
-                f"kind {kind} index {name}: entry count {len(entries)} != record count {reader.info.record_count}"
-            )
+        cardinality = expected["cardinality"]
         expected_entries: list[tuple[bytes, int]] = []
         extractor = extractors[name]
         for ordinal in range(reader.info.record_count):
             row = reader.get_row(ordinal)
             try:
-                key = extractor(ordinal, row)
-                key_bytes = encode_key(expected["key_type"], key)
+                raw_value = extractor(ordinal, row)
+                if raw_value is None:
+                    values = []
+                elif isinstance(raw_value, (list, tuple)):
+                    values = list(raw_value)
+                else:
+                    values = [raw_value]
             except (Fpk2Error, ValueError, KeyError, TypeError) as exc:
                 raise Fpk2SemanticError(
                     f"kind {kind} index {name}: canonical key for row {ordinal} failed: {exc}"
                 ) from exc
-            expected_entries.append((key_bytes, ordinal))
+            if not _cardinality_allows(cardinality, len(values)):
+                raise Fpk2SemanticError(
+                    f"kind {kind} index {name}: row {ordinal} has {len(values)} keys, "
+                    f"violates cardinality {cardinality}"
+                )
+            row_keys: list[bytes] = []
+            for value in values:
+                try:
+                    key_bytes = encode_key(expected["key_type"], value)
+                except (Fpk2Error, ValueError, KeyError, TypeError) as exc:
+                    raise Fpk2SemanticError(
+                        f"kind {kind} index {name}: canonical key for row {ordinal} failed: {exc}"
+                    ) from exc
+                if key_bytes in row_keys:
+                    raise Fpk2SemanticError(
+                        f"kind {kind} index {name}: duplicate key for row {ordinal}"
+                    )
+                row_keys.append(key_bytes)
+                expected_entries.append((key_bytes, ordinal))
         expected_entries.sort(key=lambda item: (item[0], item[1]))
+        if expected["unique"]:
+            keys = [key for key, _ in expected_entries]
+            if len(keys) != len(set(keys)):
+                raise Fpk2SemanticError(
+                    f"kind {kind} index {name}: extractor yields duplicate keys for unique index"
+                )
         if entries != expected_entries:
             # Find the first differing entry for a useful diagnostic.
             for position, (actual, wanted) in enumerate(zip(entries, expected_entries)):

@@ -560,7 +560,13 @@ semantic accuracy:
   authorized independent human/tool authors, self-review exclusion, target
   claim and rule-set closure). Raw caller-supplied attestation dictionaries
   cannot directly determine consumer policy; malformed, unauthorized or
-  tampered provenance is rejected before materialization.
+  tampered provenance is rejected before materialization. Approval authority is
+  a separate registered policy (`schemas/common/provenance-authorities.toml`
+  and `tools/kb_authority.py`): the author's registered actor kind, roles and
+  approval scope must cover the attestation, and the verified set exposed to
+  trust materialization is deeply immutable. Conflict detection emits
+  canonical conflict records projected per claim (`canonical_conflict_record` /
+  `project_conflicts_for_claim`) before materialization.
 
 ---
 

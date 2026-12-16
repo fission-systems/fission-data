@@ -34,6 +34,7 @@ KEY_BYTES = 2
 KEY_SHA256 = 3
 KEY_TYPES = {"utf8": KEY_UTF8, "bytes": KEY_BYTES, "sha256": KEY_SHA256}
 KEY_TYPE_NAMES = {value: name for name, value in KEY_TYPES.items()}
+INDEX_CARDINALITIES = {"exactly_one", "zero_or_one", "zero_or_many", "one_or_many"}
 
 HEADER_STRUCT = struct.Struct("<4sHHHHIQIIQQ16s")
 SECTION_STRUCT = struct.Struct("<HHHH32sQQQ32s")
@@ -170,7 +171,14 @@ def pack_fpk2(
         unique = spec.get("unique", True)
         if not isinstance(unique, bool):
             raise Fpk2Error(f"index {name!r} unique must be boolean")
-        normalized_indexes[name] = {"key_type": key_type, "unique": unique}
+        cardinality = spec.get("cardinality")
+        if cardinality is not None and cardinality not in INDEX_CARDINALITIES:
+            raise Fpk2Error(f"index {name!r} has unsupported cardinality {cardinality!r}")
+        normalized_indexes[name] = {
+            "key_type": key_type,
+            "unique": unique,
+            "cardinality": cardinality,
+        }
 
     rows: list[str] = []
     index_entries: dict[str, list[tuple[bytes, int]]] = {name: [] for name in normalized_indexes}
@@ -186,19 +194,51 @@ def pack_fpk2(
         if "\n" in row or "\r" in row:
             raise Fpk2Error("record row must not contain literal newlines")
         row.encode("utf-8")
-        keys = record.get("indexes")
-        if not isinstance(keys, Mapping) or set(keys.keys()) != set(normalized_indexes):
+        keys = record.get("indexes", {})
+        if not isinstance(keys, Mapping):
+            raise Fpk2Error(f"record {ordinal} indexes must be an object")
+        extra_keys = set(keys.keys()) - set(normalized_indexes)
+        if extra_keys:
             raise Fpk2Error(
-                f"record {ordinal} must provide exactly the declared index keys"
+                f"record {ordinal} provides undeclared indexes: {sorted(extra_keys)}"
             )
         rows.append(row)
         for name, spec in normalized_indexes.items():
-            key_bytes = _encode_key(spec["key_type"], keys[name])
-            if spec["unique"]:
-                if key_bytes in seen_unique[name]:
-                    raise Fpk2Error(f"unique index {name!r} has duplicate key")
-                seen_unique[name].add(key_bytes)
-            index_entries[name].append((key_bytes, ordinal))
+            raw_value = keys.get(name)
+            if raw_value is None:
+                values = []
+            elif isinstance(raw_value, (list, tuple)):
+                values = list(raw_value)
+            else:
+                values = [raw_value]
+            cardinality = spec["cardinality"]
+            if cardinality is not None:
+                if cardinality == "exactly_one":
+                    allowed = len(values) == 1
+                elif cardinality == "zero_or_one":
+                    allowed = len(values) in (0, 1)
+                elif cardinality == "one_or_many":
+                    allowed = len(values) >= 1
+                else:  # zero_or_many
+                    allowed = True
+                if not allowed:
+                    raise Fpk2Error(
+                        f"record {ordinal} index {name!r} has {len(values)} keys, "
+                        f"violates cardinality {cardinality}"
+                    )
+            row_keys: set[bytes] = set()
+            for value in values:
+                key_bytes = _encode_key(spec["key_type"], value)
+                if key_bytes in row_keys:
+                    raise Fpk2Error(
+                        f"record {ordinal} index {name!r} repeats a key"
+                    )
+                row_keys.add(key_bytes)
+                if spec["unique"]:
+                    if key_bytes in seen_unique[name]:
+                        raise Fpk2Error(f"unique index {name!r} has duplicate key")
+                    seen_unique[name].add(key_bytes)
+                index_entries[name].append((key_bytes, ordinal))
 
     if not rows:
         raise Fpk2Error("FPK2 table must contain at least one record")

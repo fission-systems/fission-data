@@ -1,7 +1,0 @@
-# Legacy FID corpus freeze lock. The legacy FID corpus is maintenance = "frozen";
-# CI rejects changes to its checksums or dataset/table counts. New data belongs
-# under databases/functions (native FunctionDB).
-schema_version = 1
-dataset_count = 57
-table_count = 228
-sha256sums_sha256 = "3dbbacdb8fd19f87f01902a03b309b21e0cea859d738bd3897e831fd3688d92a"

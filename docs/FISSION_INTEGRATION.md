@@ -47,8 +47,8 @@ The first FunctionDB and TypeDB consumer paths are implemented in Fission:
 Packaging remains separate: FunctionDB and TypeDB are released together in the
 `functiondb-*` archive under `signatures/functions` and `signatures/types`,
 which Fission's installer handles through its existing `signatures/*` and
-`SHA256SUMS.*` rules. They are not yet pinned in Fission's `resources.lock` by
-the default FID installer.
+`SHA256SUMS.*` rules. They are not yet pinned in Fission's `resources.lock`,
+which currently pins only the legacy `fid-1` archive.
 
 ## Measured effectiveness
 
@@ -65,6 +65,11 @@ Stripped x86_64 ELF results (same pinned GCC 13.3.0 build):
 | `O0` | 152 | 100% | 0.950 | 0.974 | 8 | 0 | 144 / 144 | 0 | 0 / 181 |
 | `O2` | 130 | 100% | 0.890 | 0.942 | 16 | 0 | 116 / 116 | 0 | 1 / 151 |
 | `Os` | 137 | 100% | 0.958 | 0.979 | 6 | 0 | 133 / 133 | 0 | 0 / 148 |
+
+The FID baseline column was measured while this repository still contained the
+legacy FID corpus. Since its removal the benchmark runs Fission with no FID
+tables under the resource root, so it doubles as the regression check for
+environments without FID and reports a FID baseline of zero.
 
 Candidate precision counts every returned candidate record: identical-code
 addresses with two valid symbol names lower strict precision (ambiguous extra

@@ -1,8 +1,8 @@
 # Architecture and scope
 
-`fission-data` is the resource and knowledge-data repository for the Fission
-ecosystem. It is not part of the Fission binary, and it is not the benchmark
-corpus.
+`fission-data` is the Fission knowledge base: native, reproducible
+binary-analysis databases for the Fission ecosystem. It is not part of the
+Fission binary, and it is not the benchmark corpus.
 
 ## Repository boundaries
 
@@ -10,7 +10,7 @@ corpus.
 |---|---|
 | Fission | Decompiler, loader, emulator, solver and analysis algorithms |
 | FreshBench | Independent evaluation, ground truth and benchmark corpora |
-| `fission-data` | External binary-analysis knowledge, signatures and resources |
+| `fission-data` | Native binary-analysis knowledge databases (FunctionDB, TypeDB, SemanticDB) and their provenance |
 | `fission-plugin-api` | Extension interfaces |
 | `fission-python` / `fission-ghidra` | SDK integrations |
 
@@ -26,7 +26,6 @@ Fission's `scripts/install-resources.*` and `resources.lock`.
 
 ## Current contents
 
-- `signatures/fid/` — 57 Function ID (FID) databases as 228 FPK tables
 - `databases/functions/` — native FunctionDB datasets: zlib 1.3.1 at `O0`/`O2`/`Os`,
   as canonical JSONL records and derived FPK tables (header kind `20`)
 - `databases/types/` — native TypeDB datasets: zlib 1.3.1 at `O0`/`O2`/`Os`,
@@ -36,28 +35,33 @@ Fission's `scripts/install-resources.*` and `resources.lock`.
   review records (header kind `22`); see `docs/SEMANTICDB.md`
 - `benchmarks/` — data-quality benchmarks (FunctionDB effectiveness, TypeDB
   layout accuracy) kept separate from FreshBench evaluation data
-- `source/fid/` — Ghidra notes and common-symbol lists
-- `catalog/` — machine-readable manifest/functions, provenance, license, and
-  pinned source/build records
+- `source/semantics/` — SemanticDB annotations and human review records
+- `catalog/` — generated dataset catalogs (functions, types, semantics),
+  provenance, licenses, and pinned source/build records
 - `licenses/` — upstream license texts
-- `schemas/` — public data-model schemas for catalogs and FunctionDB records
-- `tools/` — dependency-free generator, validator, source fetcher, and rebuilders
-- `scripts/functiondb-build.sh` — builds FunctionDB in the pinned container
-- `tests/` — validation unit tests
-- `docs/` — architecture, FunctionDB, data policy, reproducibility and roadmap
+- `schemas/` — public data-model schemas for catalogs and records
+- `tools/` — dependency-free builders, catalog generator, validator and source
+  fetcher
+- `scripts/` — FunctionDB and TypeDB builds in the pinned container
+- `tests/` — builder and validator unit tests
+- `docs/` — architecture, data model, per-database docs, data policy,
+  reproducibility and roadmap
+
+The Ghidra-derived FID corpus (`signatures/fid/`, `source/fid/`,
+`catalog/manifest.toml`) was removed from the main branch; the `fid-1`
+release keeps it available, and Fission keeps its FID reader for
+compatibility. See README "Legacy FID".
 
 ## Target knowledge databases
 
-The long-term direction is a Fission-native knowledge database rather than only
-a converter for Ghidra FID files. Start with the first three and add the rest
-only when their inputs and evaluation are reproducible:
+The direction is a Fission-native knowledge base. Add a database only when its
+inputs and evaluation are reproducible, under `databases/<name>/`:
 
 | Database | Contents | Phase |
 |---|---|---|
 | FunctionDB | Standard-library function signatures and identities | P1 (started: zlib 1.3.1) |
 | TypeDB | Structs, enums, function prototypes | P1 |
 | ProvenanceDB | Source, license, build environment and digests | P0 |
-| ABIDB | Calling conventions, registers, argument passing | P1/P2 |
 | CompilerDB | Compiler/optimization code-generation characteristics | P1/P2 |
 | RuntimeDB | Rust, Go, Swift and C++ runtime metadata | P1/P2 |
 | LibraryDB | Library versions, packages and dependencies | P1 |
@@ -76,27 +80,32 @@ Storage layers are chosen per use, not around a single database engine:
 | GitHub Releases | Versioned runtime resource distribution |
 | Hugging Face | Public research dataset mirror |
 
+ABIDB is not planned: calling conventions, registers and argument passing are
+Fission's SLEIGH/CSPEC responsibility.
+
 FPK remains the Fission runtime format. Human-maintainable inputs and catalogs
 are the source of truth; packs are derived artifacts.
 
-## Near-term layout
+## Layout
 
 New areas are added only when they contain real data or code; avoid empty
 placeholder trees.
 
 ```text
-catalog/             manifest, functions, provenance, licenses, pinned sources/toolchains
-licenses/            upstream license texts
 databases/functions/ native FunctionDB JSONL sources and FPK tables
+databases/types/     native TypeDB JSONL sources and FPK tables
+databases/semantics/ native SemanticDB JSONL sources and FPK tables
+catalog/             dataset catalogs, provenance, licenses, pinned sources/toolchains
 schemas/             public data-model schemas
-source/fid/          kept upstream notes
-signatures/fid/      current FID FPK tables (Fission-compatible path)
+source/semantics/    SemanticDB annotations and review records
+tools/               builders, catalog generator, validator, source fetcher
 scripts/             reproducible container build entry points
-tools/               catalog generator, validator, source fetcher and rebuilders
-tests/               validator tests
-docs/                architecture, FunctionDB, policy, reproducibility, roadmap
+benchmarks/          data-quality measurements (not FreshBench evaluation)
+tests/               builder and validator tests
+licenses/            upstream license texts
+docs/                architecture, data model, per-database docs, policy, roadmap
 ```
 
-Future directories such as `pipelines/`, `toolchains/`, `fixtures/` and
-`benchmarks/` (for data-quality measurements, not FreshBench evaluation) are
-introduced with their first real content.
+Future databases (RuntimeDB, CompilerDB, LibraryDB, PatternDB, SymbolDB) go
+under `databases/` with their first real content. The runtime bundle keeps the
+`signatures/<kind>/` archive layout that Fission's installer accepts.

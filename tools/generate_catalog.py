@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate catalog/manifest.toml, functions.toml, types.toml and semantics.toml."""
+"""Regenerate catalog/functions.toml, types.toml and semantics.toml."""
 
 from __future__ import annotations
 
@@ -10,12 +10,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from catalog import (  # noqa: E402
     build_function_catalog,
-    build_manifest,
     build_semantic_catalog,
     build_type_catalog,
     load_toml,
     render_function_catalog,
-    render_manifest,
     render_semantic_catalog,
     render_type_catalog,
 )
@@ -29,19 +27,10 @@ def main() -> int:
     }
     sources = load_toml(root / "catalog" / "sources.toml")
 
-    document = build_manifest(root, provenance["provenance"])
-    manifest_path = root / "catalog" / "manifest.toml"
-    manifest_path.write_text(render_manifest(document), encoding="utf-8")
-
     functions = build_function_catalog(root, sources, provenance_by_id)
     functions_path = root / "catalog" / "functions.toml"
     functions_path.write_text(render_function_catalog(functions), encoding="utf-8")
 
-    print(
-        f"wrote {manifest_path.relative_to(root)}: "
-        f"{len(document['dataset'])} datasets, "
-        f"{sum(len(d['table']) for d in document['dataset'])} tables"
-    )
     print(
         f"wrote {functions_path.relative_to(root)}: "
         f"{len(functions['dataset'])} FunctionDB datasets, "

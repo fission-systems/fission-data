@@ -27,14 +27,6 @@ COMPRESS_ZSTD = 2
 LAYOUT_ROW = 0 << 8
 LAYOUT_COLUMNAR = 1 << 8
 
-ROLE_BY_SUFFIX = {
-    "dom": "domain_paths",
-    "fn": "functions",
-    "lib": "libraries",
-    "rel": "relations",
-}
-
-
 class FpkError(ValueError):
     """The file is not a valid FPK1 pack or fails a digest check."""
 

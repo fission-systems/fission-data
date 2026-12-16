@@ -18,42 +18,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Read pinned toolchain
-        id: pins
-        run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import tomllib
-          with open("catalog/sources.toml", "rb") as f:
-              toolchain = tomllib.load(f)["toolchain"]
-          for key in ("fission_repository", "fission_commit", "rust_version"):
-              print(f"{key}={toolchain[key]}")
-          PY
-      - name: Fetch and verify pinned upstream inputs
+      - name: Fetch and verify pinned source archives
         run: python3 tools/fetch_sources.py --dest upstream/inputs
-      - name: Install pinned Rust toolchain
-        run: |
-          set -euo pipefail
-          rustup toolchain install "${{ steps.pins.outputs.rust_version }}" \
-            --profile minimal --no-self-update
-          rustup default "${{ steps.pins.outputs.rust_version }}"
-      - name: Build pinned Fission pack_fid
-        env:
-          FISSION_REPO: ${{ steps.pins.outputs.fission_repository }}
-          FISSION_COMMIT: ${{ steps.pins.outputs.fission_commit }}
-        run: |
-          set -euo pipefail
-          git init upstream/Fission
-          git -C upstream/Fission remote add origin "$FISSION_REPO"
-          git -C upstream/Fission fetch --depth 1 origin "$FISSION_COMMIT"
-          git -C upstream/Fission checkout --detach FETCH_HEAD
-          test "$(git -C upstream/Fission rev-parse HEAD)" = "$FISSION_COMMIT"
-          (cd upstream/Fission && cargo build --locked -p fission-signatures --bin pack_fid)
-      - name: Rebuild FID FPK tables and compare byte-for-byte
-        run: |
-          python3 tools/rebuild.py \
-            --inputs upstream/inputs \
-            --packer upstream/Fission/target/debug/pack_fid \
-            --out upstream/output
       - name: Rebuild native FunctionDB and verify byte-identical outputs
         run: |
           set -euo pipefail

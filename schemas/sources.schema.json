@@ -2,10 +2,10 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/fission-systems/fission-data/schemas/sources.schema.json",
   "title": "fission-data sources (catalog/sources.toml data model)",
-  "description": "Pinned upstream inputs and packer toolchain for reproducing datasets. The canonical file is TOML; this schema describes its data model.",
+  "description": "Pinned upstream sources and build toolchains for reproducing the native datasets. The canonical file is TOML; this schema describes its data model.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "toolchain", "source", "input"],
+  "required": ["schema_version", "toolchain", "source"],
   "properties": {
     "schema_version": { "const": 1 },
     "toolchain": {
@@ -13,9 +13,6 @@
       "additionalProperties": false,
       "required": [
         "fission_repository",
-        "fission_commit",
-        "fission_crate",
-        "packer_binary",
         "rust_version",
         "function_consumer_fission_commit",
         "function_toolchain_image",
@@ -23,12 +20,6 @@
       ],
       "properties": {
         "fission_repository": { "type": "string", "format": "uri" },
-        "fission_commit": {
-          "type": "string",
-          "pattern": "^[0-9a-f]{40}$"
-        },
-        "fission_crate": { "type": "string", "minLength": 1 },
-        "packer_binary": { "type": "string", "minLength": 1 },
         "rust_version": { "type": "string", "minLength": 1 },
         "function_consumer_fission_commit": {
           "type": "string",
@@ -44,18 +35,7 @@
     "source": {
       "type": "array",
       "minItems": 1,
-      "items": {
-        "oneOf": [
-          { "$ref": "#/$defs/rawFiles" },
-          { "$ref": "#/$defs/releaseZip" },
-          { "$ref": "#/$defs/sourceArchive" }
-        ]
-      }
-    },
-    "input": {
-      "type": "array",
-      "minItems": 1,
-      "items": { "$ref": "#/$defs/input" }
+      "items": { "$ref": "#/$defs/sourceArchive" }
     },
     "function_build": {
       "type": "array",
@@ -107,55 +87,6 @@
     },
     "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
     "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-    "rawFiles": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "kind",
-        "repository",
-        "revision",
-        "commit",
-        "url_template"
-      ],
-      "properties": {
-        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
-        "kind": { "const": "raw-files" },
-        "repository": { "type": "string", "format": "uri" },
-        "revision": { "type": "string" },
-        "commit": { "$ref": "#/$defs/commit" },
-        "url_template": {
-          "type": "string",
-          "description": "URL template with {commit} and {path} placeholders."
-        }
-      }
-    },
-    "releaseZip": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "kind",
-        "repository",
-        "revision",
-        "commit",
-        "archive_url",
-        "archive_sha256",
-        "archive_bytes",
-        "archive_root"
-      ],
-      "properties": {
-        "id": { "type": "string", "pattern": "^[a-z0-9-]+$" },
-        "kind": { "const": "release-zip" },
-        "repository": { "type": "string", "format": "uri" },
-        "revision": { "type": "string" },
-        "commit": { "$ref": "#/$defs/commit" },
-        "archive_url": { "type": "string", "format": "uri" },
-        "archive_sha256": { "$ref": "#/$defs/sha256" },
-        "archive_bytes": { "type": "integer", "minimum": 1 },
-        "archive_root": { "type": "string", "minLength": 1 }
-      }
-    },
     "sourceArchive": {
       "type": "object",
       "additionalProperties": false,
@@ -180,21 +111,6 @@
         "archive_sha256": { "$ref": "#/$defs/sha256" },
         "archive_bytes": { "type": "integer", "minimum": 1 },
         "archive_root": { "type": "string", "minLength": 1 }
-      }
-    },
-    "input": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": ["dataset", "source", "path", "bytes", "sha256"],
-      "properties": {
-        "dataset": { "type": "string", "pattern": "^fid/.+$" },
-        "source": { "type": "string" },
-        "path": {
-          "type": "string",
-          "description": "Path in the source repository or archive."
-        },
-        "bytes": { "type": "integer", "minimum": 1 },
-        "sha256": { "$ref": "#/$defs/sha256" }
       }
     },
     "typeBuild": {

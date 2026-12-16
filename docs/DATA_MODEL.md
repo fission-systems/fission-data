@@ -77,7 +77,9 @@ from member/type rules (`inferred`).
   resource lifecycle and contracts as individually verified facts; references
   FunctionDB `function_id` and TypeDB prototype `type_id` values and never
   copies their content.
-- ABIDB/CompilerDB/RuntimeDB/LibraryDB/PatternDB/SymbolDB: future databases
-  that reuse the common envelope and identity namespaces.
+- CompilerDB/RuntimeDB/LibraryDB/PatternDB/SymbolDB: future databases that
+  reuse the common envelope and identity namespaces.
+- No ABIDB: calling conventions, registers and argument passing are Fission's
+  SLEIGH/CSPEC responsibility (`docs/ARCHITECTURE.md`).
 
 FreshBench evaluation data remains outside this model and repository.

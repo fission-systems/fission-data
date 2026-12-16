@@ -26,7 +26,6 @@
         "upstream_version",
         "generator",
         "source_files",
-        "matches",
         "notes"
       ],
       "properties": {
@@ -34,7 +33,7 @@
         "title": { "type": "string", "minLength": 1 },
         "maintenance": {
           "enum": ["active", "frozen"],
-          "description": "active datasets keep growing; frozen legacy datasets are preserved but get no new data."
+          "description": "active datasets keep growing; frozen datasets are preserved but get no new data."
         },
         "status": {
           "enum": ["verified", "identified", "unknown"],
@@ -51,11 +50,6 @@
           "type": "array",
           "items": { "type": "string" },
           "description": "Repository paths of notes or upstream inputs kept with the data."
-        },
-        "matches": {
-          "type": "array",
-          "items": { "type": "string", "minLength": 1 },
-          "description": "FID dataset stem prefixes assigned to this provenance record; empty for non-FID datasets."
         },
         "notes": { "type": "string" }
       }

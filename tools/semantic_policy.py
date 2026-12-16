@@ -156,13 +156,23 @@ def analysis_use(fact: dict, resolved: bool) -> str:
 
 
 def derive_verification(
-    facts: list[dict], reviews: list[dict], resolved: bool
+    facts: list[dict],
+    reviews: list[dict],
+    resolved: bool,
+    all_facts_by_id: dict[str, dict] | None = None,
 ) -> dict:
+    """Derive verification for `facts` (one record).
+
+    Review validity is judged against `all_facts_by_id` (every fact in the
+    dataset) so that a review covering several records is not rejected for
+    entries outside this record; defaults to `facts` alone.
+    """
     facts_by_id = {fact["fact_id"]: fact for fact in facts}
+    validity_index = all_facts_by_id if all_facts_by_id is not None else facts_by_id
     counters = {"stale_reviews": 0, "needs_change": 0}
     decisions: dict[str, list[tuple[str, str]]] = {}
     for review in reviews:
-        errors, _ = check_review(review, facts_by_id)
+        errors, _ = check_review(review, validity_index)
         for entry in review.get("entry", []):
             fact = facts_by_id.get(entry.get("fact_id"))
             if fact is None:

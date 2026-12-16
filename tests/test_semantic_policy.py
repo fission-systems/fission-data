@@ -201,6 +201,18 @@ class ReviewTests(unittest.TestCase):
         errors, _ = check_review(review, {fact["fact_id"]: fact})
         self.assertEqual(len(errors), 2, errors)
 
+    def test_review_spanning_records_stays_valid(self) -> None:
+        fact = make_fact("return.kind", "must", "status_code")
+        other = dict(make_fact("return.kind", "must", "value"))
+        other["fact_id"] = "semantic:zlib:1.3.1:crc32#return.kind"
+        review = make_review(fact)
+        review["entry"].append(
+            {"fact_id": other["fact_id"], "fact_sha256": other["fact_sha256"], "decision": "approve", "comment": ""}
+        )
+        all_facts = {fact["fact_id"]: fact, other["fact_id"]: other}
+        derive_verification([fact], [review], resolved=True, all_facts_by_id=all_facts)
+        self.assertEqual(fact["verification"]["status"], "reviewed")
+
     def test_reject_makes_conflicting(self) -> None:
         fact = make_fact("return.kind", "must", "status_code")
         derive_verification([fact], [make_review(fact, "reject")], resolved=True)

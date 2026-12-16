@@ -12,8 +12,9 @@ and native analysis knowledge. It currently contains:
   65 MB, naming library functions in **statically linked** binaries;
 - the first native **FunctionDB** datasets built from zlib 1.3.1 with a pinned
   Linux x86_64 GCC 13.3.0 toolchain at `O0`, `O2` and `Os`, consumed by
-  Fission's `identify` path (130/130 zlib `O2` functions matched in the
-  unstripped benchmark binary; see [`docs/FISSION_INTEGRATION.md`](docs/FISSION_INTEGRATION.md)).
+  Fission's `identify` and `decomp` paths (100% identify recall on stripped
+  O0/O2/Os binaries and automatic decompiler naming with zero wrong names;
+  see [`docs/FISSION_INTEGRATION.md`](docs/FISSION_INTEGRATION.md)).
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
 [`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) and

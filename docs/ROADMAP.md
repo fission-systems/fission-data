@@ -35,12 +35,14 @@ collection.
       relocation masking and source resolution
 - [x] Publish FunctionDB as an independent `functiondb-*` release archive
 - [x] Connect FunctionDB to a Fission runtime consumer and measure its
-      effectiveness (see `docs/FISSION_INTEGRATION.md`: zlib O2 linked binary
-      130/130 name and address recall, 0 wrong names)
+      effectiveness (see `docs/FISSION_INTEGRATION.md`: identify 100% recall
+      for O0/O2/Os; decompiler automatic naming restores all unique-name
+      matches with 0 wrong names, including stripped binaries)
 - [x] Build an independent FunctionDB accuracy benchmark against ground-truth
-      binaries (separate from FreshBench; unstripped same-build scope first)
-- [ ] Pin FunctionDB archive in Fission installation/distribution flow and
-      evaluate stripped binaries and other build variants
+      binaries (separate from FreshBench; O0/O2/Os stripped and unstripped)
+- [ ] Pin FunctionDB archive in Fission installation/distribution flow
+- [ ] Evaluate binaries built with other compilers/versions and without
+      unwind/function-size information
 - [ ] Expand FunctionDB to more libraries and architectures (glibc, musl,
       LLVM libc, Rust std, Go runtime)
 - [ ] Define TypeDB records for structs, enums and function prototypes

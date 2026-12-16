@@ -64,6 +64,16 @@ it to a fixed container path, compiles `libz.a`, parses ELF symbols/sections/
 relocations, resolves DWARF lines, and writes the JSONL and FPK outputs. The
 reproducibility workflow reruns this build and fails on any byte difference.
 
+## Fission consumption
+
+Fission loads `databases/functions/**/*.fpk` from the resource root,
+workspace, or ambient bundle. `identify` reports FunctionDB matches; `FactStore`
+ingests FunctionDB names (`StrongFunctionDb`) so `decomp` automatically
+restores function names even in stripped binaries when function sizes are
+available. On the pinned zlib binaries: identify name recall is 100% for
+`O0`/`O2`/`Os`, and decompiler naming restores every unique-name match with
+zero wrong names (details in [`FISSION_INTEGRATION.md`](FISSION_INTEGRATION.md)).
+
 ## Validation and quality checks
 
 `tools/validate.py` enforces:

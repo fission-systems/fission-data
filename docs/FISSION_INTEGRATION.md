@@ -21,32 +21,37 @@ The first consumer path is implemented in Fission:
   `functiondb_considered`, `functiondb_matched`, `functiondb_matches`,
   `functiondb_databases`, `functiondb_functions`, plus
   `functiondb_matched`/`functiondb_matches` on `--function`.
+- `FactStore` ingests FunctionDB name facts with provenance
+  `StrongFunctionDb` (below `StrongFid`, above `BinarySymbol`), so single and
+  batch decompilation automatically restore names; ambiguous code with
+  several symbol names is left unnamed instead of guessing, and PDB/export
+  names stay authoritative. Decompiled code bodies and `decomp` records use
+  the resolved name.
 
 Packaging remains separate: FunctionDB is released as its own archive and is
 not yet pinned in Fission's `resources.lock` by the existing FID installer.
 
 ## Measured effectiveness
 
-`benchmarks/functiondb_effectiveness.py` builds a zlib 1.3.1 `O2` binary from
-the pinned source archive in the pinned GCC container, then runs the Fission
-CLI with this repository as `--resource-root`.
+`benchmarks/functiondb_effectiveness.py` builds zlib 1.3.1 `O0`, `O2` and `Os`
+binaries (unstripped and stripped) from the pinned source archive in the
+pinned GCC container, then runs `identify --json` and `decomp --all --json` on
+the stripped binaries with this repository as `--resource-root`.
 
-Result (unstripped x86_64 ELF, same pinned GCC 13.3.0 build):
+Stripped x86_64 ELF results (same pinned GCC 13.3.0 build):
 
-| Metric | Value |
-|---|---:|
-| Zlib `O2` ground-truth names / addresses in binary | 130 / 130 |
-| FunctionDB databases loaded (O0/O2/Os) | 3 (419 functions) |
-| FunctionDB name recall | 100% (130/130) |
-| FunctionDB address recall | 100% (130/130) |
-| Wrong-name addresses | 0 |
-| Ambiguous addresses (identical code / aliases) | 14 |
-| Match records (O2 / Os) | 146 / 15 |
-| FID baseline on same binary | 2 matched of 288 considered |
+| Variant | Ground truth names | Identify name/address recall | Identify wrong | Ambiguous | Decompiler restored / unique expected | Decompiler wrong | FID baseline |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `O0` | 151 | 100% / 100% | 0 | 7 | 144 / 144 (95.4% of all names) | 0 | 0 / 181 |
+| `O2` | 130 | 100% / 100% | 0 | 14 | 116 / 116 (89.2% of all names) | 0 | 1 / 151 |
+| `Os` | 137 | 100% / 100% | 0 | 4 | 133 / 133 (97.1% of all names) | 0 | 0 / 148 |
 
-Scope notes: binaries compiled with a different compiler/version/optimisation
-or stripped of symbol sizes are not yet evaluated. The benchmark is separate
-from FreshBench evaluation data.
+Scope notes: the stripped binaries retain `.eh_frame` FDE function boundaries
+and sizes; FunctionDB tables for all three variants are loaded and matching
+chooses the compatible code. Compiler/version combinations other than the
+pinned GCC 13.3.0 build and binaries without unwind/function-size information
+are not yet evaluated. The benchmark is separate from FreshBench evaluation
+data.
 
 ## Consumer contract
 

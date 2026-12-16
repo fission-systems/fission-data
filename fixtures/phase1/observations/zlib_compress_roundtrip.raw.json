@@ -11,6 +11,13 @@
   },
   "exit_code": 0,
   "fixture": "fixtures/phase1/zlib_fixture.c",
+  "fixture_compile": {
+    "compiler": "gcc",
+    "flags": [
+      "-O2",
+      "-fno-ident"
+    ]
+  },
   "fixture_sha256": "3df0ca2848cc2eb5e2458766bab971f573674e8a816b7203e122e89de88d0504",
   "scenario": "zlib-compress-roundtrip",
   "stderr": "",

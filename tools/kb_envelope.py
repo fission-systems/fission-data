@@ -22,6 +22,7 @@ from kb_common import (
     validate_languages,
     validate_target_context,
 )
+from kb_semantic import fact_claim_sha256
 from kb_trust import intersect_scopes, normalize_scope, scope_covers, scope_to_applicability
 from schema_check import validate as validate_json_schema
 
@@ -133,8 +134,29 @@ def _scan_forbidden_payload(value: Any, path: str) -> None:
             _scan_forbidden_payload(child, f"{path}[{index}]")
 
 
+def _record_claim_payload(record: Mapping[str, Any]) -> Any:
+    payload = record.get("payload")
+    if record.get("domain") == "semantic" and isinstance(payload, Mapping):
+        facts = payload.get("facts")
+        if isinstance(facts, list):
+            claim_facts = []
+            for fact in facts:
+                if isinstance(fact, Mapping):
+                    claim_facts.append(
+                        {key: value for key, value in fact.items() if key != "trust"}
+                    )
+                else:
+                    claim_facts.append(fact)
+            payload = {**payload, "facts": claim_facts}
+    return payload
+
+
 def claim_preimage(record: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the canonical claim object hashed into claim_sha256."""
+    """Return the canonical claim object hashed into claim_sha256.
+
+    For SemanticDB records, per-fact materialized trust is excluded from the
+    record claim preimage; fact claim inputs (and their claim hashes) remain.
+    """
 
     preimage: dict[str, Any] = {}
     for field in (
@@ -155,6 +177,8 @@ def claim_preimage(record: Mapping[str, Any]) -> dict[str, Any]:
             value = record[field]
             if field in ("legacy_ids", "evidence_refs"):
                 value = sorted(set(value))
+            elif field == "payload":
+                value = _record_claim_payload(record)
             preimage[field] = value
     return preimage
 
@@ -251,7 +275,13 @@ def validate_record(
         raise EnvelopeError(f"unsupported language {language!r}")
     if not isinstance(record["payload"], Mapping):
         raise EnvelopeError("payload must be an object")
-    _scan_forbidden_payload(record["payload"], "payload")
+    if domain == "semantic":
+        non_fact_payload = {
+            key: value for key, value in record["payload"].items() if key != "facts"
+        }
+        _scan_forbidden_payload(non_fact_payload, "payload")
+    else:
+        _scan_forbidden_payload(record["payload"], "payload")
     if "legacy_ids" in record:
         legacy_ids = _require_string_list(record["legacy_ids"], "legacy_ids")
         if legacy_ids != sorted(set(legacy_ids)):
@@ -296,6 +326,38 @@ def validate_record(
     }
     record_scope = normalize_scope(record_scope_applicability)
     _validate_trust(record["trust"], record_scope)
+    if domain == "semantic" and "facts" in record["payload"]:
+        facts = record["payload"]["facts"]
+        if not isinstance(facts, list):
+            raise EnvelopeError("semantic payload facts must be a list")
+        seen_fact_ids: set[str] = set()
+        for index, fact in enumerate(facts):
+            if not isinstance(fact, Mapping):
+                raise EnvelopeError(f"semantic fact {index} must be an object")
+            fact_id = fact.get("id", fact.get("fact_id"))
+            if not isinstance(fact_id, str) or not fact_id:
+                raise EnvelopeError(f"semantic fact {index} requires id/fact_id")
+            if fact_id in seen_fact_ids:
+                raise EnvelopeError(f"duplicate semantic fact id {fact_id}")
+            seen_fact_ids.add(fact_id)
+            cleaned_fact = {
+                key: value
+                for key, value in fact.items()
+                if key not in ("trust", "claim_sha256")
+            }
+            _scan_forbidden_payload(cleaned_fact, f"payload.facts[{index}]")
+            fact_claim = fact.get("claim_sha256")
+            if not isinstance(fact_claim, str) or not HEX64_RE.match(fact_claim):
+                raise EnvelopeError(f"semantic fact {fact_id} requires claim_sha256")
+            try:
+                expected_fact_claim = fact_claim_sha256(fact)
+            except KBError as exc:
+                raise EnvelopeError(f"semantic fact {fact_id}: {exc}") from exc
+            if fact_claim != expected_fact_claim:
+                raise EnvelopeError(f"semantic fact {fact_id}: claim_sha256 mismatch")
+            if "trust" not in fact:
+                raise EnvelopeError(f"semantic fact {fact_id} requires trust")
+            _validate_trust(fact["trust"], record_scope)
     # Attestation refs must be accounted for by at least one trust scope.
     scope_refs = {
         ref for scope in record["trust"]["scopes"] for ref in scope["attestation_refs"]

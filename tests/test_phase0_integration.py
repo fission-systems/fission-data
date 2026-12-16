@@ -35,8 +35,9 @@ from kb_provenance import (  # noqa: E402
     verify_evidence,
 )
 from kb_extractors import extractors_for_kind  # noqa: E402
-from kb_references import validate_reference_closure  # noqa: E402
+from kb_references import normalize_references, validate_reference_closure  # noqa: E402
 from kb_registry import load_registry, validate_fpk2_semantics  # noqa: E402
+from kb_semantic import fact_claim_sha256  # noqa: E402
 from kb_trust import materialize_trust  # noqa: E402
 from fpk2 import open_fpk2, pack_fpk2  # noqa: E402
 
@@ -86,6 +87,28 @@ def sha256_file(path: Path) -> str:
 def finalize_record(record, evidence_records, all_claims=None):
     """Attach verified provenance, materialized trust and both hashes."""
 
+    normalize_references(record)
+    if record["domain"] == "semantic":
+        for fact in record["payload"].get("facts", []):
+            fact_claim = fact_claim_sha256(fact)
+            verified_fact = verify_attestations(
+                [],
+                evidence_records=[],
+                claim_sha256s=[fact_claim],
+                rulesets=RULESETS,
+                authority_registry=AUTHORITY_REGISTRY,
+            )
+            fact["trust"] = materialize_trust(
+                {
+                    "claim_sha256": fact_claim,
+                    "origin": "source_verified",
+                    "derivation": "deterministic_generated",
+                    "applicability": {"languages": ["c"], "targets": [TARGET]},
+                },
+                verified_fact,
+                rulesets=RULESETS,
+            )
+            fact["claim_sha256"] = fact_claim
     claim_sha = compute_claim_sha256(record)
     source_evidence, test_evidence = evidence_records
     attestation = make_attestation(
@@ -414,7 +437,9 @@ def build_fixture_tables() -> dict[int, bytes]:
                             "summary": "returns a + b",
                         }
                     ],
-                    "references": [fninst_value, typedef_value],
+                    "symbol_refs": [symbol_id_value],
+                    "instance_refs": [fninst_value],
+                    "type_refs": [typedef_value],
                 },
             ),
         )

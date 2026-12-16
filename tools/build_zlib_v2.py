@@ -45,7 +45,12 @@ from kb_identity import (  # noqa: E402
     typedef_id,
 )
 from kb_provenance import make_evidence, verify_attestations  # noqa: E402
-from kb_references import validate_reference_closure  # noqa: E402
+from kb_references import (  # noqa: E402
+    normalize_references,
+    validate_legacy_aliases,
+    validate_reference_closure,
+)
+from kb_semantic import fact_claim_sha256  # noqa: E402
 from kb_registry import load_registry, validate_fpk2_semantics  # noqa: E402
 from kb_trust import materialize_trust  # noqa: E402
 from fpk2 import pack_fpk2  # noqa: E402
@@ -144,8 +149,10 @@ class Builder:
                 "abi": "sysv",
                 "source_archive_sha256": self.source["archive_sha256"],
                 "toolchain_image": self.function_build["toolchain_image"],
+                "build_role": "library",
             },
         )
+        self.legacy_aliases: dict[str, str] = {}
         self.evidence: dict[str, dict[str, Any]] = {}
         self.attestations: list[dict[str, Any]] = []
         self.records: dict[str, list[dict[str, Any]]] = {
@@ -197,12 +204,7 @@ class Builder:
         ]
         self.base_evidence_refs = sorted(ids)
 
-    def seal(self, record: dict[str, Any], extra_evidence: list[str] | None = None, derivation: str = "deterministic_generated") -> dict[str, Any]:
-        refs = set(self.base_evidence_refs)
-        if extra_evidence:
-            refs.update(extra_evidence)
-        record["evidence_refs"] = sorted(refs)
-        claim_sha = compute_claim_sha256(record)
+    def _materialize_empty_trust(self, claim_sha: str, derivation: str, applicability: dict[str, Any]) -> dict[str, Any]:
         verified = verify_attestations(
             [],
             evidence_records=[],
@@ -210,15 +212,31 @@ class Builder:
             rulesets=RULESETS,
             authority_registry=EMPTY_AUTHORITY,
         )
-        trust = materialize_trust(
+        return materialize_trust(
             {
                 "claim_sha256": claim_sha,
                 "origin": "source_verified",
                 "derivation": derivation,
-                "applicability": record["applicability"],
+                "applicability": applicability,
             },
             verified,
             rulesets=RULESETS,
+        )
+
+    def seal(
+        self,
+        record: dict[str, Any],
+        extra_evidence: list[str] | None = None,
+        derivation: str = "deterministic_generated",
+    ) -> dict[str, Any]:
+        normalize_references(record)
+        refs = set(self.base_evidence_refs)
+        if extra_evidence:
+            refs.update(extra_evidence)
+        record["evidence_refs"] = sorted(refs)
+        claim_sha = compute_claim_sha256(record)
+        trust = self._materialize_empty_trust(
+            claim_sha, derivation, record["applicability"]
         )
         record["trust"] = trust
         record["attestation_refs"] = []
@@ -237,6 +255,7 @@ class Builder:
         library_ref: str | None = None,
         build_refs: list[str] | None = None,
         dataset_id: str = DATASET,
+        legacy_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         applicability: dict[str, Any] = {"languages": ["c"], "targets": [TARGET]}
         if build_refs is not None:
@@ -254,6 +273,8 @@ class Builder:
         }
         if library_ref is not None:
             record["library_ref"] = library_ref
+        if legacy_ids is not None:
+            record["legacy_ids"] = sorted(unique for unique in set(legacy_ids))
         return record
 
     def build_symbols_and_functions(self) -> dict[str, str]:
@@ -361,12 +382,14 @@ class Builder:
                 "normalized_code_sha256": row["normalized_code_sha256"],
             }
             impl_id = fnimpl_id(LIBRARY, VERSION, "c", fninst, self.build_id, discriminator)
+            self.legacy_aliases[row["function_id"]] = impl_id
             impl_record = self.envelope(
                 "function",
                 "implementation",
                 impl_id,
                 library_ref=self.library_id,
                 build_refs=[self.build_id],
+                legacy_ids=[row["function_id"]],
                 payload={
                     "instance_ref": fninst,
                     "symbol_ref": sym_id,
@@ -415,10 +438,10 @@ class Builder:
                 payload={
                     "qualified_name": info["qualified_name"],
                     "symbol_ref": symbol_refs[0],
+                    "instance_refs": instance_refs,
                     "params": info["params"],
                     "return_type": info["return_type"],
                     "scope": info["scope"],
-                    "references": sorted(set(symbol_refs + instance_refs)),
                 },
             )
             self.records["function"].append(self.seal(record))
@@ -440,9 +463,10 @@ class Builder:
         self.records["function"].extend(implementations)
         return function_id_to_instance
 
-    def build_types(self, function_id_to_instance: dict[str, str]) -> None:
+    def build_types(self, function_id_to_instance: dict[str, str]) -> dict[str, str]:
         structural: dict[str, dict[str, Any]] = {}
         layouts: list[dict[str, Any]] = []
+        legacy_type_map: dict[str, str] = {}
         for row in sorted(self.type_rows, key=lambda item: item["type_id"]):
             kind_name = row["kind"]
             qualified_name = row["qualified_name"]
@@ -514,12 +538,15 @@ class Builder:
                 "references": [type_id],
                 **prototype_fields,
             }
+            self.legacy_aliases[row["type_id"]] = layout_id
+            legacy_type_map[row["type_id"]] = type_id
             layout_record = self.envelope(
                 "type",
                 "layout",
                 layout_id,
                 library_ref=self.library_id,
                 build_refs=[self.build_id],
+                legacy_ids=[row["type_id"]],
                 payload=layout_payload,
             )
             layouts.append(self.seal(layout_record))
@@ -545,8 +572,14 @@ class Builder:
             )
             self.records["type"].append(self.seal(record))
         self.records["type"].extend(layouts)
+        return legacy_type_map
 
-    def build_semantic(self) -> None:
+    def build_semantic(
+        self,
+        function_id_to_instance: dict[str, str],
+        function_id_to_symbol: dict[str, str],
+        legacy_type_map: dict[str, str],
+    ) -> None:
         citation_cache: dict[tuple[Any, ...], str] = {}
         for row in sorted(self.semantic_rows, key=lambda item: item["semantic_id"]):
             facts = []
@@ -558,6 +591,13 @@ class Builder:
                     if key not in ("verification", "analysis_use", "fact_sha256")
                 }
                 fact_copy["id"] = fact["fact_id"]
+                # Materialize independent fact-level claim hash and trust.
+                fact_claim = fact_claim_sha256(fact_copy)
+                base_applicability = {"languages": ["c"], "targets": [TARGET]}
+                fact_copy["trust"] = self._materialize_empty_trust(
+                    fact_claim, "ai_assisted", base_applicability
+                )
+                fact_copy["claim_sha256"] = fact_claim
                 facts.append(fact_copy)
                 for citation in fact.get("evidence", []):
                     key = (
@@ -579,12 +619,40 @@ class Builder:
                             },
                         )
                     citation_ids.add(citation_cache[key])
+            references = row.get("references", {})
+            v1_function_ids = references.get("function_ids", [])
+            v1_prototype_ids = references.get("prototype_ids", [])
+            instance_refs = sorted(
+                {
+                    function_id_to_instance[function_id]
+                    for function_id in v1_function_ids
+                    if function_id in function_id_to_instance
+                }
+            )
+            symbol_refs = sorted(
+                {
+                    function_id_to_symbol[function_id]
+                    for function_id in v1_function_ids
+                    if function_id in function_id_to_symbol
+                }
+            )
+            type_refs = sorted(
+                {
+                    legacy_type_map[type_id]
+                    for type_id in v1_prototype_ids
+                    if type_id in legacy_type_map
+                }
+            )
             payload = {
                 "symbol": row["symbol"],
                 "category": row.get("category"),
                 "facts": facts,
                 "legacy_semantic_id": row["semantic_id"],
-                "references": [],
+                "resolution": references.get("resolution"),
+                "unresolved_reason": references.get("unresolved_reason"),
+                "instance_refs": instance_refs,
+                "symbol_refs": symbol_refs,
+                "type_refs": type_refs,
             }
             record = self.envelope(
                 "semantic",
@@ -644,7 +712,7 @@ class Builder:
                 "abi": "sysv",
                 "source_archive_sha256": self.source["archive_sha256"],
                 "toolchain_image": self.function_build["toolchain_image"],
-                "references": sorted({self.compiler_id, self.library_id}),
+                "build_role": "library",
             },
         )
         self.records["compiler"].append(self.seal(build_record))
@@ -661,12 +729,48 @@ class Builder:
                 "toolchain": self.raw_observation["toolchain"],
             }
         )
+        zlib_flags = list(self.raw_observation["zlib"]["flags"])
+        fixture_flags = list(self.raw_observation["fixture_compile"]["flags"])
+        runtime_build_spec = {
+            "compiler_ref": self.compiler_id,
+            "flags": zlib_flags,
+            "fixture_flags": fixture_flags,
+            "optimization": OPT,
+            "target": TARGET,
+            "abi": "sysv",
+            "source_archive_sha256": self.source["archive_sha256"],
+            "toolchain_image": self.function_build["toolchain_image"],
+            "fixture": self.raw_observation["fixture"],
+            "fixture_sha256": fixture_digest,
+            "build_role": "runtime-fixture",
+        }
+        runtime_build_id = build_id(LIBRARY, VERSION, runtime_build_spec)
+        runtime_build_record = self.envelope(
+            "compiler",
+            "build",
+            runtime_build_id,
+            library_ref=self.library_id,
+            payload={
+                "compiler_ref": self.compiler_id,
+                "flags": zlib_flags,
+                "fixture_flags": fixture_flags,
+                "optimization": OPT,
+                "target": TARGET,
+                "abi": "sysv",
+                "source_archive_sha256": self.source["archive_sha256"],
+                "toolchain_image": self.function_build["toolchain_image"],
+                "fixture": self.raw_observation["fixture"],
+                "fixture_sha256": fixture_digest,
+                "build_role": "runtime-fixture",
+            },
+        )
+        self.records["compiler"].append(self.seal(runtime_build_record))
         plan_id = runtime_id(
             LIBRARY,
             VERSION,
             self.raw_observation["scenario"],
             contract_id="zlib-compress-roundtrip/1",
-            build_ref=self.build_id,
+            build_ref=runtime_build_id,
             fixture_digest=fixture_digest,
             environment_digest=environment_digest,
             planned_attempt_index=0,
@@ -687,7 +791,7 @@ class Builder:
             "plan",
             plan_id,
             library_ref=self.library_id,
-            build_refs=[self.build_id],
+            build_refs=[runtime_build_id],
             payload={
                 "scenario_id": self.raw_observation["scenario"],
                 "contract_id": "zlib-compress-roundtrip/1",
@@ -706,7 +810,7 @@ class Builder:
             "observation",
             obs_id,
             library_ref=self.library_id,
-            build_refs=[self.build_id],
+            build_refs=[runtime_build_id],
             payload={
                 "scenario_id": self.raw_observation["scenario"],
                 "contract_id": "zlib-compress-roundtrip/1",
@@ -717,10 +821,11 @@ class Builder:
                 "exit_code": self.raw_observation["exit_code"],
                 "stdout": self.raw_observation["stdout"],
                 "contract_result": "pass",
-                "references": [plan_id],
             },
         )
-        self.records["runtime"].append(self.seal(observation_record, extra_evidence=[obs_evidence]))
+        self.records["runtime"].append(
+            self.seal(observation_record, extra_evidence=[obs_evidence], derivation="measured")
+        )
 
     def build_pattern(self) -> None:
         pattern_bytes = self.pattern_raw_path.read_bytes()
@@ -730,18 +835,10 @@ class Builder:
         negative = functions["phase1_pattern_negative"]
         positive_bytes = bytes.fromhex(positive["bytes_hex"])
         negative_bytes = bytes.fromhex(negative["bytes_hex"])
-        # Real byte pattern: first four instruction bytes of the positive function.
         pattern_prefix = positive_bytes[:4].hex()
         if not positive["bytes_hex"].startswith(pattern_prefix) or pattern_prefix in negative["bytes_hex"]:
             raise RuntimeError("pattern fixture evidence does not support positive/negative validation")
         pattern_id = "pattern:c:function-start:phase1-pattern-target"
-        target_symbol = None
-        for record in self.records["function"]:
-            if record["payload"].get("qualified_name") == "crc32":
-                target_symbol = record["payload"].get("symbol_ref")
-                break
-        if target_symbol is None:
-            raise RuntimeError("zlib crc32 symbol is missing from FunctionDB data")
         pattern_evidence = self.add_evidence(
             "pattern-fixture",
             {
@@ -757,7 +854,6 @@ class Builder:
             "pattern",
             "rule",
             pattern_id,
-            library_ref=self.library_id,
             payload={
                 "pattern_kind": "function-start",
                 "pattern_name": "phase1-pattern-target-prefix",
@@ -768,8 +864,7 @@ class Builder:
                 "negative_bytes_sha256": negative["sha256"],
                 "positive_match": True,
                 "negative_match": False,
-                "targets": [target_symbol],
-                "references": [target_symbol, self.library_id],
+                "targets": [],
             },
         )
         self.records["pattern"].append(self.seal(record, extra_evidence=[pattern_evidence]))
@@ -827,11 +922,49 @@ class Builder:
     def build(self) -> dict[str, Any]:
         self.build_library_compiler()
         function_id_to_instance = self.build_symbols_and_functions()
-        self.build_types(function_id_to_instance)
-        self.build_semantic()
+        function_id_to_symbol: dict[str, str] = {}
+        for record in self.records["function"]:
+            if record["record_kind"] == "implementation" and "legacy_ids" in record:
+                function_id_to_symbol[record["legacy_ids"][0]] = record["payload"]["symbol_ref"]
+        legacy_type_map = self.build_types(function_id_to_instance)
+        self.build_semantic(function_id_to_instance, function_id_to_symbol, legacy_type_map)
         self.build_runtime()
         self.build_pattern()
         tables = self.pack_tables()
+
+        all_records = [record for records in self.records.values() for record in records]
+        all_records.sort(key=lambda record: record["entity_id"])
+        compatibility_rows = sorted(
+            (
+                {
+                    "legacy_id": legacy_id,
+                    "target_ref": target_ref,
+                    "dataset_id": DATASET,
+                    "namespace": legacy_id.split(":", 1)[0],
+                }
+                for legacy_id, target_ref in self.legacy_aliases.items()
+            ),
+            key=lambda row: row["legacy_id"],
+        )
+        validate_legacy_aliases(compatibility_rows, all_records)
+        kind29_specs = {
+            name: {
+                "key_type": spec["key_type"],
+                "unique": spec["unique"],
+                "cardinality": spec["cardinality"],
+            }
+            for name, spec in REGISTRY[29]["indexes"].items()
+        }
+        kind29_extractors = extractors_for_kind(29)
+        packed_alias_rows = [
+            {
+                "row": canonical_json(row),
+                "indexes": {"legacy_id": row["legacy_id"]},
+            }
+            for row in compatibility_rows
+        ]
+        compatibility_table = pack_fpk2(29, packed_alias_rows, kind29_specs, block_target=4096)
+        validate_fpk2_semantics(compatibility_table, 29, kind29_extractors, registry=REGISTRY)
 
         domain_to_kind = {
             "function": (20, "functions"),
@@ -864,6 +997,11 @@ class Builder:
                 "jsonl_sha256": hashlib.sha256(jsonl_bytes).hexdigest(),
                 "fpk_sha256": hashlib.sha256(tables[kind]).hexdigest(),
             }
+        compatibility_jsonl = "".join(
+            canonical_json(row) + "\n" for row in compatibility_rows
+        ).encode("utf-8")
+        (self.out_root / "compatibility.jsonl").write_bytes(compatibility_jsonl)
+        (self.out_root / "compatibility.fpk").write_bytes(compatibility_table)
         manifest = {
             "schema": "fission-kb/phase1-dataset/1",
             "dataset_id": DATASET,
@@ -872,6 +1010,16 @@ class Builder:
             "compiler": {"family": "gcc", "version": "13.3.0"},
             "optimization": OPT,
             "domains": manifest_domains,
+            "compatibility": {
+                "kind": 29,
+                "format": "fpk2",
+                "container": "compatibility",
+                "jsonl": "compatibility.jsonl",
+                "fpk": "compatibility.fpk",
+                "record_count": len(compatibility_rows),
+                "jsonl_sha256": hashlib.sha256(compatibility_jsonl).hexdigest(),
+                "fpk_sha256": hashlib.sha256(compatibility_table).hexdigest(),
+            },
         }
         manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
         (self.out_root / "dataset.json").write_bytes(manifest_bytes)

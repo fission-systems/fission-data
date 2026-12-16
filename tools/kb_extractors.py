@@ -59,7 +59,15 @@ def extractors_for_kind(kind: int) -> dict[str, RowExtractor]:
             "entity": lambda o, t: load(t)["entity_id"],
             "fact": lambda o, t: _unique([fact["id"] for fact in load(t)["payload"].get("facts", [])]),
             "predicate": lambda o, t: _unique([fact["predicate"] for fact in load(t)["payload"].get("facts", [])]),
-            "trust_scope": lambda o, t: _unique([scope["scope_id"] for scope in load(t)["trust"]["scopes"]]),
+            "trust_scope": lambda o, t: _unique(
+                [scope["scope_id"] for scope in load(t)["trust"]["scopes"]]
+                + [
+                    scope["scope_id"]
+                    for fact in load(t)["payload"].get("facts", [])
+                    if isinstance(fact, dict)
+                    for scope in fact.get("trust", {}).get("scopes", [])
+                ]
+            ),
         }
     if kind == 23:
         return {

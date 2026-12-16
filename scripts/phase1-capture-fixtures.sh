@@ -22,6 +22,13 @@ with open("catalog/sources.toml", "rb") as f:
 PY
 )
 
+expected_archive=$(python3 -c 'import tomllib; d=tomllib.load(open("catalog/sources.toml","rb")); print(next(x for x in d["source"] if x["id"]=="zlib-1.3.1")["archive_sha256"])')
+actual_archive=$(python3 -c 'import hashlib; print(hashlib.sha256(open("upstream/inputs/zlib-1.3.1.tar.gz","rb").read()).hexdigest())')
+if [ "$actual_archive" != "$expected_archive" ]; then
+  echo "zlib source archive digest mismatch: $actual_archive != $expected_archive" >&2
+  exit 1
+fi
+
 mkdir -p fixtures/phase1/observations fixtures/phase1/pattern
 
 docker run --rm --platform "$platform" -v "$root":/work -w /work "$image" bash -lc '
@@ -68,6 +75,7 @@ obs = {
     "toolchain": {"family": "gcc", "version": gcc_version, "target": "x86_64-linux-gnu"},
     "environment": {"os": "linux", "architecture": "x86_64", "abi": "sysv", "pointer_bits": 64},
     "zlib": {"version": "1.3.1", "flags": ["-O2", "-fno-ident"]},
+    "fixture_compile": {"compiler": "gcc", "flags": ["-O2", "-fno-ident"]},
 }
 pathlib.Path("/work/fixtures/phase1/observations/zlib_compress_roundtrip.raw.json").write_text(
     json.dumps(obs, indent=2, sort_keys=True) + "\n"

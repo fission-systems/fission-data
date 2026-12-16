@@ -29,6 +29,10 @@ Fission's `scripts/install-resources.*` and `resources.lock`.
 - `signatures/fid/` — 57 Function ID (FID) databases as 228 FPK tables
 - `databases/functions/` — native FunctionDB datasets: zlib 1.3.1 at `O0`/`O2`/`Os`,
   as canonical JSONL records and derived FPK tables (header kind `20`)
+- `databases/types/` — native TypeDB datasets: zlib 1.3.1 at `O0`/`O2`/`Os`,
+  as canonical JSONL records and derived FPK tables (header kind `21`)
+- `benchmarks/` — data-quality benchmarks (FunctionDB effectiveness, TypeDB
+  layout accuracy) kept separate from FreshBench evaluation data
 - `source/fid/` — Ghidra notes and common-symbol lists
 - `catalog/` — machine-readable manifest/functions, provenance, license, and
   pinned source/build records

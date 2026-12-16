@@ -41,4 +41,12 @@ Pass conditions are reported separately:
   otherwise it is reported separately.
 
 The script exits non-zero when `overall_pass` is false. `.github/workflows/evaluate.yml`
-runs this evaluation separately from reproducibility CI.
+runs this evaluation separately from reproducibility CI and uploads the JSON
+reports as CI artifacts.
+
+## TypeDB layout accuracy
+
+`typedb_accuracy.py` generates `_Static_assert` checks from TypeDB struct
+records (`sizeof`, `_Alignof`, `offsetof`) and compiles them against the pinned
+zlib headers in the pinned GCC container. Result: 7 structs and 129 field
+offsets pass for each of O0/O2/Os; two `.c`-private structs are skipped.

@@ -42,9 +42,10 @@ TypeDB records are JSONL with the same envelope as FunctionDB records:
             "optimization": "O2", "flags": ["-g", "-O2"]},
   "kind": "struct",
   "qualified_name": "z_stream",
-  "layout": {"size": 112, "alignment": 8},
+  "layout": {"size": 112, "alignment": 8, "alignment_source": "dwarf"},
   "fields": [
-    {"name": "next_in", "type": "Bytef*", "offset": 0, "size": 8}
+    {"name": "next_in", "type": "Bytef*", "canonical_type": "ptr(u8)",
+     "offset": 0, "size": 8}
   ],
   "associated_function_ids": [
     "function:zlib:1.3.1:linux-x86_64:deflate.o:deflateInit_"
@@ -55,10 +56,15 @@ TypeDB records are JSONL with the same envelope as FunctionDB records:
 }
 ```
 
-Two hashes keep structural identity separate from layout: structural equality
-(types/fields/names after target-independent canonicalization) can match across
-architectures, while `layout_sha256` captures ABI-specific offsets, sizes and
-alignment.
+Two hashes keep structural identity separate from layout. `structural_sha256`
+uses canonical types (typedef aliases expanded, integer/float base types
+reduced to signedness and width), ignores member/enumerator names and layout,
+and compares field/parameter type order, enum values and prototype shape. It
+is a canonical definition comparison hash, not a complete nominal/recursive
+type-equivalence procedure. `layout_sha256` captures ABI-specific offsets,
+sizes, alignment and canonical member types. `layout.alignment_source`
+records whether alignment came explicitly from DWARF (`dwarf`) or was inferred
+from member/type rules (`inferred`).
 
 ## Database boundaries
 

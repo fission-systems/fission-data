@@ -177,6 +177,31 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(stats["reviews_total"], 1)
 
 
+class CorpusTests(unittest.TestCase):
+    """Pins corpus facts whose unconditional form would overclaim."""
+
+    def _fact(self, symbol: str, predicate: str) -> list[dict]:
+        path = ROOT / "databases/semantics/zlib/1.3.1/semantics.jsonl"
+        for line in path.read_text(encoding="utf-8").splitlines():
+            record = json.loads(line)
+            if record["symbol"] == symbol:
+                return [f for f in record["facts"] if f["predicate"] == predicate]
+        self.fail(f"no record for {symbol}")
+
+    def test_returns_normally_is_conditional_where_inputs_can_hang_or_fault(self) -> None:
+        # x2nmodp never terminates for a negative len2 (crc32.c:176-187);
+        # adler32_z reads buf[0] before its NULL check when len == 1.
+        expected = {
+            "crc32_combine": {"param": "len2", "op": "ge", "value": 0},
+            "adler32": {"param": "buf", "op": "not_null"},
+        }
+        for symbol, atom in expected.items():
+            facts = self._fact(symbol, "properties.returns_normally")
+            self.assertTrue(facts, symbol)
+            for fact in facts:
+                self.assertEqual(fact["condition"], atom, symbol)
+
+
 class CliTests(unittest.TestCase):
     def test_build_writes_outputs(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

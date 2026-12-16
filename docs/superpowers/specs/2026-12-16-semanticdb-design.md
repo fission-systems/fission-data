@@ -574,3 +574,8 @@ statement of each.
   the current dataset; the validator fails otherwise.
 - Reviews may approve facts of several records; staleness and unknown-fact
   checks run against the whole dataset.
+- Final review fixes: a target-less `never` conflicts with a targeted `must`
+  of the same predicate; until a verification scope records the condition it
+  exercised, `inputs = condition` in a verification scope covers no fact
+  (stricter than §5.6's "identical condition", which the scope model cannot
+  yet express).

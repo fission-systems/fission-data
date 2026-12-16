@@ -144,6 +144,21 @@ class DisjointnessTests(unittest.TestCase):
         self.assertEqual(a["verification"]["status"], "conflicting")
         self.assertEqual(b["verification"]["status"], "conflicting")
 
+    def test_untargeted_never_conflicts_with_targeted_must(self) -> None:
+        a = make_fact("effects.allocation", "never")
+        b = make_fact("effects.allocation", "must", "heap")
+        derive_verification([a, b], [], resolved=True)
+        self.assertEqual(a["verification"]["status"], "conflicting")
+        self.assertEqual(b["verification"]["status"], "conflicting")
+        self.assertEqual(b["analysis_use"], "blocked")
+
+    def test_untargeted_must_allows_targeted_never(self) -> None:
+        a = make_fact("effects.allocation", "must")
+        b = make_fact("effects.allocation", "never", "heap")
+        derive_verification([a, b], [], resolved=True)
+        self.assertEqual(a["verification"]["status"], "unverified")
+        self.assertEqual(b["verification"]["status"], "unverified")
+
     def test_different_targets_do_not_conflict(self) -> None:
         a = make_fact("memory.writes", "must", {"target": "param:strm", "extent": "unknown"})
         b = make_fact("memory.writes", "never", {"target": "param:version", "extent": "unknown"})
@@ -257,6 +272,14 @@ class AnalysisUseTests(unittest.TestCase):
         self.assertEqual(analysis_use(fact, resolved=True), "blocked")
         fact["verification"]["scope"] = dict(fact["scope"], build_conditions=["zlib.z_solo"])
         self.assertEqual(analysis_use(fact, resolved=True), "blocked")
+
+    def test_conditional_verification_scope_covers_nothing(self) -> None:
+        fact = make_fact("effects.allocation", "never", "heap", cond("strm", "is_null"), "strm_null")
+        other = dict(fact["scope"], inputs="condition")
+        fact["verification"] = {"status": "tested", "method": "harness", "scope": other, "review_ids": []}
+        self.assertEqual(analysis_use(fact, resolved=True), "blocked")
+        fact["verification"]["scope"] = dict(fact["scope"], inputs="all")
+        self.assertEqual(analysis_use(fact, resolved=True), "scoped")
 
 
 if __name__ == "__main__":

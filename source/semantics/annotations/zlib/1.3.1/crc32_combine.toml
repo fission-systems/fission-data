@@ -94,10 +94,13 @@ evidence = [
   { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 176, line_end = 187, sha256 = "1c03e77ffd5abb4fe2ba2de70097a0a4e21ce444c93c7ab406518e9f346a57fe" },
 ]
 
+# x2nmodp shifts a signed len2 right until zero, so a negative len2 never terminates.
 [[fact]]
 predicate = "properties.returns_normally"
 certainty = "must"
-scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+condition = { param = "len2", op = "ge", value = 0 }
+condition_tag = "len2_nonneg"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
 author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
 evidence = [
   { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1029, line_end = 1031, sha256 = "082570fa360eff9f87333f2903eca9eb7388aba5179c6224f958c3c4775cf148" },

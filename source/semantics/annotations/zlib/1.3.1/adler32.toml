@@ -117,10 +117,13 @@ evidence = [
   { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 61, line_end = 125, sha256 = "dc8774693928e751c9a90dfb676277dd7061e33df3533e362091825e9e2be1f3" },
 ]
 
+# With len == 1, adler32_z reads buf[0] before its NULL check.
 [[fact]]
 predicate = "properties.returns_normally"
 certainty = "must"
-scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+condition = { param = "buf", op = "not_null" }
+condition_tag = "buf_not_null"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
 author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
 evidence = [
   { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 128, line_end = 130, sha256 = "b2fb850e6f94860c3b353e1d4836e124a393e28c2c8f85b4dc42416709b5bc7b" },

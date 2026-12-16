@@ -127,7 +127,9 @@ Derivation, per fact:
    Stale entries are ignored and counted (`stale_reviews`).
 2. `conflicting` if a valid review rejects the fact, or another fact with the
    same `fact_key` has the opposite certainty (`must` vs `never`) and the two
-   are not *provably disjoint*. Facts are provably disjoint when their platform
+   are not *provably disjoint*. A `never` without a target denies every target
+   of its predicate, so it also conflicts with a targeted `must` of that
+   predicate. Facts are provably disjoint when their platform
    lists are disjoint, their build configurations differ, or both conditions
    are conjunctions containing a disjoint atom pair on the same operand:
    `eq X`/`ne X`, `eq X`/`eq Y` (X ≠ Y), `is_null`/`not_null`, or
@@ -156,8 +158,10 @@ review never makes a record valid. Invalid review files fail the build.
 | status `tested`/`proven` otherwise | `blocked` (the claim is kept, not deleted) |
 
 Scope coverage: the verification platforms include the fact's platforms, the
-build configurations are equal, and verification `inputs = all` or the fact's
-`inputs = condition`. Outside a fact's scope the consumer treats the predicate
+build configurations are equal, and verification `inputs = all`. A
+verification scope does not record which condition was exercised, so a
+conditional verification (`inputs = condition`) covers no fact until the
+scope model records the tested condition. Outside a fact's scope the consumer treats the predicate
 as unknown. With SemanticDB disabled, analysis must behave as before.
 
 ## Category taxonomy

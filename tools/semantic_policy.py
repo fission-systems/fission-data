@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 
-from semanticdb import NAMED_CONSTANTS, atom_operand, fact_key
+from semanticdb import NAMED_CONSTANTS, atom_operand, fact_key, fact_target
 
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 DECISIONS = ("approve", "reject", "needs_change")
@@ -90,7 +90,9 @@ def scope_covers(outer: dict | None, inner: dict) -> bool:
         return False
     if set(outer["build_conditions"]) != set(inner["build_conditions"]):
         return False
-    return outer["inputs"] == "all" or inner["inputs"] == "condition"
+    # A verification scope does not record which condition was exercised, so
+    # only verification over all inputs can cover a claim.
+    return outer["inputs"] == "all"
 
 
 def check_review(
@@ -131,10 +133,13 @@ def _conflicting_ids(facts: list[dict]) -> set[str]:
     conflicting: set[str] = set()
     for index, a in enumerate(facts):
         for b in facts[index + 1 :]:
-            if fact_key(a) != fact_key(b):
-                continue
             if {a["certainty"], b["certainty"]} != {"must", "never"}:
                 continue
+            if fact_key(a) != fact_key(b):
+                # A target-less `never` denies every target of the predicate.
+                never, must = (a, b) if a["certainty"] == "never" else (b, a)
+                if never["predicate"] != must["predicate"] or fact_target(never) is not None:
+                    continue
             if not provably_disjoint(a, b):
                 conflicting.update((a["fact_id"], b["fact_id"]))
     return conflicting

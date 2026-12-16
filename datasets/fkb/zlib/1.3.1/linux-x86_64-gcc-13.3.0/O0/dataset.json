@@ -1,0 +1,125 @@
+{
+  "compatibility": {
+    "container": "compatibility",
+    "format": "fpk2",
+    "fpk": "compatibility.fpk",
+    "fpk_sha256": "35171f869cd7ce5c12dbce263d96277cbbde3c4aac035cd7e8c47e9f748f3f59",
+    "jsonl": "compatibility.jsonl",
+    "jsonl_sha256": "0a8c62f2ab1291f6fa128eab76cd8de59be67fd1e9ff2ebe3381969133421e11",
+    "kind": 29,
+    "record_count": 354
+  },
+  "compiler": {
+    "family": "gcc",
+    "version": "13.3.0"
+  },
+  "dataset_id": "phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O0",
+  "domains": {
+    "compiler": {
+      "container": "compilers",
+      "format": "fpk2",
+      "fpk": "compilers.fpk",
+      "fpk_sha256": "75b4b1e83f56b64327e7ede413a1dd775d50192062de8e32bc4f8d41c7da9a70",
+      "jsonl": "compilers.jsonl",
+      "jsonl_sha256": "7da2c78e7d8a9a8c81b5f98ec77a62d6d76c63d4bd253f3c617ff4ff953c9925",
+      "kind": 25,
+      "record_count": 3
+    },
+    "function": {
+      "container": "functions",
+      "format": "fpk2",
+      "fpk": "functions.fpk",
+      "fpk_sha256": "19387fe4a49dee18069702d191ede0d23fda622a03cda0f7b17dd95e9c03dbe1",
+      "jsonl": "functions.jsonl",
+      "jsonl_sha256": "89c9e529e876d892ef4d9f9a065fc365dc189e567ee634aec158bfc5351a14a6",
+      "kind": 20,
+      "record_count": 456
+    },
+    "library": {
+      "container": "libraries",
+      "format": "fpk2",
+      "fpk": "libraries.fpk",
+      "fpk_sha256": "07a621e5f341dc206a4a18697b23d722e5837bba11239699dfab783a936655b0",
+      "jsonl": "libraries.jsonl",
+      "jsonl_sha256": "75ba89f360d0ac33d47d76099c81335eb8263fad17b3bf2fd1508321642fea79",
+      "kind": 24,
+      "record_count": 1
+    },
+    "pattern": {
+      "container": "patterns",
+      "format": "fpk2",
+      "fpk": "patterns.fpk",
+      "fpk_sha256": "5d0e8013315af801a085a75c3389ceec99d1cfcd6b230de295fa1777ad7110f6",
+      "jsonl": "patterns.jsonl",
+      "jsonl_sha256": "b2c42688cc2d5928871a7a8d1e8cb6c19824498ff44cca4035abc19fe4126a28",
+      "kind": 28,
+      "record_count": 1
+    },
+    "provenance": {
+      "container": "provenance",
+      "format": "fpk2",
+      "fpk": "provenance.fpk",
+      "fpk_sha256": "f2b44c341ea0d4846d97df82b1c52bb3463eac71e0b0da05363f88090e4bfd60",
+      "jsonl": "provenance.jsonl",
+      "jsonl_sha256": "56aae4105607c2d87c7998879922d2c70e15ec879a08c98c4af97775ac6fed6f",
+      "kind": 26,
+      "record_count": 107
+    },
+    "runtime": {
+      "container": "runtime",
+      "format": "fpk2",
+      "fpk": "runtime.fpk",
+      "fpk_sha256": "3380bf95f4e41e0ec151f5708d6c29eda4560d6cbe5b757925dc1e2eab558749",
+      "jsonl": "runtime.jsonl",
+      "jsonl_sha256": "fe9c5d4cd17913d6e4dd84c68d84c6b44ab8afddfebc6f5c0da319a1016435df",
+      "kind": 27,
+      "record_count": 2
+    },
+    "semantic": {
+      "container": "semantics",
+      "format": "fpk2",
+      "fpk": "semantics.fpk",
+      "fpk_sha256": "39f82f60df5797718dc91283a146b5894277123f3ada673f5ba71bd42ecda7ab",
+      "jsonl": "semantics.jsonl",
+      "jsonl_sha256": "711a41df41a04cbc478b255b82205a7b7c7f8a892be8be14bcc2a5bb40a92445",
+      "kind": 22,
+      "record_count": 94
+    },
+    "symbol": {
+      "container": "symbols",
+      "format": "fpk2",
+      "fpk": "symbols.fpk",
+      "fpk_sha256": "49b829cc7b9e7adc4d3126fbb9deb8f1a99c010e9a7d72b8dd617be1aa48cf61",
+      "jsonl": "symbols.jsonl",
+      "jsonl_sha256": "754b54c2b8bf6f2dde580cf796d57dc51da50047e86153e6e5ed18aafa351cc3",
+      "kind": 23,
+      "record_count": 152
+    },
+    "type": {
+      "container": "types",
+      "format": "fpk2",
+      "fpk": "types.fpk",
+      "fpk_sha256": "0ef21e985e4847e79f140e0287abf9ada311784275a678b635a33a81621f0394",
+      "jsonl": "types.jsonl",
+      "jsonl_sha256": "4bcb5341fd58af14d85d5ff00eda407e5518523cf075a06ccef050d959cf5ef1",
+      "kind": 21,
+      "record_count": 404
+    }
+  },
+  "library": {
+    "license": "Zlib",
+    "name": "zlib",
+    "version": "1.3.1"
+  },
+  "optimization": "O0",
+  "schema": "fission-kb/phase1-dataset/1",
+  "target": {
+    "abi_ref": "abi:sysv-amd64",
+    "architecture": "x86_64",
+    "binary_format": "elf",
+    "data_model": "LP64",
+    "endianness": "little",
+    "os": "linux",
+    "pointer_width": 64
+  }
+}

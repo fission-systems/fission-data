@@ -56,9 +56,9 @@ from kb_trust import materialize_trust  # noqa: E402
 from fpk2 import pack_fpk2  # noqa: E402
 
 OPT = "O2"
+VARIANTS = ("O0", "O2", "Os")
 LIBRARY = "zlib"
 VERSION = "1.3.1"
-DATASET = "phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2"
 TARGET = {
     "architecture": "x86_64",
     "os": "linux",
@@ -113,25 +113,33 @@ def target_from_v1(target: dict[str, Any]) -> dict[str, Any]:
 
 
 class Builder:
-    def __init__(self, out_root: Path):
+    def __init__(self, out_root: Path, opt: str = OPT):
+        if opt not in VARIANTS:
+            raise ValueError(f"unsupported optimization variant {opt!r}")
+        self.opt = opt
+        self.dataset_id = f"phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0/{opt}"
         self.out_root = out_root
         self.sources = load_toml(ROOT / "catalog" / "sources.toml")
         self.source = next(s for s in self.sources["source"] if s["id"] == "zlib-1.3.1")
         self.function_build = next(
-            b for b in self.sources["function_build"] if b["optimization"] == OPT
+            b for b in self.sources["function_build"] if b["optimization"] == opt
         )
         self.type_build = next(
-            b for b in self.sources["type_build"] if b["optimization"] == OPT
+            b for b in self.sources["type_build"] if b["optimization"] == opt
         )
         self.semantic_spec = next(iter(self.sources["semantic_build"]))
         self.function_rows = read_jsonl(ROOT / self.function_build["jsonl"])
         self.type_rows = read_jsonl(ROOT / self.type_build["jsonl"])
         self.semantic_rows = read_jsonl(ROOT / self.semantic_spec["out_dir"] / "semantics.jsonl")
         self.license_path = ROOT / "licenses" / "zlib.LICENSE"
-        self.raw_observation_path = ROOT / "fixtures" / "phase1" / "observations" / "zlib_compress_roundtrip.raw.json"
+        self.raw_observation_path = (
+            ROOT / "fixtures" / "phase1" / "observations"
+            / f"zlib_compress_roundtrip.{opt}.raw.json"
+        )
         self.pattern_raw_path = ROOT / "fixtures" / "phase1" / "pattern" / "pattern_fixture.raw.json"
         self.raw_observation = json.loads(self.raw_observation_path.read_text(encoding="utf-8"))
         self.pattern_raw = json.loads(self.pattern_raw_path.read_text(encoding="utf-8"))
+        self.shared_prototypes = self._load_shared_prototypes()
 
         self.library_id = f"library:native:{LIBRARY}:{VERSION}"
         self.compiler_id = compiler_id(
@@ -144,7 +152,7 @@ class Builder:
             {
                 "compiler_ref": self.compiler_id,
                 "flags": self.flags,
-                "optimization": OPT,
+                "optimization": self.opt,
                 "target": TARGET,
                 "abi": "sysv",
                 "source_archive_sha256": self.source["archive_sha256"],
@@ -254,7 +262,7 @@ class Builder:
         payload: dict[str, Any],
         library_ref: str | None = None,
         build_refs: list[str] | None = None,
-        dataset_id: str = DATASET,
+        dataset_id: str | None = None,
         legacy_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         applicability: dict[str, Any] = {"languages": ["c"], "targets": [TARGET]}
@@ -266,7 +274,7 @@ class Builder:
             "record_kind": record_kind,
             "entity_id": entity_id,
             "record_id": entity_id,
-            "dataset_id": dataset_id,
+            "dataset_id": dataset_id if dataset_id is not None else self.dataset_id,
             "language": "c",
             "applicability": applicability,
             "payload": payload,
@@ -277,12 +285,42 @@ class Builder:
             record["legacy_ids"] = sorted(unique for unique in set(legacy_ids))
         return record
 
-    def build_symbols_and_functions(self) -> dict[str, str]:
-        proto_by_function_id: dict[str, dict[str, Any]] = {}
-        for type_row in self.type_rows:
-            if type_row["kind"] == "prototype":
+    def _load_shared_prototypes(self) -> dict[str, tuple[list[tuple[str, str]], str, bool]]:
+        """Build deterministic function signatures shared across all variants.
+
+        fndef/fninst identities must not change with optimization level; using
+        prototypes from one variant would make declarations drift when a
+        prototype is omitted by another build. Signatures for a given v1
+        function id are checked for consistency across O0/O2/Os.
+        """
+
+        signatures: dict[str, set[tuple[tuple[tuple[str, str], ...], str, bool]]] = {}
+        for spec in self.sources["type_build"]:
+            for type_row in read_jsonl(ROOT / spec["jsonl"]):
+                if type_row["kind"] != "prototype":
+                    continue
+                params = tuple(
+                    (parameter.get("name", ""), parameter["canonical_type"])
+                    for parameter in type_row.get("parameters", [])
+                )
+                signature = (
+                    params,
+                    type_row.get("return_type_canonical") or "unknown",
+                    bool(type_row.get("variadic", False)),
+                )
                 for function_id in type_row.get("associated_function_ids", []):
-                    proto_by_function_id.setdefault(function_id, type_row)
+                    signatures.setdefault(function_id, set()).add(signature)
+        result: dict[str, tuple[list[tuple[str, str]], str, bool]] = {}
+        for function_id, variants in signatures.items():
+            if len(variants) != 1:
+                raise RuntimeError(
+                    f"inconsistent prototypes across variants for {function_id}: {sorted(variants)}"
+                )
+            params, return_type, variadic = next(iter(variants))
+            result[function_id] = (list(params), return_type, variadic)
+        return result
+
+    def build_symbols_and_functions(self) -> dict[str, str]:
 
         definitions: dict[str, dict[str, Any]] = {}
         instances: dict[str, dict[str, Any]] = {}
@@ -295,7 +333,7 @@ class Builder:
             symbol = row["symbol"]
             object_name = row["object"]
             binding = row["binding"]
-            proto = proto_by_function_id.get(row["function_id"])
+            signature = self.shared_prototypes.get(row["function_id"])
             if binding == "local":
                 linkage_scope = "local"
                 symbol_scope = {"library": LIBRARY, "module": "object", "object": object_name, "source": row["source"]["file"]}
@@ -307,13 +345,12 @@ class Builder:
             params = []
             return_type = "unknown"
             variadic = False
-            if proto is not None:
+            if signature is not None:
+                canonical_params, return_type, variadic = signature
                 params = [
-                    {"name": parameter.get("name", ""), "type": parameter["canonical_type"]}
-                    for parameter in proto.get("parameters", [])
+                    {"name": name, "type": canonical_type}
+                    for name, canonical_type in canonical_params
                 ]
-                return_type = proto.get("return_type_canonical") or "unknown"
-                variadic = bool(proto.get("variadic", False))
             declaration = {
                 "kind": "function",
                 "scope": declaration_scope,
@@ -712,7 +749,7 @@ class Builder:
             payload={
                 "compiler_ref": self.compiler_id,
                 "flags": self.flags,
-                "optimization": OPT,
+                "optimization": self.opt,
                 "target": TARGET,
                 "abi": "sysv",
                 "source_archive_sha256": self.source["archive_sha256"],
@@ -740,7 +777,7 @@ class Builder:
             "compiler_ref": self.compiler_id,
             "flags": zlib_flags,
             "fixture_flags": fixture_flags,
-            "optimization": OPT,
+            "optimization": self.opt,
             "target": TARGET,
             "abi": "sysv",
             "source_archive_sha256": self.source["archive_sha256"],
@@ -759,7 +796,7 @@ class Builder:
                 "compiler_ref": self.compiler_id,
                 "flags": zlib_flags,
                 "fixture_flags": fixture_flags,
-                "optimization": OPT,
+                "optimization": self.opt,
                 "target": TARGET,
                 "abi": "sysv",
                 "source_archive_sha256": self.source["archive_sha256"],
@@ -821,7 +858,7 @@ class Builder:
                 "contract_id": "zlib-compress-roundtrip/1",
                 "observation_ordinal": 1,
                 "raw_observation_sha256": raw_sha,
-                "raw_observation_path": "fixtures/phase1/observations/zlib_compress_roundtrip.raw.json",
+                "raw_observation_path": f"fixtures/phase1/observations/zlib_compress_roundtrip.{self.opt}.raw.json",
                 "plan_ref": plan_id,
                 "exit_code": self.raw_observation["exit_code"],
                 "stdout": self.raw_observation["stdout"],
@@ -944,7 +981,7 @@ class Builder:
                 {
                     "legacy_id": legacy_id,
                     "target_ref": target_ref,
-                    "dataset_id": DATASET,
+                    "dataset_id": self.dataset_id,
                     "namespace": legacy_id.split(":", 1)[0],
                 }
                 for legacy_id, target_ref in self.legacy_aliases.items()
@@ -1009,11 +1046,11 @@ class Builder:
         (self.out_root / "compatibility.fpk").write_bytes(compatibility_table)
         manifest = {
             "schema": "fission-kb/phase1-dataset/1",
-            "dataset_id": DATASET,
+            "dataset_id": self.dataset_id,
             "library": {"name": LIBRARY, "version": VERSION, "license": "Zlib"},
             "target": TARGET,
             "compiler": {"family": "gcc", "version": "13.3.0"},
-            "optimization": OPT,
+            "optimization": self.opt,
             "domains": manifest_domains,
             "compatibility": {
                 "kind": 29,
@@ -1033,15 +1070,18 @@ class Builder:
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "--out-root",
-        type=Path,
-        default=ROOT / "datasets" / "fkb" / "zlib" / "1.3.1" / "linux-x86_64-gcc-13.3.0" / "O2",
-    )
+    parser.add_argument("--opt", choices=VARIANTS, default=OPT)
+    parser.add_argument("--out-root", type=Path, default=None)
     args = parser.parse_args()
-    manifest = Builder(args.out_root).build()
+    out_root = args.out_root
+    if out_root is None:
+        out_root = (
+            ROOT / "datasets" / "fkb" / "zlib" / "1.3.1" / "linux-x86_64-gcc-13.3.0" / args.opt
+        )
+    builder = Builder(out_root, opt=args.opt)
+    manifest = builder.build()
     print(
-        f"wrote {DATASET} to {args.out_root}: "
+        f"wrote {builder.dataset_id} to {out_root}: "
         + ", ".join(f"{name}={info['record_count']}" for name, info in manifest["domains"].items())
     )
     return 0

@@ -1,0 +1,38 @@
+{
+  "argv": [],
+  "command": [
+    "/tmp/phase1/zlib_fixture-O2"
+  ],
+  "environment": {
+    "abi": "sysv",
+    "architecture": "x86_64",
+    "os": "linux",
+    "pointer_bits": 64
+  },
+  "exit_code": 0,
+  "fixture": "fixtures/phase1/zlib_fixture.c",
+  "fixture_compile": {
+    "compiler": "gcc",
+    "flags": [
+      "-O2",
+      "-fno-ident"
+    ]
+  },
+  "fixture_sha256": "3df0ca2848cc2eb5e2458766bab971f573674e8a816b7203e122e89de88d0504",
+  "scenario": "zlib-compress-roundtrip",
+  "stderr": "",
+  "stdout": "crc32=a4ec469b compressed=35 output=27\n",
+  "toolchain": {
+    "family": "gcc",
+    "target": "x86_64-linux-gnu",
+    "version": "gcc (GCC) 13.3.0"
+  },
+  "zlib": {
+    "flags": [
+      "-O2",
+      "-fno-ident"
+    ],
+    "optimization": "O2",
+    "version": "1.3.1"
+  }
+}

@@ -6,3 +6,107 @@ category = "compression.oneshot"
 platforms = ["linux-x86_64"]
 architectures = ["x86_64"]
 build_conditions = []
+
+# compress calls compress2 with Z_DEFAULT_COMPRESSION (compress.c:63-66). compress2 drives an
+# internal z_stream created with the default allocators and always ends it with deflateEnd.
+[[fact]]
+predicate = "return.kind"
+certainty = "must"
+value = "status_code"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 63, line_end = 66, sha256 = "d251215a238c13fca9b76fbfb7a78364d47c27d2fa2d91c0bcb83a5d7784f84e" },
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 22, line_end = 59, sha256 = "6fb0ec67e685d17f92b8e5efcf5ec168ac4eafe1c2be02bd058e2093015e4710" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1242, line_end = 1244, sha256 = "f449b04af3bea90fbb55ffce7681ff3c1a2e411d6c6a340a8433904a334bc516" },
+]
+
+# deflate() returns only Z_OK, Z_STREAM_END, Z_STREAM_ERROR or Z_BUF_ERROR; compress2 maps
+# Z_STREAM_END to Z_OK. Z_STREAM_ERROR is reachable (e.g. dest == Z_NULL) although zlib.h
+# documents only Z_OK, Z_MEM_ERROR and Z_BUF_ERROR for compress.
+[[fact]]
+predicate = "return.status_values"
+certainty = "must"
+value = ["Z_BUF_ERROR", "Z_MEM_ERROR", "Z_OK", "Z_STREAM_ERROR"]
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 63, line_end = 66, sha256 = "d251215a238c13fca9b76fbfb7a78364d47c27d2fa2d91c0bcb83a5d7784f84e" },
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 22, line_end = 59, sha256 = "6fb0ec67e685d17f92b8e5efcf5ec168ac4eafe1c2be02bd058e2093015e4710" },
+  { kind = "source", source = "zlib-1.3.1", file = "deflate.c", line_start = 946, line_end = 1256, sha256 = "a432d1703dac9981132f8c8e51b7e8e6213d58025535e62ec5653d86469e5401" },
+  { kind = "source", source = "zlib-1.3.1", file = "deflate.c", line_start = 379, line_end = 524, sha256 = "17cc0f0eb9c3f60770217cc50db0b9ef97f4480f374c76a24c9eb57943638595" },
+]
+
+[[fact]]
+predicate = "memory.reads"
+certainty = "must"
+value = { target = "param:destLen", extent = "bytes:8" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 63, line_end = 66, sha256 = "d251215a238c13fca9b76fbfb7a78364d47c27d2fa2d91c0bcb83a5d7784f84e" },
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 29, line_end = 29, sha256 = "099f05cc6a93ae0deaa620c6db71714b35a08dc55755601720c49feb3a481636" },
+]
+
+# *destLen is zeroed on entry and, after deflateInit succeeds, set to the produced length.
+[[fact]]
+predicate = "memory.writes"
+certainty = "must"
+value = { target = "param:destLen", extent = "bytes:8" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 63, line_end = 66, sha256 = "d251215a238c13fca9b76fbfb7a78364d47c27d2fa2d91c0bcb83a5d7784f84e" },
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 29, line_end = 30, sha256 = "94628422f11e8d5f347d65929b903b642c2bc7a0063ec1e4dd11b071424db7d4" },
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 56, line_end = 56, sha256 = "c665947aff06851ea9453687250c3bba07183b042136ffb9fea0507c1fdff5ff" },
+]
+
+# At most the initial *destLen bytes are written; the model cannot express a dereferenced extent.
+[[fact]]
+predicate = "memory.writes"
+certainty = "may"
+value = { target = "param:dest", extent = "unknown" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 63, line_end = 66, sha256 = "d251215a238c13fca9b76fbfb7a78364d47c27d2fa2d91c0bcb83a5d7784f84e" },
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 22, line_end = 59, sha256 = "6fb0ec67e685d17f92b8e5efcf5ec168ac4eafe1c2be02bd058e2093015e4710" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1235, line_end = 1239, sha256 = "ad0a4b63d064a9680e1cbc712cdd21fc63d74554262ef04cb76468cdd359003c" },
+]
+
+[[fact]]
+predicate = "memory.reads"
+certainty = "may"
+value = { target = "param:source", extent = "param:sourceLen" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 63, line_end = 66, sha256 = "d251215a238c13fca9b76fbfb7a78364d47c27d2fa2d91c0bcb83a5d7784f84e" },
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 22, line_end = 59, sha256 = "6fb0ec67e685d17f92b8e5efcf5ec168ac4eafe1c2be02bd058e2093015e4710" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1235, line_end = 1236, sha256 = "6b945fd890d003423fa3ebfb437224184c9a161a91f4f62649dee134831f6132" },
+]
+
+[[fact]]
+predicate = "effects.allocation"
+certainty = "may"
+value = "heap"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 22, line_end = 59, sha256 = "6fb0ec67e685d17f92b8e5efcf5ec168ac4eafe1c2be02bd058e2093015e4710" },
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 32, line_end = 36, sha256 = "939917bd3ef64a65e3c1e4dcc5148a4ac2014fa47324c4a8627c66b0796815f4" },
+  { kind = "source", source = "zlib-1.3.1", file = "deflate.c", line_start = 393, line_end = 405, sha256 = "fe6cc935bd37289566081d1fbfbfda782194124a4579cba5b9b32c8fab5677a7" },
+  { kind = "source", source = "zlib-1.3.1", file = "deflate.c", line_start = 432, line_end = 432, sha256 = "769040265cc09ef9b9d4e8ae67659378f33a5cba1c5867745e1572cc20e9f00c" },
+]
+
+[[fact]]
+predicate = "effects.deallocation"
+certainty = "may"
+value = "heap"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 22, line_end = 59, sha256 = "6fb0ec67e685d17f92b8e5efcf5ec168ac4eafe1c2be02bd058e2093015e4710" },
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 57, line_end = 57, sha256 = "47fe4cf62edcd495cafe1228a71397b13c0e3da620da27db5108e7f3712a0c1d" },
+  { kind = "source", source = "zlib-1.3.1", file = "deflate.c", line_start = 1258, line_end = 1275, sha256 = "47b45c52cfc62b808267c20c9d5c4d2458c976220d148ac174dbcbbd674ace5b" },
+]

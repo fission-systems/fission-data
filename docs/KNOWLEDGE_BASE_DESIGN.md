@@ -277,8 +277,25 @@ A build-scoped implementation record example:
   "trust": {
     "origin": "source_verified",
     "derivation": "deterministic_generated",
-    "verification": "tested",
-    "consumer_policy": "strong_hint"
+    "scopes": [
+      {
+        "scope_id": "sha256:<scoped-applicability-digest>",
+        "targets": [
+          {
+            "architecture": "x86_64",
+            "os": "linux",
+            "binary_format": "elf",
+            "endianness": "little",
+            "pointer_width": 64,
+            "data_model": "LP64",
+            "abi_ref": "abi:sysv-amd64"
+          }
+        ],
+        "build_refs": ["build:zlib:1.3.1:sha256:<build-spec-digest>"],
+        "verification": "tested",
+        "consumer_policy": "strong_hint"
+      }
+    ]
   },
   "claim_sha256": "<JCS claim SHA-256>",
   "record_sha256": "<JCS final-record SHA-256>"
@@ -360,9 +377,10 @@ Rules:
      inputs. Attestations bind to claim/fact hashes, never to `record_sha256`
      or `trust`.
    - `attestation_sha256 = SHA-256(JCS(attestation body))`, where the body
-     contains kind, target claim/fact hash, normative ruleset hashes (pack,
-     schema and policy versions), evidence/reviewer/proof references, result
-     and deterministic metadata. The attestation ID is
+     contains kind, target claim/fact hash, normative ruleset hashes (the
+     relevant subset of `identity_ruleset_version`, `schema_version`,
+     `layout_ruleset_version` and `trust_policy_version`; section 5), and
+     evidence/reviewer/proof references, result and deterministic metadata. The attestation ID is
      `attestation:<kind>:sha256:<attestation_sha256>`. Attestations cannot
      reference the record whose trust they help derive; review records that
      historically referenced record hashes require a human migration bridge
@@ -439,13 +457,34 @@ semantic accuracy:
   trust is the consumption unit**: consumers evaluate each returned fact's own
   `verification`/`consumer_policy`, not a record-wide minimum. Adding an
   unverified AI-authored fact to a record that already has a reviewed fact does
-  not block the reviewed fact; it only blocks the new fact. Record-level trust
-  is a conservative aggregation (minimum policy rank, worst verification state,
-  any unresolved conflict) for diagnostics, indexing and release coverage; it
-  never authorizes or blocks an individual already-reviewed fact row.
+  not block the reviewed fact; it only blocks the new fact. A record-level
+  summary (minimum policy rank, worst verification state, any unresolved
+  conflict) is for diagnostics, indexing and release coverage; it never
+  authorizes or blocks an individual already-reviewed fact row.
+- **Scoped trust (`trust.scopes`).** A single claim can be verified for one
+  target/build/condition and conflicting for another (for example tested on
+  `linux-x86_64` and conflicting on `linux-aarch64`), so `verification` and
+  `consumer_policy` are stored per disjoint scope, not as one scalar.
+  `trust.origin` and `trust.derivation` describe how the record was produced;
+  `trust.scopes[]` each carry `scope_id`, the closed target tuple(s),
+  `build_refs`/`condition_refs` applicable to the scope, `verification`,
+  `consumer_policy`, and the supporting attestation IDs/conflict set. Scope
+  partitions are derived deterministically: collect the normalized
+  applicability intersections of all valid attestations and conflict sets for
+  the claim, partition the claim's applicability into maximal disjoint
+  regions with a single `(verification, consumer_policy)` outcome, sort by
+  canonical JCS bytes of each scope, and set `scope_id =
+  SHA-256(JCS(scope applicability without outcome))`. The builder rejects
+  overlapping scopes. Consumers look up the scope matching their resolved
+  target/build/condition context (and language pack); an unmatched or ambiguous
+  context is treated as `unverified`/`blocked`, never as implicitly covered by
+  another scope. `trust.scopes` is included in `record_sha256` but excluded
+  from `claim_sha256` (it is derived). v1 scalar `verification`/`analysis_use`
+  fields map to a single scope spanning the record's original applicability.
 - **Deterministic materialization.** Attestations are immutable ProvenanceDB
   objects targeting a claim or fact hash (`claim_sha256`/`fact_sha256`) and a
-  normative ruleset hash (pack version, schema version, review policy). They
+  normative ruleset hashes (the relevant subset of identity, schema, layout
+  and trust policy ruleset versions; section 5). They
   never target `record_sha256` or a trust value. Stale attestations (claim or
   ruleset hash no longer current) are ignored. Materialization is a
   deterministic function with these precedence rules:
@@ -563,7 +602,8 @@ abi:<abi-id>                    # pack/CompilerDB ABI descriptor identity, e.g. 
 # ProvenanceDB, RuntimeDB, PatternDB
 evidence:<kind>:sha256:<digest>
 attestation:<kind>:sha256:<digest>
-runtime:<library>:<version>:<scenario>:<execution-key-sha256>
+runtime:<library>:<version>:<scenario>:sha256:<execution-key-sha256>
+observation:<library>:<version>:sha256:<raw-observation-sha256>
 pattern:<scope>:<kind>:<stable-name>
 ```
 
@@ -573,12 +613,12 @@ two objects that share a display version but differ in descriptor never collide.
 
 ### Canonical keys
 
-Every key preimage is a pack-versioned canonical JSON object hashed with JCS
-SHA-256. A key digest is 64 lowercase hexadecimal characters; no truncation is
+Every key preimage is a canonical JSON object hashed with JCS SHA-256 and
+includes only the ruleset versions named in section 5 (never `pack_version`). A key digest is 64 lowercase hexadecimal characters; no truncation is
 used for canonical identities.
 
 - **Declaration key (`fndef`).** Normalized source-level declaration identity:
-  language and pack version; declaration kind (function, method, trait method,
+  language and `identity_ruleset_version`; declaration kind (function, method, trait method,
   constructor, destructor, operator); canonical module/namespace/class/trait/
   impl parent path; unqualified source name; normalized parameter types, return
   type and variadic marker; cv/ref/qualifiers; generic parameter list with kind
@@ -629,7 +669,7 @@ used for canonical identities.
   symbol mapping is left unresolved rather than merged.
 - **Type declaration/instance keys (`typedef`, `typeinst`).** A declaration key
   follows the same pack-normalized, build- and target-independent declaration
-  rules as `fndef`: language/pack version, type kind, canonical module/
+  rules as `fndef`: language and `identity_ruleset_version`, type kind, canonical module/
   namespace/class/trait parent path, unqualified name, generic parameter
   descriptors, language identity attributes and (for prototypes) parameter/
   return structure. A `typeinst` key is the `typedef` identity plus canonical
@@ -642,12 +682,18 @@ used for canonical identities.
   Layout records own size/alignment/offsets/tag/niche/table layout and
   `layout_sha256`; adding a build/optimization variant creates a new layout
   record without changing the structural record or its attestations.
-- **Runtime execution key.** `runtime:` execution identity is canonical
-  `{scenario_id, contract_id, build_ref, fixture_digest, environment_digest,
-  planned_attempt_index}`, independent of the raw trace digest. Raw
-  observation digests and normalized values live in the payload/evidence.
-  Replays get separate deterministic attempt IDs; nondeterministic trace bytes
-  never change an entity ID.
+- **Runtime execution key.** `runtime:` is the execution **plan** identity:
+  canonical `{scenario_id, contract_id, build_ref, fixture_digest,
+  environment_digest, planned_attempt_index}`, independent of the raw trace
+  digest. It names a planned attempt and never changes when observations are
+  appended. A raw observation is a separate immutable content-addressed
+  artifact with `observation:` identity derived from its raw artifact digest.
+  Replays/retries under the same plan create new observation artifacts with
+  increasing `observation_ordinal`; they never overwrite an existing
+  observation and never alter the `runtime:` plan ID. Normalized/contract records
+  reference exactly one raw `observation:` artifact and the normalizer/contract
+  versions used; multiple observations of one plan remain listed as separate
+  attempts (including conflicting outcomes), not collapsed.
 
 ### Callable layers
 
@@ -683,7 +729,8 @@ refer to them. Structural declarations and layout are separate records so a
 new build or optimization variant does not change a structural claim or stale
 its attestations. Structural identity and layout identity are separate hashes:
 
-- `structural_sha256` is namespaced by language pack id/version and covers the
+- `structural_sha256` is namespaced by language pack id and
+  `identity_ruleset_version` (never `pack_version`) and covers the
   canonical type expression, nominal `typedef:`/`typeinst:` references, generic
   arguments, variants and prototype shape, excluding names that are not
   semantically relevant and excluding layout and target/ABI. It is stable
@@ -722,7 +769,7 @@ TypeDB typedef/typeinst associated refs -> FunctionDB fninst / fndef (build-inde
 TypeDB typelayout.type_ref           -> TypeDB typedef / typeinst
 TypeDB typelayout.build_ref         -> CompilerDB build + target context abi_ref
 TypeDB.symbol_refs                   -> SymbolDB symbol
-TypeDB.layout.applicability          -> CompilerDB ABI/build + pack version
+TypeDB.layout.applicability          -> CompilerDB ABI/build + layout ruleset version
 SemanticDB.references                -> FunctionDB fninst/fndef/fnimpl, TypeDB typedef/typeinst, SymbolDB symbol
 RuntimeDB.function_ref/build_ref     -> FunctionDB fnimpl + CompilerDB build
 PatternDB.validation.matches[*]      -> FunctionDB/SymbolDB/TypeDB/LibraryDB entity
@@ -755,9 +802,10 @@ A Language Knowledge Pack is a versioned, schema-validated extension and data
 contract in `packs/<language>/`. It is not a separate DB and not a separate
 release. Packs share the common envelope and domain base schemas and add:
 
-- `manifest.toml`: pack id, version, language, supported language editions and
-  toolchains, ABI/layout/mangling rule identifiers, extension schema versions,
-  importer ids, vocabulary ids, trust requirements and fixture set;
+- `manifest.toml`: pack id, **data** `pack_version`, language, supported
+  language editions and toolchains, ABI/layout/mangling rule identifiers,
+  extension schema versions, importer ids, vocabulary ids, trust requirements
+  and fixture set; it also declares the separate ruleset versions below;
 - JSON Schema extension fragments per domain using discriminated `kind` values
   and `$defs` for structured language constructs;
 - normative descriptors: type layout/encoding forms, calling-shape-independent
@@ -772,10 +820,34 @@ release. Packs share the common envelope and domain base schemas and add:
 - validation hooks (structural constraints, coverage requirements and
   language-specific cross-reference rules) with tests.
 
-A record may only use kinds and fields provided by a pack whose language it
-declares. Pack version and extension version are recorded in dataset metadata
-and included in applicability/attestation rule hashes. Pack upgrades that change
-normative meaning stale dependent attestations.
+### Version axes
+
+A pack version is a data/release version, not an identity namespace. Five
+independent version axes are recorded in the pack manifest and dataset metadata:
+
+| Axis | Role | Where it participates |
+|---|---|---|
+| `pack_version` | Language pack data, vocabularies, fixtures and importer release | Manifest/coverage/dataset metadata; never in canonical entity IDs or structural identity hashes |
+| `identity_ruleset_version` | Declaration/instance normalization rules for `fndef`, `fninst`, `symbol`, `typedef`, `typeinst` | Canonical identity keys, identity migration manifest when changed |
+| `schema_version` | Record/envelope/domain/pack extension structure | Record schema validation, claim preimage (`schema`), attestation ruleset hash |
+| `layout_ruleset_version` | Physical type layout/encoding rules (ABI/language layout descriptors) | `typelayout` key and `layout_sha256`, layout attestation ruleset hash |
+| `trust_policy_version` | Conflict, trust materialization and consumer-policy rules | Attestation ruleset hash and trust materialization validation |
+
+`fndef`/`fninst`/`symbol`/`typedef`/`typeinst` keys include the pack's
+`identity_ruleset_version`, not `pack_version`; `typelayout` keys include the
+`layout_ruleset_version`; structural hashes include only identity/schema rules;
+`pack_version` never appears in a canonical ID or structural hash. A
+`pack_version` bump therefore does not change identities. A ruleset version bump
+is a breaking identity/layout/trust change that requires a deterministic
+migration manifest (old key → new key, dual-written mapping where needed) and
+stales dependent attestations; it is never silently folded into a data release.
+Attestations record only the ruleset versions they were actually reviewed or
+tested under. Records are validated against pack schemas and their declared
+version axes (`pack_version` for data/schema availability, ruleset versions for
+identity/hash/trust rules).
+
+A record may only use kinds and fields provided by a pack whose language and
+schema version it declares.
 
 ### Initial pack scope for FKB 1.0.0
 
@@ -794,7 +866,8 @@ and version coverage is MINOR-release data expansion.
 
 Type payloads use a tagged structured expression rather than free-text type
 strings. Base forms are language-neutral; language packs add discriminated
-forms. Every expression validates against the record's pack version.
+forms. Every expression validates against the record's schema version and
+language/identity ruleset versions.
 
 Common forms: `primitive(width, signed/float/bool)`, `pointer(target, width)`,
 `reference(target, mutability, lifetime-optional)`, `array(target, length)`,
@@ -873,12 +946,16 @@ Collection rules:
 - RuntimeDB executes scenarios in a pinned environment and separates
   observations into three layers so nondeterminism does not conflict with
   reproducibility:
-  1. **Raw observation.** The immutable, content-addressed execution artifact:
-     raw trace/output, sanitizer log, runner metadata and environment. It is
-     preserved verbatim for audit and evidence; it may contain ASLR addresses,
-     pids, timestamps, scheduling order and goroutine/task IDs, and is not
-     required to be byte-identical across runs. Its digest provides integrity,
-     not reproducibility of values.
+  1. **Raw observation.** The immutable, content-addressed execution artifact
+     with an `observation:` ID: raw trace/output, sanitizer log, runner metadata
+     and environment. It is preserved verbatim for audit and evidence; it may
+     contain ASLR addresses, pids, timestamps, scheduling order and
+     goroutine/task IDs, and is not required to be byte-identical across runs.
+     Its digest provides integrity, not reproducibility of values. Re-executing
+     the same planned `runtime:` execution appends a new observation artifact
+     with the next `observation_ordinal` bound to that plan; existing artifacts
+     are immutable and never overwritten. Normalization/contract records name
+     the raw observation ID they derive from.
   2. **Normalized observation.** A deterministic canonical record derived from
      a raw artifact and a pinned normalizer id/version. Nondeterministic fields
      are projected by declared domain rules (symbolized or relative addresses,
@@ -966,7 +1043,11 @@ Two container formats are distinguished:
   key index; it is not used for the v2 multi-key tables.
 - **FPK2 — FKB v2 runtime container.** A new format/version with the same
   registry kind numbers, defining a row table plus zero or more **named key
-  indexes** over the same rows. A table declares its indexes in the registry
+  indexes** over the same rows. Its physical format (header/section directory,
+  little-endian fixed-width fields and alignment, key encoding and duplicate-key
+  ordering, independently compressed blocks for random access, row locators,
+  version compatibility, corruption handling) is normative in
+  [`FPK2_SPEC.md`](FPK2_SPEC.md), a Phase 0 deliverable. A table declares its indexes in the registry
   and FPK2 header (for example FunctionDB indexes: `primary`, `code_sha256`,
   `normalized_code_sha256`, `size`, `symbol`, `build_ref`, `instance_ref`).
   Rows remain canonical JSON; each index is independently encoded (fixed-width
@@ -1030,7 +1111,7 @@ NOTICE
 ```
 
 The manifest inside the runtime archive is minimal and digest-bound. It declares
-the nine domains, pack versions, schema versions, FPK container/kind/index
+the nine domains, pack data versions and ruleset versions, schema versions, FPK container/kind/index
 registry version, required vs optional tables, artifact hashes/counts and
 compatibility aliases by reference (the compat table digest/count, not its
 contents). No domain is installed later from a separate URL; all nine belong to

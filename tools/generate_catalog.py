@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regenerate catalog/manifest.toml and catalog/functions.toml."""
+"""Regenerate catalog/manifest.toml, functions.toml, types.toml and semantics.toml."""
 
 from __future__ import annotations
 
@@ -11,10 +11,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog import (  # noqa: E402
     build_function_catalog,
     build_manifest,
+    build_semantic_catalog,
     build_type_catalog,
     load_toml,
     render_function_catalog,
     render_manifest,
+    render_semantic_catalog,
     render_type_catalog,
 )
 
@@ -54,6 +56,16 @@ def main() -> int:
         f"{len(types['dataset'])} TypeDB datasets, "
         f"{sum(d['jsonl_records'] for d in types['dataset'])} JSONL records"
     )
+
+    if sources.get("semantic_build"):
+        semantics = build_semantic_catalog(root, sources, provenance_by_id)
+        semantics_path = root / "catalog" / "semantics.toml"
+        semantics_path.write_text(render_semantic_catalog(semantics), encoding="utf-8")
+        print(
+            f"wrote {semantics_path.relative_to(root)}: "
+            f"{len(semantics['dataset'])} SemanticDB datasets, "
+            f"{sum(d['jsonl_records'] for d in semantics['dataset'])} JSONL records"
+        )
     return 0
 
 

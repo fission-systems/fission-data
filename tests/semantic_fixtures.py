@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import shutil
 import sys
 import tarfile
 from pathlib import Path
@@ -97,6 +98,7 @@ def annotation(symbol: str, category: str = "uncategorized", extra: str = "", re
 
 def make_repo(root: Path, archive_sha256: str = "0" * 64, archive_bytes: int = 1) -> dict:
     (root / "catalog").mkdir(parents=True)
+    shutil.copytree(ROOT / "schemas", root / "schemas")
     function_builds = []
     type_builds = []
     for opt in ("O0", "O2"):

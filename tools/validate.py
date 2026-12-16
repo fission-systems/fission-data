@@ -27,6 +27,7 @@ from catalog import (  # noqa: E402
     TABLE_ROLES,
     build_function_catalog,
     build_manifest,
+    build_semantic_catalog,
     build_type_catalog,
     load_toml,
 )
@@ -34,6 +35,14 @@ from fpk import FpkError, inspect_fpk, read_zlib_row_records  # noqa: E402
 from schema_check import validate as validate_schema  # noqa: E402
 from schema_check import validate_document  # noqa: E402
 from typedb import compute_hashes  # noqa: E402
+from build_semanticdb import (  # noqa: E402
+    build_dataset,
+    extract_public_api,
+    load_pinned_sources,
+    render_outputs,
+)
+from semantic_policy import check_review  # noqa: E402
+from semanticdb import NAMED_CONSTANTS, SEMANTIC_FPK_KIND, line_range_sha256  # noqa: E402
 
 PROVENANCE_STATUSES = {"verified", "identified", "unknown"}
 LICENSE_STATUSES = {"verified", "unverified"}
@@ -1116,6 +1125,141 @@ def _validate_types(
     return datasets
 
 
+def _validate_semantic_sources(
+    spec: dict,
+    source: dict,
+    records: list[dict],
+    inputs: Path,
+    errors: list[str],
+) -> None:
+    prefix = spec["id"]
+    try:
+        files = load_pinned_sources(inputs, source)
+    except (OSError, ValueError) as exc:
+        errors.append(f"{prefix}: cannot read pinned sources: {exc}")
+        return
+    for record in records:
+        for fact in record["facts"]:
+            for item in fact["evidence"]:
+                cited = f"{item['file']}:{item['line_start']}-{item['line_end']}"
+                data = files.get(item["file"])
+                if item["source"] != spec["source"]:
+                    reason = f"cites unknown source {item['source']!r}"
+                elif data is None:
+                    reason = "file not in archive"
+                else:
+                    try:
+                        digest = line_range_sha256(data, item["line_start"], item["line_end"])
+                    except ValueError as exc:
+                        reason = str(exc)
+                    else:
+                        reason = None if digest == item["sha256"] else "hash differs"
+                if reason is not None:
+                    errors.append(
+                        f"{prefix}: {fact['fact_id']}: evidence {cited} does not match pinned source ({reason})"
+                    )
+    header = files.get("zlib.h") if spec["library"] == "zlib" else None
+    if header is None:
+        return
+    declared = set(extract_public_api(header))
+    annotated = {record["symbol"] for record in records}
+    if declared != annotated:
+        errors.append(
+            f"{prefix}: public API differs from pinned zlib.h: "
+            f"missing annotations {sorted(declared - annotated)}, "
+            f"not declared {sorted(annotated - declared)}"
+        )
+    text = header.decode("utf-8", "replace")
+    for name, value in NAMED_CONSTANTS["zlib"].items():
+        match = re.search(rf"^#define\s+{name}\s+\(?(-?\d+)\)?", text, re.MULTILINE)
+        if match is None or int(match.group(1)) != value:
+            errors.append(f"{prefix}: named constant {name} does not match pinned zlib.h")
+
+
+def _validate_semantics(
+    root: Path,
+    provenance_records: dict[str, dict],
+    licenses: dict[str, dict],
+    errors: list[str],
+    inputs: Path | None = None,
+) -> list[dict]:
+    sources = load_toml(root / "catalog" / "sources.toml")
+    builds = sources.get("semantic_build", [])
+    catalog_path = root / "catalog" / "semantics.toml"
+    if not builds:
+        if catalog_path.exists():
+            errors.append("catalog/semantics.toml exists but catalog/sources.toml has no semantic_build")
+        return []
+    if not catalog_path.exists():
+        errors.append("missing catalog/semantics.toml")
+        return []
+    document = load_toml(catalog_path)
+    record_schema = json.loads((root / "schemas" / "semantic.schema.json").read_text(encoding="utf-8"))
+    stats_schema = json.loads((root / "schemas" / "semantic-stats.schema.json").read_text(encoding="utf-8"))
+    catalog_schema = json.loads((root / "schemas" / "semantics.schema.json").read_text(encoding="utf-8"))
+    for error in validate_schema(document, catalog_schema):
+        errors.append(f"catalog/semantics.toml: schema: {error}")
+    sources_by_id = {source["id"]: source for source in sources.get("source", [])}
+    for spec in builds:
+        prefix = spec["id"]
+        try:
+            records, stats, build_errors = build_dataset(root, spec)
+        except (OSError, ValueError, KeyError) as exc:
+            errors.append(f"{prefix}: build failed: {exc}")
+            continue
+        errors.extend(f"{prefix}: {error}" for error in build_errors)
+        out_dir = root / spec["out_dir"]
+        for name, expected in render_outputs(records, stats).items():
+            path = out_dir / name
+            rel = path.relative_to(root).as_posix()
+            if not path.is_file():
+                errors.append(f"{rel}: missing; run tools/build_semanticdb.py build")
+            elif path.read_bytes() != expected:
+                errors.append(f"{rel}: differs from rebuild; run tools/build_semanticdb.py build")
+        jsonl_path = out_dir / "semantics.jsonl"
+        if jsonl_path.is_file():
+            for lineno, line in enumerate(jsonl_path.read_text(encoding="utf-8").splitlines(), 1):
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    errors.append(f"{prefix}: semantics.jsonl line {lineno}: {exc}")
+                    continue
+                for error in validate_schema(record, record_schema, path=f"line {lineno}"):
+                    errors.append(f"{prefix}: semantics.jsonl: {error}")
+        for error in validate_schema(stats, stats_schema, path="stats"):
+            errors.append(f"{prefix}: semantics.stats.json: {error}")
+        fpk_path = out_dir / "semantics.fpk"
+        if fpk_path.is_file():
+            try:
+                if inspect_fpk(fpk_path).kind != SEMANTIC_FPK_KIND:
+                    errors.append(f"{prefix}: semantics.fpk must be FPK kind {SEMANTIC_FPK_KIND}")
+            except FpkError as exc:
+                errors.append(f"{prefix}: semantics.fpk: {exc}")
+        all_facts = {fact["fact_id"]: fact for record in records for fact in record["facts"]}
+        reviews_dir = root / spec["reviews"]
+        if reviews_dir.is_dir():
+            for path in sorted(reviews_dir.glob("*.toml")):
+                _, warnings = check_review(load_toml(path), all_facts)
+                for warning in warnings:
+                    print(f"warning: {prefix}: {warning}", file=sys.stderr)
+        if inputs is not None:
+            source = sources_by_id.get(spec["source"])
+            if source is None:
+                errors.append(f"{prefix}: unknown source {spec['source']!r}")
+            else:
+                _validate_semantic_sources(spec, source, records, inputs, errors)
+    try:
+        expected_catalog = build_semantic_catalog(root, sources, provenance_records)
+    except (OSError, ValueError, FpkError) as exc:
+        errors.append(f"catalog/semantics.toml: cannot regenerate: {exc}")
+    else:
+        if document != expected_catalog:
+            errors.append(
+                "catalog/semantics.toml: differs from regenerated catalog; run tools/generate_catalog.py"
+            )
+    return document.get("dataset", [])
+
+
 def _validate_release_license_texts(
     root: Path,
     provenance_records: dict[str, dict],
@@ -1155,7 +1299,9 @@ def _validate_release_license_texts(
             )
 
 
-def validate_repository(root: Path, release: bool = False) -> list[str]:
+def validate_repository(
+    root: Path, release: bool = False, inputs: Path | None = None
+) -> list[str]:
     errors: list[str] = []
     licenses = _validate_licenses(root, errors)
     provenance_records = _validate_provenance(root, licenses, errors)
@@ -1206,6 +1352,9 @@ def validate_repository(root: Path, release: bool = False) -> list[str]:
         root, provenance_records, licenses, errors
     )
     type_datasets = _validate_types(root, provenance_records, licenses, errors)
+    semantic_datasets = _validate_semantics(
+        root, provenance_records, licenses, errors, inputs=inputs
+    )
 
     if release:
         blocked: list[str] = []
@@ -1230,7 +1379,7 @@ def validate_repository(root: Path, release: bool = False) -> list[str]:
             root,
             provenance_records,
             licenses,
-            datasets + function_datasets + type_datasets,
+            datasets + function_datasets + type_datasets + semantic_datasets,
             errors,
         )
     return errors
@@ -1249,9 +1398,19 @@ def main() -> int:
         action="store_true",
         help="enforce redistribution policy for release artifacts",
     )
+    parser.add_argument(
+        "--inputs",
+        type=Path,
+        help="pinned upstream inputs (tools/fetch_sources.py --dest); enables "
+        "SemanticDB citation and public-API checks",
+    )
     args = parser.parse_args()
 
-    errors = validate_repository(args.root.resolve(), release=args.release)
+    errors = validate_repository(
+        args.root.resolve(),
+        release=args.release,
+        inputs=args.inputs.resolve() if args.inputs else None,
+    )
     if errors:
         for error in errors:
             print(f"error: {error}", file=sys.stderr)
@@ -1273,6 +1432,19 @@ def main() -> int:
         f"ok: {len(types['dataset'])} TypeDB datasets, "
         f"{sum(d['jsonl_records'] for d in types['dataset'])} JSONL records validated"
     )
+    semantics_path = args.root / "catalog" / "semantics.toml"
+    if semantics_path.exists():
+        semantics = load_toml(semantics_path)
+        records = sum(d["jsonl_records"] for d in semantics["dataset"])
+        facts = 0
+        for dataset in semantics["dataset"]:
+            stats = json.loads((args.root / dataset["stats_path"]).read_text(encoding="utf-8"))
+            facts += stats["facts_total"]
+        checked = " (citations checked)" if args.inputs else ""
+        print(
+            f"ok: {len(semantics['dataset'])} SemanticDB dataset(s), "
+            f"{records} records, {facts} facts validated{checked}"
+        )
     if args.release:
         print("ok: all datasets cleared for redistribution")
     return 0

@@ -38,13 +38,13 @@ inputs to these databases.
 
 [[provenance]]
 id = "zlib-1.3.1"
-title = "zlib 1.3.1 native FunctionDB builds"
+title = "zlib 1.3.1 native FunctionDB, TypeDB and SemanticDB datasets"
 maintenance = "active"
 status = "verified"
 license = "Zlib"
 upstream = "https://github.com/madler/zlib"
 upstream_version = "v1.3.1 (tag object 925af44f3cde53c6b076611c297850091b5dc7bb)"
-generator = "tools/build_functiondb.py in pinned gcc:13.3.0 container built from scripts/functiondb-build.sh"
+generator = "tools/build_functiondb.py and tools/build_typedb.py in pinned gcc:13.3.0 container (scripts/functiondb-build.sh, scripts/typedb-build.sh); tools/build_semanticdb.py (pure Python)"
 source_files = ["licenses/zlib.LICENSE"]
 matches = []
 notes = """
@@ -53,6 +53,9 @@ Each FunctionDB variant records the exact GCC version, optimization level and
 flags in catalog/functions.toml and in every JSONL record. The datasets are
 derived from the zlib library object files with DWARF line info, ELF symbols
 and code hashes; the FPK tables are derived from the JSONL records.
+SemanticDB records are built from annotations in source/semantics/ that cite
+line ranges of the pinned zlib 1.3.1 sources by SHA-256; their verification
+status comes only from human review records (see docs/SEMANTICDB.md).
 """
 
 [[provenance]]

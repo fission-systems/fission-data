@@ -67,7 +67,8 @@ Requires Python 3.11+ (standard library only; no third-party packages).
 
 ```sh
 python3 tools/validate.py              # checksums, FPK digests, catalog and input pins
-python3 tools/validate.py --release    # also enforces the redistribution policy
+python3 tools/validate.py --release    # also enforces policy and license texts in NOTICE
+python3 tools/schema_check.py          # catalog TOML vs public JSON Schemas
 python3 -m unittest discover -s tests -v
 ```
 
@@ -94,12 +95,15 @@ See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md) for the full steps.
 
 ## Releases
 
-Pushing a tag `fid-<n>` runs `.github/workflows/release.yml`. It validates the
-catalog and redistribution policy, builds `fission-fid-<n>.tar.gz`
-deterministically (sorted names, fixed mtime and owner) together with its
-`.sha256`, and attaches both to the release. Fission pins the version and digest
-in its `resources.lock`. Updating the data means a new tag here, then a lock bump
-there.
+Pushing a tag `fid-<n>` runs `.github/workflows/release.yml`. The release job
+depends on the reproducibility workflow for the same commit (full upstream
+rebuild must match), validates the catalog and redistribution policy, builds
+`fission-fid-<n>.tar.gz` deterministically (sorted names, fixed mtime and owner)
+together with its `.sha256`, and attaches both to the release. The archive
+carries the full Apache-2.0 and MIT license texts in `NOTICE` while keeping the
+member allowlist accepted by Fission's installer. Fission pins the version and
+digest in its `resources.lock`. Updating the data means a new tag here, then a
+lock bump there.
 
 ## Provenance and licenses
 
@@ -108,4 +112,7 @@ See [NOTICE](NOTICE), [`catalog/provenance.toml`](catalog/provenance.toml) and
 scripts are Apache-2.0 ([LICENSE](LICENSE)). The data keeps its upstream
 licenses: 10 MSVC databases are Apache-2.0 from Ghidra 12.0.4, and 47 community
 databases are MIT from the pin-pointed Threatrack FIDB repository. All 57
-datasets are `verified` and cleared by the release policy.
+datasets are `verified` and cleared by the release policy. Full license texts
+are reproduced in `NOTICE` and included in release archives. The license
+records capture upstream declarations and byte-exact rebuilds, not an
+independent legal audit of the original library rights.

@@ -26,9 +26,11 @@ status = "verified"
 notes = """
 Declared by the upstream threatrack/ghidra-fidb-repo repository at the pinned
 commit aaa36e3331d4b34a99741dcc8daec80d8e3acdeb. The license text is kept at
-licenses/threatrack-fidb-repo.LICENSE. The databases were generated from
+licenses/threatrack-fidb-repo.LICENSE and reproduced in full in NOTICE, which
+is shipped in the release archive. The databases were generated from
 third-party packages (glibc, GCC, OpenSSL, Qt and others); upstream distributes
-the generated database files under this MIT license.
+the generated database files under this MIT license. This records the upstream
+declaration, not an independent legal audit of the original library rights.
 """
 
 [[license]]

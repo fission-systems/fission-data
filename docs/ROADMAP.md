@@ -11,6 +11,9 @@ collection.
 - [x] Dependency-free FPK, checksum and catalog validator
 - [x] Validation CI on every push and pull request
 - [x] Release gate requiring verified provenance and license
+- [x] Include full Apache-2.0 and MIT license texts in the release archive via
+      `NOTICE` (compatible with Fission's installer allowlist)
+- [x] Gate the release job on the reproducibility workflow for the same commit
 - [x] Confirm upstream and license for the 47 community FID datasets
       (Threatrack FIDB repository, MIT) and record upstream license text
 - [x] Pin raw inputs and toolchain versions in `catalog/sources.toml`

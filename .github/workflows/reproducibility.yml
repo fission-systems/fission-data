@@ -48,12 +48,35 @@ jobs:
           git -C upstream/Fission checkout --detach FETCH_HEAD
           test "$(git -C upstream/Fission rev-parse HEAD)" = "$FISSION_COMMIT"
           (cd upstream/Fission && cargo build --locked -p fission-signatures --bin pack_fid)
-      - name: Rebuild FPK tables and compare byte-for-byte
+      - name: Rebuild FID FPK tables and compare byte-for-byte
         run: |
           python3 tools/rebuild.py \
             --inputs upstream/inputs \
             --packer upstream/Fission/target/debug/pack_fid \
             --out upstream/output
+      - name: Rebuild native FunctionDB and verify byte-identical outputs
+        run: |
+          set -euo pipefail
+          platform=$(python3 - <<'PY'
+          import tomllib
+          with open("catalog/sources.toml", "rb") as f:
+              print(tomllib.load(f)["toolchain"]["function_toolchain_platform"])
+          PY
+          )
+          image=$(python3 - <<'PY'
+          import tomllib
+          with open("catalog/sources.toml", "rb") as f:
+              print(tomllib.load(f)["toolchain"]["function_toolchain_image"])
+          PY
+          )
+          docker run --rm --platform "$platform" \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -v "$PWD":/work -w /work "$image" \
+            python3 tools/build_functiondb.py \
+              --inputs upstream/inputs --out-root .
+          python3 tools/generate_catalog.py
+          git diff --exit-code -- databases/functions catalog/functions.toml
+          test -z "$(git status --porcelain -- databases/functions)"
       - name: Validate catalog, policy and tests
         run: |
           python3 tools/validate.py --release

@@ -24,11 +24,14 @@ collection.
 
 ## P1 — Native data construction (FunctionDB, TypeDB, ProvenanceDB)
 
-- [ ] Define JSONL/TOML source records and FPK mapping for FunctionDB
-- [ ] Build a first reproducible corpus from current open-source libraries
-      (for example recent glibc, musl, LLVM libc, Rust std, Go runtime)
-- [ ] Record compiler, architecture, version and optimization variants in the
-      manifest
+- [x] Define JSONL/TOML source records and FPK mapping for FunctionDB
+      (`schemas/function.schema.json`, `catalog/functions.toml`, FPK kind 20)
+- [x] Build a first reproducible corpus from a small permissively licensed
+      library (zlib 1.3.1, `O0`/`O2`/`Os`)
+- [x] Record compiler, architecture, version and optimization variants in
+      `catalog/sources.toml` and `catalog/functions.toml`
+- [ ] Expand FunctionDB to more libraries and architectures (glibc, musl,
+      LLVM libc, Rust std, Go runtime)
 - [ ] Define TypeDB records for structs, enums and function prototypes
 - [ ] Add standalone accuracy evaluation for data quality (not FreshBench
       evaluation)

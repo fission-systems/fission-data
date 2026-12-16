@@ -159,6 +159,51 @@ class DisjointnessTests(unittest.TestCase):
         self.assertEqual(a["verification"]["status"], "unverified")
         self.assertEqual(b["verification"]["status"], "unverified")
 
+    def test_must_status_values_without_common_value_conflict(self) -> None:
+        a = make_fact("return.status_values", "must", ["Z_OK"])
+        b = make_fact("return.status_values", "must", ["Z_STREAM_ERROR"], cond("strm", "is_null"), "strm_null")
+        derive_verification([a, b], [], resolved=True)
+        self.assertEqual(a["verification"]["status"], "conflicting")
+        self.assertEqual(b["verification"]["status"], "conflicting")
+
+    def test_must_status_values_refinement_is_consistent(self) -> None:
+        a = make_fact("return.status_values", "must", ["Z_OK", "Z_STREAM_ERROR"])
+        b = make_fact("return.status_values", "must", ["Z_STREAM_ERROR"], cond("strm", "is_null"), "strm_null")
+        derive_verification([a, b], [], resolved=True)
+        self.assertEqual(a["verification"]["status"], "unverified")
+
+    def test_must_disjoint_ranges_conflict(self) -> None:
+        a = make_fact("return.range", "must", {"min": 0, "max": 9})
+        b = make_fact("return.range", "must", {"min": 10, "max": 20}, cond("len", "eq", 0), "len0")
+        derive_verification([a, b], [], resolved=True)
+        self.assertEqual(a["verification"]["status"], "conflicting")
+
+    def test_must_different_return_kinds_conflict(self) -> None:
+        a = make_fact("return.kind", "must", "status_code")
+        b = make_fact("return.kind", "must", "pointer", cond("strm", "is_null"), "strm_null")
+        derive_verification([a, b], [], resolved=True)
+        self.assertEqual(a["verification"]["status"], "conflicting")
+
+    def test_must_concrete_extents_that_differ_conflict(self) -> None:
+        a = make_fact("memory.reads", "must", {"target": "param:version", "extent": "bytes:1"})
+        b = make_fact("memory.reads", "must", {"target": "param:version", "extent": "bytes:8"}, cond("level", "eq", 0), "l0")
+        c = make_fact("memory.reads", "must", {"target": "param:version", "extent": "unknown"}, cond("level", "eq", 1), "l1")
+        derive_verification([a, b, c], [], resolved=True)
+        self.assertEqual(a["verification"]["status"], "conflicting")
+        self.assertEqual(c["verification"]["status"], "unverified")
+
+    def test_must_lifecycle_resources_that_differ_conflict(self) -> None:
+        a = make_fact("lifecycle.creates", "must", {"handle": "param:strm", "resource": "zlib.z_stream_state"})
+        b = make_fact("lifecycle.creates", "must", {"handle": "param:strm", "resource": "zlib.gz_state"}, cond("level", "eq", 0), "l0")
+        derive_verification([a, b], [], resolved=True)
+        self.assertEqual(a["verification"]["status"], "conflicting")
+
+    def test_must_different_values_on_disjoint_scopes_do_not_conflict(self) -> None:
+        a = make_fact("return.status_values", "must", ["Z_OK"], cond("strm", "not_null"), "strm_ok")
+        b = make_fact("return.status_values", "must", ["Z_STREAM_ERROR"], cond("strm", "is_null"), "strm_null")
+        derive_verification([a, b], [], resolved=True)
+        self.assertEqual(a["verification"]["status"], "unverified")
+
     def test_different_targets_do_not_conflict(self) -> None:
         a = make_fact("memory.writes", "must", {"target": "param:strm", "extent": "unknown"})
         b = make_fact("memory.writes", "never", {"target": "param:version", "extent": "unknown"})
@@ -241,6 +286,18 @@ class ReviewTests(unittest.TestCase):
         derive_verification([fact], [make_review(fact, "reject")], resolved=True)
         self.assertEqual(fact["verification"]["status"], "conflicting")
         self.assertEqual(fact["analysis_use"], "blocked")
+
+    def test_needs_change_withholds_promotion_despite_approval(self) -> None:
+        fact = make_fact("return.kind", "must", "status_code")
+        approve = make_review(fact)
+        objection = make_review(
+            fact, "needs_change", review_id="r2",
+            reviewer={"name": "Bob", "kind": "human", "affiliation": "Example"},
+        )
+        counters = derive_verification([fact], [approve, objection], resolved=True)
+        self.assertEqual(fact["verification"]["status"], "unverified")
+        self.assertEqual(fact["analysis_use"], "blocked")
+        self.assertEqual(counters["needs_change"], 1)
 
     def test_needs_change_is_counted(self) -> None:
         fact = make_fact("return.kind", "must", "status_code")

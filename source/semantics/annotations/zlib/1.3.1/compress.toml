@@ -41,7 +41,9 @@ evidence = [
 predicate = "memory.reads"
 certainty = "must"
 value = { target = "param:destLen", extent = "bytes:8" }
-scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+condition = { param = "destLen", op = "not_null" }
+condition_tag = "destlen_not_null"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
 author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
 evidence = [
   { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 63, line_end = 66, sha256 = "d251215a238c13fca9b76fbfb7a78364d47c27d2fa2d91c0bcb83a5d7784f84e" },
@@ -53,7 +55,9 @@ evidence = [
 predicate = "memory.writes"
 certainty = "must"
 value = { target = "param:destLen", extent = "bytes:8" }
-scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+condition = { param = "destLen", op = "not_null" }
+condition_tag = "destlen_not_null"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
 author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
 evidence = [
   { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 63, line_end = 66, sha256 = "d251215a238c13fca9b76fbfb7a78364d47c27d2fa2d91c0bcb83a5d7784f84e" },

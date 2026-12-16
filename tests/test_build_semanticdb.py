@@ -114,6 +114,16 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(stats["records_with_facts"], 1)
         self.assertEqual(stats["unknown_rate"], round(9 / 10, 6))
         self.assertEqual(stats["conflict_rate"], 0.0)
+        self.assertEqual(
+            stats["coverage"],
+            {
+                "reference_resolution_rate": round(2 / 3, 6),
+                "fact_authoring_rate": round(1 / 3, 6),
+                "reviewed_record_rate": 0.0,
+                "verified_fact_rate": 0.0,
+                "usable_fact_rate": 0.0,
+            },
+        )
 
     def test_outputs_are_deterministic(self) -> None:
         records, stats, _ = self.build()
@@ -175,6 +185,9 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(fact["verification"]["status"], "reviewed")
         self.assertEqual(fact["analysis_use"], "hint")
         self.assertEqual(stats["reviews_total"], 1)
+        self.assertEqual(stats["coverage"]["reviewed_record_rate"], round(1 / 3, 6))
+        self.assertEqual(stats["coverage"]["verified_fact_rate"], 1.0)
+        self.assertEqual(stats["coverage"]["usable_fact_rate"], 1.0)
 
 
 class CorpusTests(unittest.TestCase):
@@ -200,6 +213,20 @@ class CorpusTests(unittest.TestCase):
             self.assertTrue(facts, symbol)
             for fact in facts:
                 self.assertEqual(fact["condition"], atom, symbol)
+
+
+    def test_must_access_through_nullable_pointer_requires_not_null(self) -> None:
+        # compress2 and uncompress2 dereference destLen first (compress.c:29,
+        # uncompr.c:36); a NULL destLen faults before any write.
+        for symbol, predicate in (
+            ("compress", "memory.reads"),
+            ("compress", "memory.writes"),
+            ("uncompress", "memory.reads"),
+        ):
+            facts = [f for f in self._fact(symbol, predicate) if f["value"]["target"] == "param:destLen"]
+            self.assertTrue(facts, (symbol, predicate))
+            for fact in facts:
+                self.assertEqual(fact["condition"], {"param": "destLen", "op": "not_null"}, symbol)
 
 
 class CliTests(unittest.TestCase):

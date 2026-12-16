@@ -579,3 +579,9 @@ statement of each.
   exercised, `inputs = condition` in a verification scope covers no fact
   (stricter than §5.6's "identical condition", which the scope model cannot
   yet express).
+- PR #8 review fixes: `inputs = all` is defined against a baseline input
+  domain (memory-safety assumptions only; documented value preconditions must
+  be stated as conditions); an open `needs_change` withholds promotion even
+  with an approval; overlapping `must` facts with incompatible values are
+  `conflicting`; stats report API, reference, authoring and verification
+  coverage as separate rates.

@@ -15,13 +15,17 @@ the validator rejects this file when it no longer matches the annotations.
   with technical checks, but their output never counts as approval.
 - Record one decision per fact: `approve`, `reject` or `needs_change`, with a comment.
   A decision binds to `fact_sha256`; if a fact changes later, the decision becomes
-  stale and the fact returns to `unverified`.
+  stale and the fact returns to `unverified`. Any `needs_change` on the current
+  content keeps the fact `unverified` even if another review approves it.
 - Save the completed record as `source/semantics/reviews/zlib/1.3.1/<review_id>.toml`.
 
 ## Checklist for each fact
 
 - [ ] The claim follows from the cited lines alone.
 - [ ] The scope (inputs, platforms, build configuration) is not broader than the evidence.
+      `inputs = all` means every call within the baseline input domain of
+      `docs/SEMANTIC_MODEL.md` (NULL pointers and out-of-range values included).
+- [ ] A documented value precondition the claim relies on is stated as a condition.
 - [ ] No condition under which the claim fails is missing.
 - [ ] The certainty is justified (`never` only if impossible on every path in scope;
       `must` only if it happens on every path in scope).
@@ -72,10 +76,10 @@ Semantic id: `semantic:zlib:1.3.1:compress`
 |---|---|---|---|---|---|---|
 | `effects.allocation/heap` | `8e196e59e8c2fce4cde225c42a67b4403699f7cd10bdcf6d987d958daf0abae5` | may | `"heap"` | – | `{"build_conditions":[],"inputs":"all","platforms":["linux-x86_64"]}` | source `compress.c:22-59` `6fb0ec67e685`<br>source `compress.c:32-36` `939917bd3ef6`<br>source `deflate.c:393-405` `fe6cc935bd37`<br>source `deflate.c:432-432` `769040265cc0` |
 | `effects.deallocation/heap` | `02e4504d8b66dc14613535abe3bd83734e178722c833a168832147ea895c079d` | may | `"heap"` | – | `{"build_conditions":[],"inputs":"all","platforms":["linux-x86_64"]}` | source `compress.c:22-59` `6fb0ec67e685`<br>source `compress.c:57-57` `47fe4cf62edc`<br>source `deflate.c:1258-1275` `47b45c52cfc6` |
-| `memory.reads/param:destLen` | `5307089eb98e099c58b55c538db03b89b250e07a96e40a30f08ac0373fec5952` | must | `{"extent":"bytes:8","target":"param:destLen"}` | – | `{"build_conditions":[],"inputs":"all","platforms":["linux-x86_64"]}` | source `compress.c:63-66` `d251215a238c`<br>source `compress.c:29-29` `099f05cc6a93` |
+| `memory.reads/param:destLen@destlen_not_null` | `5254564e6b3db5f923dba704d56a1ecca0f28f670d1f8ed3f0096b8ea82085aa` | must | `{"extent":"bytes:8","target":"param:destLen"}` | `{"op":"not_null","param":"destLen"}` | `{"build_conditions":[],"inputs":"condition","platforms":["linux-x86_64"]}` | source `compress.c:63-66` `d251215a238c`<br>source `compress.c:29-29` `099f05cc6a93` |
 | `memory.reads/param:source` | `e87f69c271f0ad1d74529386144992f41ec0c512b9a4fb7531e902c2515dea7f` | may | `{"extent":"param:sourceLen","target":"param:source"}` | – | `{"build_conditions":[],"inputs":"all","platforms":["linux-x86_64"]}` | source `compress.c:63-66` `d251215a238c`<br>source `compress.c:22-59` `6fb0ec67e685`<br>documentation `zlib.h:1235-1236` `6b945fd890d0` |
 | `memory.writes/param:dest` | `f743ee21a3704bf77567aedadc785b483860ae381a09deb63d1b54b307cefc3e` | may | `{"extent":"unknown","target":"param:dest"}` | – | `{"build_conditions":[],"inputs":"all","platforms":["linux-x86_64"]}` | source `compress.c:63-66` `d251215a238c`<br>source `compress.c:22-59` `6fb0ec67e685`<br>documentation `zlib.h:1235-1239` `ad0a4b63d064` |
-| `memory.writes/param:destLen` | `07912de01cfdd9bdec595dc7c49293f523a30bb6c08122c6a653aef742f2cf4c` | must | `{"extent":"bytes:8","target":"param:destLen"}` | – | `{"build_conditions":[],"inputs":"all","platforms":["linux-x86_64"]}` | source `compress.c:63-66` `d251215a238c`<br>source `compress.c:29-30` `94628422f11e`<br>source `compress.c:56-56` `c665947aff06` |
+| `memory.writes/param:destLen@destlen_not_null` | `0a93e312d2aee8475e127b894c02ca11c3b84644f6b2b09110044519c88c2173` | must | `{"extent":"bytes:8","target":"param:destLen"}` | `{"op":"not_null","param":"destLen"}` | `{"build_conditions":[],"inputs":"condition","platforms":["linux-x86_64"]}` | source `compress.c:63-66` `d251215a238c`<br>source `compress.c:29-30` `94628422f11e`<br>source `compress.c:56-56` `c665947aff06` |
 | `return.kind` | `c15e425e6465251a8f68b8571d70ee55cd02df03ab3e921f6e9ac09c173a31f6` | must | `"status_code"` | – | `{"build_conditions":[],"inputs":"all","platforms":["linux-x86_64"]}` | source `compress.c:63-66` `d251215a238c`<br>source `compress.c:22-59` `6fb0ec67e685`<br>documentation `zlib.h:1242-1244` `f449b04af3be` |
 | `return.status_values` | `25b3555ace55ba44779e47d75e0054c9d1092c2685230f8600ee0ff3754e2604` | must | `["Z_BUF_ERROR","Z_MEM_ERROR","Z_OK","Z_STREAM_ERROR"]` | – | `{"build_conditions":[],"inputs":"all","platforms":["linux-x86_64"]}` | source `compress.c:63-66` `d251215a238c`<br>source `compress.c:22-59` `6fb0ec67e685`<br>source `deflate.c:946-1256` `a432d1703dac`<br>source `deflate.c:379-524` `17cc0f0eb9c3` |
 
@@ -280,8 +284,8 @@ decision = ""
 comment = ""
 
 [[entry]]
-fact_id = "semantic:zlib:1.3.1:compress#memory.reads/param:destLen"
-fact_sha256 = "5307089eb98e099c58b55c538db03b89b250e07a96e40a30f08ac0373fec5952"
+fact_id = "semantic:zlib:1.3.1:compress#memory.reads/param:destLen@destlen_not_null"
+fact_sha256 = "5254564e6b3db5f923dba704d56a1ecca0f28f670d1f8ed3f0096b8ea82085aa"
 decision = ""
 comment = ""
 
@@ -298,8 +302,8 @@ decision = ""
 comment = ""
 
 [[entry]]
-fact_id = "semantic:zlib:1.3.1:compress#memory.writes/param:destLen"
-fact_sha256 = "07912de01cfdd9bdec595dc7c49293f523a30bb6c08122c6a653aef742f2cf4c"
+fact_id = "semantic:zlib:1.3.1:compress#memory.writes/param:destLen@destlen_not_null"
+fact_sha256 = "0a93e312d2aee8475e127b894c02ca11c3b84644f6b2b09110044519c88c2173"
 decision = ""
 comment = ""
 

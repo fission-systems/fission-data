@@ -75,6 +75,10 @@ collection.
 - [ ] SemanticDB machine verification harness (`tested` status, Phase 3)
 - [ ] Fission SemanticDB reader/resolver and central FPK kind registry
 - [ ] Extend the semantic model: callback invocation, struct-field conditions
+- [ ] Link SemanticDB review records to GitHub pull request reviews so
+      reviewer identity and independence are verifiable, not only declared
+- [ ] Revisit the SemanticDB reference model before adding platforms beyond
+      `linux-x86_64`
 
 ## P3 — Open data infrastructure
 

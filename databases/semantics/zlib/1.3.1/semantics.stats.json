@@ -1,6 +1,13 @@
 {
   "api_entries": 94,
   "conflict_rate": 0.0,
+  "coverage": {
+    "fact_authoring_rate": 0.170213,
+    "reference_resolution_rate": 0.93617,
+    "reviewed_record_rate": 0.0,
+    "usable_fact_rate": 0.0,
+    "verified_fact_rate": 0.0
+  },
   "cross_reference": {
     "function_ids": 88,
     "prototype_ids": 88

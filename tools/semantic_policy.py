@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 
-from semanticdb import NAMED_CONSTANTS, atom_operand, fact_key, fact_target
+from semanticdb import NAMED_CONSTANTS, PREDICATES, atom_operand, fact_key, fact_target
 
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 DECISIONS = ("approve", "reject", "needs_change")
@@ -129,10 +129,34 @@ def check_review(
     return errors, warnings
 
 
+def _must_values_incompatible(predicate: str, a: object, b: object) -> bool:
+    """Whether two `must` values for the same fact key cannot both hold."""
+    kind = PREDICATES[predicate]
+    if kind == "constants":
+        return not set(a) & set(b)
+    if kind == "range":
+        return a["max"] < b["min"] or b["max"] < a["min"]
+    if kind in ("return_kind", "ownership"):
+        return a != b
+    if kind == "lifecycle":
+        return a.get("resource") != b.get("resource")
+    if kind == "memory_access":
+        return "unknown" not in (a["extent"], b["extent"]) and a["extent"] != b["extent"]
+    return False
+
+
 def _conflicting_ids(facts: list[dict]) -> set[str]:
     conflicting: set[str] = set()
     for index, a in enumerate(facts):
         for b in facts[index + 1 :]:
+            if a["certainty"] == b["certainty"] == "must":
+                if (
+                    fact_key(a) == fact_key(b)
+                    and _must_values_incompatible(a["predicate"], a["value"], b["value"])
+                    and not provably_disjoint(a, b)
+                ):
+                    conflicting.update((a["fact_id"], b["fact_id"]))
+                continue
             if {a["certainty"], b["certainty"]} != {"must", "never"}:
                 continue
             if fact_key(a) != fact_key(b):
@@ -195,6 +219,9 @@ def derive_verification(
         entries = decisions.get(fact["fact_id"], [])
         if fact["fact_id"] in conflicting or any(d == "reject" for d, _ in entries):
             verification = {"status": "conflicting", "method": "none", "scope": None, "review_ids": []}
+        elif any(d == "needs_change" for d, _ in entries):
+            # An open change request on the current claim withholds promotion.
+            verification = {"status": "unverified", "method": "none", "scope": None, "review_ids": []}
         elif any(d == "approve" for d, _ in entries):
             verification = {
                 "status": "reviewed",

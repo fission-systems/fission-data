@@ -278,6 +278,33 @@ def _stats(spec: dict, records: list[dict], counters: dict, reviews_total: int) 
             "function_ids": sum(len(r["references"]["function_ids"]) for r in records),
             "prototype_ids": sum(len(r["references"]["prototype_ids"]) for r in records),
         },
+        "coverage": _coverage(records, facts),
+    }
+
+
+VERIFIED_STATUSES = ("reviewed", "tested", "proven")
+
+
+def _rate(part: int, whole: int) -> float:
+    return round(part / whole, 6) if whole else 0.0
+
+
+def _coverage(records: list[dict], facts: list[dict]) -> dict:
+    """API, reference, authoring and verification coverage as separate rates."""
+    resolved = sum(1 for r in records if r["references"]["resolution"] == "resolved")
+    reviewed_records = sum(
+        1
+        for r in records
+        if any(f["verification"]["status"] in VERIFIED_STATUSES for f in r["facts"])
+    )
+    return {
+        "reference_resolution_rate": _rate(resolved, len(records)),
+        "fact_authoring_rate": _rate(sum(1 for r in records if r["facts"]), len(records)),
+        "reviewed_record_rate": _rate(reviewed_records, len(records)),
+        "verified_fact_rate": _rate(
+            sum(1 for f in facts if f["verification"]["status"] in VERIFIED_STATUSES), len(facts)
+        ),
+        "usable_fact_rate": _rate(sum(1 for f in facts if f["analysis_use"] != "blocked"), len(facts)),
     }
 
 
@@ -400,13 +427,17 @@ def render_review_request(records: list[dict], functions: list[str], review_roun
         "  with technical checks, but their output never counts as approval.",
         "- Record one decision per fact: `approve`, `reject` or `needs_change`, with a comment.",
         "  A decision binds to `fact_sha256`; if a fact changes later, the decision becomes",
-        "  stale and the fact returns to `unverified`.",
+        "  stale and the fact returns to `unverified`. Any `needs_change` on the current",
+        "  content keeps the fact `unverified` even if another review approves it.",
         f"- Save the completed record as `source/semantics/reviews/{library}/{version}/<review_id>.toml`.",
         "",
         "## Checklist for each fact",
         "",
         "- [ ] The claim follows from the cited lines alone.",
         "- [ ] The scope (inputs, platforms, build configuration) is not broader than the evidence.",
+        "      `inputs = all` means every call within the baseline input domain of",
+        "      `docs/SEMANTIC_MODEL.md` (NULL pointers and out-of-range values included).",
+        "- [ ] A documented value precondition the claim relies on is stated as a condition.",
         "- [ ] No condition under which the claim fails is missing.",
         "- [ ] The certainty is justified (`never` only if impossible on every path in scope;",
         "      `must` only if it happens on every path in scope).",

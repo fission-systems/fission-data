@@ -66,7 +66,9 @@ checklist and a review TOML skeleton) and prints every cited excerpt to stdout.
 A human reviewer who did not author the facts fills in the skeleton and commits
 it under `source/semantics/reviews/zlib/1.3.1/`. Approved facts become
 `reviewed` (`analysis_use = hint`) on the next build; editing a fact afterwards
-makes its approval stale and returns it to `unverified`. AI checks may help the
+makes its approval stale and returns it to `unverified`, and any
+`needs_change` on the current content keeps the fact `unverified` even when
+another review approves it. AI checks may help the
 reviewer but never count as approval. The validator rejects a committed review
 request that no longer matches the annotations.
 

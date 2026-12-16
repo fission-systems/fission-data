@@ -22,7 +22,8 @@
     "stale_reviews",
     "needs_change",
     "reviews_total",
-    "cross_reference"
+    "cross_reference",
+    "coverage"
   ],
   "properties": {
     "schema_version": {
@@ -157,6 +158,39 @@
         },
         "scoped": {
           "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "reference_resolution_rate",
+        "fact_authoring_rate",
+        "reviewed_record_rate",
+        "verified_fact_rate",
+        "usable_fact_rate"
+      ],
+      "properties": {
+        "reference_resolution_rate": {
+          "type": "number",
+          "minimum": 0
+        },
+        "fact_authoring_rate": {
+          "type": "number",
+          "minimum": 0
+        },
+        "reviewed_record_rate": {
+          "type": "number",
+          "minimum": 0
+        },
+        "verified_fact_rate": {
+          "type": "number",
+          "minimum": 0
+        },
+        "usable_fact_rate": {
+          "type": "number",
           "minimum": 0
         }
       }

@@ -60,6 +60,54 @@ a fact.
 synthesized for missing predicates; consumers must treat a missing predicate
 exactly like `certainty = unknown`.
 
+### Input domain
+
+A fact with `inputs = all` claims its predicate for **every call that
+satisfies the baseline assumptions below**, and for nothing outside them. A
+fact with `inputs = condition` claims it for the baseline calls that also
+satisfy its condition.
+
+Baseline assumptions (the memory-safety contract a fact never restates):
+
+1. Every non-NULL pointer argument points to accessible memory of at least the
+   size the API documents for it, and string arguments are NUL-terminated.
+2. A non-NULL zlib stream argument (`z_streamp`) points to a `z_stream` that is
+   either live (successfully initialized by the matching init function and not
+   yet ended) or has `state == Z_NULL` (zero-initialized or ended by the
+   library). A non-NULL `gzFile` is a live handle returned by a `gzopen`
+   function and not yet closed.
+3. Caller-supplied callbacks reachable from the arguments (zlib `zalloc`,
+   `zfree`) are `Z_NULL` or functions that return to the caller and honor
+   their documented contract (`zalloc` returns `Z_NULL` or a block of the
+   requested size).
+4. No other thread modifies argument memory during the call.
+
+Everything else is inside the domain: NULL pointers, negative or out-of-range
+integers, lengths of zero, version strings that do not match, invalid levels.
+A **documented value precondition** (for example "len2 must be
+non-negative") is *not* assumed: a claim that holds only under it must state it
+as a condition, otherwise the claim is an overclaim.
+
+How predicates read under the domain:
+
+- `return.*` facts describe the value on normal return; they say nothing
+  about calls that do not return. `properties.returns_normally` is the fact
+  that says a call returns.
+- `memory.*` and `effects.*` with `must` claim the access or effect happens on
+  every call in scope; with `never`, on no call in scope. An access that faults
+  first (for example dereferencing a NULL `destLen`) does not happen, so such
+  claims need a `not_null` condition.
+- Effects that happen only through a caller-supplied callback (zlib
+  allocation and release through `zalloc`/`zfree`) are written as `may` with
+  the default allocator's target (`heap`), because the callback decides the
+  actual effect. `lifecycle.*` facts describe the library-level resource
+  state (the stream state is created or released) independently of what the
+  callback does.
+- `lifecycle.requires_live` is a success precondition: the function performs
+  its documented operation only on a live handle. What happens on a non-live
+  handle within the domain (for zlib streams, `Z_STREAM_ERROR`) is stated by
+  other facts.
+
 ### Build configurations
 
 `build_conditions` names an exact build configuration of the library:
@@ -69,6 +117,11 @@ exactly like `certainty = unknown`.
   builds whose code hashes identify the functions.
 - A non-empty list means exactly those options enabled (zlib tags:
   `zlib.z_solo`, `zlib.dynamic_crc_table`).
+
+A record's `applicability.build_conditions` is the configuration its
+FunctionDB and TypeDB references identify. A record may also carry facts for
+other configurations (for example `crc32` under `zlib.dynamic_crc_table`); a
+consumer applies those only after establishing that configuration.
 
 Facts for different configurations never describe the same binary, so they
 never conflict, and a verification scope covers a fact scope only for the same
@@ -135,9 +188,18 @@ Derivation, per fact:
    `eq X`/`ne X`, `eq X`/`eq Y` (X ≠ Y), `is_null`/`not_null`, or
    non-intersecting integer intervals from `lt le gt ge eq`. `any_of` and
    unconditional facts are never disjoint from an overlapping scope.
-3. `reviewed` (method `source_review`, scope = the fact's scope) if a valid
+   Two `must` facts with the same `fact_key` that are not provably disjoint
+   are also `conflicting` when their values cannot both hold: status value
+   sets with no common value, ranges that do not intersect, different
+   `return.kind` or `return.ownership`, lifecycle facts naming different
+   resources, or memory accesses with different concrete extents. A narrower
+   set or range under a condition is a consistent refinement, not a conflict.
+3. `unverified` if any valid review requests a change (`needs_change`) to the
+   current fact content, even when another review approves it: an open
+   change request withholds promotion.
+4. `reviewed` (method `source_review`, scope = the fact's scope) if a valid
    review approves it.
-4. Otherwise `unverified`.
+5. Otherwise `unverified`.
 
 A review record is valid only if `reviewer.kind = "human"`,
 `independence.authored_reviewed_facts = false`, `method = "source_review"`,
@@ -185,7 +247,20 @@ conditions, named constants) requires a pull request that updates
 
 `semantics.stats.json` reports API entries, resolution, facts by domain,
 certainty, status and analysis use, review counters, cross-reference counts,
-and two rates:
+two rates, and a `coverage` block. API coverage, reference coverage,
+authoring coverage and verification coverage are separate measures and are
+never combined into one number:
+
+- `coverage.reference_resolution_rate` = resolved records / API entries.
+- `coverage.fact_authoring_rate` = records with at least one fact / API entries.
+- `coverage.reviewed_record_rate` = records with at least one `reviewed`,
+  `tested` or `proven` fact / API entries.
+- `coverage.verified_fact_rate` = `reviewed`, `tested` or `proven` facts / all
+  facts.
+- `coverage.usable_fact_rate` = facts whose `analysis_use` is not `blocked` /
+  all facts.
+
+All rates are rounded to 6 decimals.
 
 - `unknown_rate` = for records with at least one fact, the share of the ten
   core predicates (`properties.pure`, `properties.deterministic`,
@@ -205,3 +280,7 @@ and two rates:
 - No category for stream-state introspection; such functions use
   `uncategorized`.
 - Unresolved records cannot carry facts.
+- Reviewer independence is a signed statement in the review record, traceable
+  through git history; it is not yet linked to a GitHub pull request review.
+- The reference index covers one platform (`linux-x86_64`) per dataset; the
+  reference model must be revisited before adding platforms.

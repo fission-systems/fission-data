@@ -1,0 +1,57 @@
+# Reproducibility
+
+## What is reproducible today
+
+The full FID corpus is rebuilt from pinned upstream inputs:
+
+1. `catalog/sources.toml` pins:
+   - the Fission `pack_fid` source (`fission-systems/Fission` at commit
+     `284ce5ac2a7a47ea520b0782328e6f38ccc24322`), crate, binary and Rust version;
+   - the Ghidra 12.0.4 release archive (`ghidra_12.0.4_PUBLIC_20260303.zip`,
+     SHA-256 and byte length);
+   - the Threatrack `ghidra-fidb-repo` commit and URL template;
+   - every raw `.fidbf`/`.fidb` input with its byte length and SHA-256.
+2. `tools/fetch_sources.py` downloads and verifies those inputs and writes them
+   as `<stem>.fidbf` for the packer.
+3. The workflow builds `pack_fid` from the pinned Fission commit with the pinned
+   Rust toolchain.
+4. `tools/rebuild.py` runs `pack_fid` over all 57 inputs and requires all 228
+   output tables to match `signatures/fid/` and `catalog/manifest.toml` byte for
+   byte.
+5. `tools/validate.py --release` validates checksums, FPK structure and
+   digests, catalog consistency, pinned inputs and the redistribution policy.
+
+`.github/workflows/reproducibility.yml` runs these steps on push, pull request,
+manual dispatch and a weekly schedule. `release.yml` builds the deterministic
+release archive only after validation passes.
+
+Local reproduction (requires Python 3.11+, git, Rust via rustup, and network):
+
+```sh
+python3 tools/fetch_sources.py --dest upstream/inputs
+
+git init upstream/Fission
+git -C upstream/Fission remote add origin https://github.com/fission-systems/Fission
+git -C upstream/Fission fetch --depth 1 origin 284ce5ac2a7a47ea520b0782328e6f38ccc24322
+git -C upstream/Fission checkout --detach FETCH_HEAD
+(cd upstream/Fission && cargo build --locked -p fission-signatures --bin pack_fid)
+
+python3 tools/rebuild.py \
+  --inputs upstream/inputs \
+  --packer upstream/Fission/target/debug/pack_fid \
+  --out upstream/output
+python3 tools/validate.py --release
+```
+
+The rebuild was verified to reproduce all 228 committed FPK tables
+byte-identically.
+
+## Boundary of the guarantee
+
+The pipeline starts from the upstream `.fidb`/`.fidbf` artifacts. It does not
+rebuild those upstream Function ID databases from their original static-library
+packages with Ghidra: the Threatrack generator's CentOS/Debian/RPM inputs and
+its full build environment are not pinned here. Ghidra's own `building_fid.txt`
+and common-symbol notes are kept under `source/fid/` for reference. New native
+datasets (FunctionDB, TypeDB, SemanticDB) should pin and rebuild from their
+upstream sources or build farm rather than only from prebuilt databases.

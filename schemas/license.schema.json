@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fission-systems/fission-data/schemas/license.schema.json",
+  "title": "fission-data licenses (catalog/licenses.toml data model)",
+  "description": "The canonical file is TOML; this schema describes its data model.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "license"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "license": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "spdx", "name", "status", "notes"],
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "spdx": { "type": "string", "minLength": 1 },
+          "name": { "type": "string", "minLength": 1 },
+          "url": { "type": "string", "format": "uri" },
+          "text": {
+            "type": "string",
+            "description": "Repository path of the license text file."
+          },
+          "status": { "enum": ["verified", "unverified"] },
+          "notes": { "type": "string" }
+        }
+      }
+    }
+  }
+}

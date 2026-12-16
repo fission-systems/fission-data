@@ -1,0 +1,43 @@
+# License records referenced by catalog/provenance.toml.
+# SPDX identifiers are used where a license is known; NOASSERTION marks a
+# dataset whose redistribution terms have not been confirmed.
+
+schema_version = 1
+
+[[license]]
+id = "Apache-2.0"
+spdx = "Apache-2.0"
+name = "Apache License 2.0"
+url = "https://www.apache.org/licenses/LICENSE-2.0"
+text = "LICENSE"
+status = "verified"
+notes = """
+Covers the repository's own text and tools, and the Function ID databases
+Ghidra distributes. See LICENSE and NOTICE.
+"""
+
+[[license]]
+id = "MIT"
+spdx = "MIT"
+name = "MIT License"
+url = "https://github.com/threatrack/ghidra-fidb-repo/blob/aaa36e3331d4b34a99741dcc8daec80d8e3acdeb/LICENSE"
+text = "licenses/threatrack-fidb-repo.LICENSE"
+status = "verified"
+notes = """
+Declared by the upstream threatrack/ghidra-fidb-repo repository at the pinned
+commit aaa36e3331d4b34a99741dcc8daec80d8e3acdeb. The license text is kept at
+licenses/threatrack-fidb-repo.LICENSE. The databases were generated from
+third-party packages (glibc, GCC, OpenSSL, Qt and others); upstream distributes
+the generated database files under this MIT license.
+"""
+
+[[license]]
+id = "NOASSERTION"
+spdx = "NOASSERTION"
+name = "Unresolved / not asserted"
+status = "unverified"
+notes = """
+No license has been asserted for a dataset in this state. Release gates reject
+datasets in this state until their provenance and license are resolved or they
+are excluded from the release set. No current dataset uses this record.
+"""

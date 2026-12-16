@@ -439,6 +439,10 @@ def build_record(
     return {
         "schema_version": 1,
         "dataset": spec["id"],
+        "function_id": (
+            f"function:{spec['library']}:{spec['library_version']}:"
+            f"{spec['platform']}:{object_name}:{function['name']}"
+        ),
         "library": {
             "name": spec["library"],
             "version": spec["library_version"],

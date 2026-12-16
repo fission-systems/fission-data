@@ -305,6 +305,10 @@ def _validate_sources(
     for field in ("fission_crate", "packer_binary", "rust_version"):
         if not toolchain.get(field):
             errors.append(f"catalog/sources.toml: missing toolchain.{field}")
+    if not COMMIT_RE.match(toolchain.get("function_consumer_fission_commit", "")):
+        errors.append(
+            "catalog/sources.toml: toolchain.function_consumer_fission_commit is not 40-hex"
+        )
     if not SHA256_RE.match(
         toolchain.get("function_toolchain_image", "").rsplit("@sha256:", 1)[-1]
     ) or "@sha256:" not in toolchain.get("function_toolchain_image", ""):
@@ -519,6 +523,7 @@ def _validate_functions(
 
         records: list[dict] = []
         seen_functions: set[tuple[str, str]] = set()
+        seen_function_ids: set[str] = set()
         previous_sort_key: tuple[str, str, int] | None = None
         for lineno, line in enumerate(lines, 1):
             try:
@@ -541,6 +546,20 @@ def _validate_functions(
                 errors.append(
                     f"{dataset_id}:{lineno}: record dataset {record.get('dataset')!r} does not match"
                 )
+            expected_function_id = (
+                f"function:{spec['library']}:{spec['library_version']}:"
+                f"{spec['platform']}:{record.get('object')}:{record.get('symbol')}"
+            )
+            if record.get("function_id") != expected_function_id:
+                errors.append(
+                    f"{dataset_id}:{lineno}: function_id {record.get('function_id')!r} "
+                    f"does not match {expected_function_id!r}"
+                )
+            if record.get("function_id") in seen_function_ids:
+                errors.append(
+                    f"{dataset_id}:{lineno}: duplicate function_id {record.get('function_id')!r}"
+                )
+            seen_function_ids.add(record.get("function_id"))
             if record.get("library") != {
                 "name": spec["library"],
                 "version": spec["library_version"],
@@ -852,6 +871,26 @@ def validate_repository(root: Path, release: bool = False) -> list[str]:
         for path in sorted(set(sums) - manifest_paths):
             errors.append(
                 f"SHA256SUMS.fid lists {path}, not present in catalog/manifest.toml"
+            )
+
+    lock_path = root / "catalog" / "frozen-fid.lock"
+    if not lock_path.exists():
+        errors.append("missing catalog/frozen-fid.lock")
+    else:
+        lock = load_toml(lock_path)
+        sums_path = root / "SHA256SUMS.fid"
+        if sums_path.is_file():
+            sums_sha = _sha256_file(sums_path)
+            if lock.get("sha256sums_sha256") != sums_sha:
+                errors.append(
+                    "legacy FID corpus is frozen: SHA256SUMS.fid changed; "
+                    "new data must go to FunctionDB"
+                )
+        table_count = sum(len(dataset.get("table", [])) for dataset in datasets)
+        if lock.get("dataset_count") != len(datasets) or lock.get("table_count") != table_count:
+            errors.append(
+                "legacy FID corpus is frozen: dataset/table count differs from "
+                "catalog/frozen-fid.lock"
             )
 
     _validate_sources(root, provenance_records, datasets, errors)

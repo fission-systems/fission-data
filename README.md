@@ -61,12 +61,14 @@ catalog/functions.toml                       generated FunctionDB dataset invent
 catalog/provenance.toml                      upstream, status and provenance per dataset family
 catalog/licenses.toml                        license records referenced by provenance
 catalog/sources.toml                         pinned upstream inputs and build toolchains
+catalog/frozen-fid.lock                      legacy FID freeze guard
 licenses/                                    upstream license texts
 schemas/                                     public JSON Schemas for catalog and FunctionDB records
 tools/                                       catalog generator, validator, source fetcher, rebuilders
 scripts/functiondb-build.sh                  builds FunctionDB in the pinned container
 tests/                                       validator tests
-docs/                                        architecture, FunctionDB, data policy, reproducibility, roadmap
+docs/                                        architecture, FunctionDB, data model, policy, reproducibility, roadmap
+benchmarks/                                  FunctionDB effectiveness evaluation and report
 ```
 
 Each `.fpk` carries a SHA-256 of its payload in its header. Fission's test
@@ -111,9 +113,11 @@ scripts/functiondb-build.sh
 python3 tools/generate_catalog.py
 ```
 
-See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md) and
-[`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) for the full steps.
-`.github/workflows/reproducibility.yml` runs both rebuilds automatically.
+See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md),
+[`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) and
+[`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) for the full steps and data model.
+`.github/workflows/reproducibility.yml` runs both rebuilds automatically, and
+`.github/workflows/evaluate.yml` runs the effectiveness evaluation.
 
 ## Releases
 
@@ -131,10 +135,11 @@ Pushing a tag `functiondb-<n>` runs `.github/workflows/functiondb-release.yml`,
 which depends on the same reproducibility gate and builds two deterministic
 archives plus their `.sha256` files:
 
-- `fission-functiondb-<n>.tar.gz`: installer-compatible bundle with
-  `signatures/functions/`, `SHA256SUMS.functions` and `NOTICE`;
-- `fission-functiondb-<n>-metadata.tar.gz`: JSONL sources, catalogs, schemas,
-  license texts and docs for other consumers.
+- `fission-functiondb-<n>.tar.gz`: runtime-only installer-compatible bundle
+  with `signatures/functions/**/functions.fpk`, `SHA256SUMS.functions` and
+  `NOTICE`;
+- `fission-functiondb-<n>-metadata.tar.gz`: JSONL sources, FPK, stats,
+  catalogs, schemas, license texts and docs for other consumers.
 
 No `functiondb-*` release has been cut yet; see
 [`docs/STATUS.md`](docs/STATUS.md) and

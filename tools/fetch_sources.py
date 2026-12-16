@@ -209,9 +209,24 @@ def main() -> int:
         default=None,
         help="directory for downloaded upstream archives (default: DEST/.cache)",
     )
+    parser.add_argument(
+        "--source-kind",
+        action="append",
+        default=None,
+        help="fetch only sources of this kind (repeatable), e.g. source-archive",
+    )
     args = parser.parse_args()
 
     document = load_toml(args.root / "catalog" / "sources.toml")
+    selected_sources = [
+        source
+        for source in document["source"]
+        if args.source_kind is None or source["kind"] in args.source_kind
+    ]
+    selected_ids = {source["id"] for source in selected_sources}
+    selected_inputs = [
+        item for item in document["input"] if item["source"] in selected_ids
+    ]
     dest = args.dest.resolve()
     cache_dir = (
         args.archive_cache.resolve()
@@ -222,10 +237,10 @@ def main() -> int:
     cache_dir.mkdir(parents=True, exist_ok=True)
 
     inputs_by_source: dict[str, list[dict]] = {}
-    for item in document["input"]:
+    for item in selected_inputs:
         inputs_by_source.setdefault(item["source"], []).append(item)
 
-    for source in document["source"]:
+    for source in selected_sources:
         source_id = source["id"]
         inputs = inputs_by_source.get(source_id, [])
         if source["kind"] == "raw-files":
@@ -237,13 +252,13 @@ def main() -> int:
         else:
             raise ValueError(f"unknown source kind {source['kind']!r}")
 
-    expected = len(document["input"])
+    expected = len(selected_inputs)
     fetched = {p.stem for p in dest.glob("*.fidbf")}
-    wanted = {item["dataset"].split("/", 1)[1] for item in document["input"]}
+    wanted = {item["dataset"].split("/", 1)[1] for item in selected_inputs}
     missing = sorted(wanted - fetched)
     if missing:
         raise RuntimeError(f"missing fetched inputs: {missing}")
-    archives = [source for source in document["source"] if source["kind"] == "source-archive"]
+    archives = [source for source in selected_sources if source["kind"] == "source-archive"]
     print(
         f"ok: {expected} inputs and {len(archives)} source archive(s) "
         f"fetched and verified in {dest}"

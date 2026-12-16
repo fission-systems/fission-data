@@ -181,6 +181,17 @@ class RepositoryValidationTests(unittest.TestCase):
             errors,
         )
 
+    def test_frozen_fid_policy_detects_checksum_changes(self) -> None:
+        tmp, root = self._temp_root()
+        self.addCleanup(tmp.cleanup)
+        sums = root / "SHA256SUMS.fid"
+        text = sums.read_text(encoding="utf-8")
+        sums.write_text(text + "\n", encoding="utf-8")
+        errors = validate_repository(root)
+        self.assertTrue(
+            any("legacy FID corpus is frozen" in error for error in errors), errors
+        )
+
     def test_functiondb_stats_tamper_is_detected(self) -> None:
         tmp, root = self._temp_root()
         self.addCleanup(tmp.cleanup)

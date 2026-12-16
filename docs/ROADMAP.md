@@ -48,7 +48,14 @@ collection.
       unwind/function-size information
 - [ ] Expand FunctionDB to more libraries and architectures (glibc, musl,
       LLVM libc, Rust std, Go runtime)
-- [ ] Define TypeDB records for structs, enums and function prototypes
+- [x] Define cross-database identity and TypeDB record model
+      (`docs/DATA_MODEL.md`)
+- [ ] Implement TypeDB extraction and datasets for structs, enums and
+      function prototypes
+- [x] Enforce legacy FID freeze with a CI lock file
+- [x] Run effectiveness evaluation in a dedicated CI workflow
+- [x] Ship only FPK tables in the runtime FunctionDB bundle; JSONL/stats stay
+      in the metadata bundle
 - [ ] Add standalone accuracy evaluation for data quality (not FreshBench
       evaluation)
 - [ ] Keep ProvenanceDB as a required part of every new dataset

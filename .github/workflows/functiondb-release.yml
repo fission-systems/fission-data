@@ -22,8 +22,16 @@ jobs:
         run: |
           set -euo pipefail
           staging=$(mktemp -d)
-          mkdir -p "$staging/signatures"
-          cp -R databases/functions "$staging/signatures/functions"
+          mkdir -p "$staging/signatures/functions"
+          (
+            cd databases/functions
+            find . -type f -name 'functions.fpk' -print0 | LC_ALL=C sort -z |
+              while IFS= read -r -d '' file; do
+                rel=${file#./}
+                mkdir -p "$staging/signatures/functions/$(dirname "$rel")"
+                cp "$file" "$staging/signatures/functions/$rel"
+              done
+          )
           (
             cd "$staging/signatures/functions"
             find . -type f | LC_ALL=C sort | while IFS= read -r file; do

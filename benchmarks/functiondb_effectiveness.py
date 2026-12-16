@@ -63,8 +63,10 @@ def sha256_file(path: Path) -> str:
 
 
 def build_zlib_binaries(
-    root: Path, archive: Path, optimization: str
+    root: Path, archive: Path, optimization: str, dataset: dict
 ) -> tuple[Path, Path, Path]:
+    if dataset["library"] != "zlib":
+        raise ValueError(f"unsupported zlib adapter for {dataset['library']}")
     sources = load_toml(root / "catalog" / "sources.toml")
     toolchain = sources["toolchain"]
     source = next(item for item in sources["source"] if item["id"] == "zlib-1.3.1")
@@ -124,6 +126,11 @@ strip zlib-functiondb-{optimization}-stripped
     return unstripped, stripped, symbols
 
 
+BUILD_ADAPTERS = {
+    "zlib": build_zlib_binaries,
+}
+
+
 def parse_elf_functions(binary: Path) -> dict[str, set[int]]:
     output = subprocess.check_output(["readelf", "-sW", str(binary)], text=True)
     by_name: dict[str, set[int]] = defaultdict(set)
@@ -155,18 +162,13 @@ def run_cli(cli: Path, root: Path, args: list[str]) -> subprocess.CompletedProce
 def evaluate_variant(
     root: Path,
     cli: Path,
+    dataset: dict,
     optimization: str,
     unstripped: Path,
     stripped: Path,
     symbol_names_path: Path,
     enable_decomp: bool,
 ) -> dict:
-    functions = load_toml(root / "catalog" / "functions.toml")
-    dataset = next(
-        item
-        for item in functions["dataset"]
-        if item["optimization"] == optimization
-    )
     jsonl = root / dataset["jsonl_path"]
     dataset_names = {
         json.loads(line)["symbol"]
@@ -262,6 +264,9 @@ def evaluate_variant(
         else 0.0
     )
     report = {
+        "library": dataset["library"],
+        "library_version": dataset["library_version"],
+        "platform": dataset["platform"],
         "optimization": optimization,
         "ground_truth": {
             "object_symbol_names": len(object_names),
@@ -372,6 +377,11 @@ def main() -> int:
         help="pinned zlib-1.3.1.tar.gz (default: ROOT/upstream/inputs/...)",
     )
     parser.add_argument(
+        "--datasets",
+        default=None,
+        help="comma-separated library/version selectors (default: all FunctionDB datasets with adapters)",
+    )
+    parser.add_argument(
         "--variants",
         default="O0,O2,Os",
         help="comma-separated optimization variants (default: O0,O2,Os)",
@@ -381,55 +391,103 @@ def main() -> int:
         action="store_true",
         help="only run identify; skip decomp --all",
     )
+    parser.add_argument(
+        "--require-strict-precision",
+        action="store_true",
+        help="fail unless strict candidate precision is 1.0 (ambiguous aliases lower it)",
+    )
     parser.add_argument("--report", type=Path, default=None, help="write JSON report here")
     args = parser.parse_args()
     root = args.root.resolve()
     archive = args.archive or (root / "upstream" / "inputs" / "zlib-1.3.1.tar.gz")
     variants = [item.strip() for item in args.variants.split(",") if item.strip()]
+    functions = load_toml(root / "catalog" / "functions.toml")
+    dataset_groups: dict[tuple[str, str, str], list[dict]] = {}
+    for dataset in functions["dataset"]:
+        key = (dataset["library"], dataset["library_version"], dataset["platform"])
+        dataset_groups.setdefault(key, []).append(dataset)
+    selectors = (
+        {item.strip() for item in args.datasets.split(",") if item.strip()}
+        if args.datasets
+        else None
+    )
+    selected_groups = [
+        datasets
+        for (library, version, _platform), datasets in sorted(dataset_groups.items())
+        if selectors is None or f"{library}/{version}" in selectors
+    ]
+    if not selected_groups:
+        raise SystemExit("no FunctionDB dataset matched --datasets")
     reports = []
     work_dirs = []
     try:
-        for optimization in variants:
-            unstripped, stripped, symbols = build_zlib_binaries(
-                root, archive, optimization
-            )
-            work_dirs.append(unstripped.parent)
-            report = evaluate_variant(
-                root,
-                args.fission_cli.resolve(),
-                optimization,
-                unstripped,
-                stripped,
-                symbols,
-                enable_decomp=not args.skip_decomp,
-            )
-            reports.append(report)
+        for group in selected_groups:
+            library = group[0]["library"]
+            adapter = BUILD_ADAPTERS.get(library)
+            if adapter is None:
+                raise SystemExit(
+                    f"no benchmark build adapter for library {library!r}; "
+                    f"add one to BUILD_ADAPTERS"
+                )
+            for optimization in variants:
+                dataset = next(
+                    (item for item in group if item["optimization"] == optimization),
+                    None,
+                )
+                if dataset is None:
+                    raise SystemExit(
+                        f"no FunctionDB dataset for {library} {optimization}"
+                    )
+                unstripped, stripped, symbols = adapter(
+                    root, archive, optimization, dataset
+                )
+                work_dirs.append(unstripped.parent)
+                report = evaluate_variant(
+                    root,
+                    args.fission_cli.resolve(),
+                    dataset,
+                    optimization,
+                    unstripped,
+                    stripped,
+                    symbols,
+                    enable_decomp=not args.skip_decomp,
+                )
+                reports.append(report)
+        identify_recall_pass = all(
+            item["identify"]["recall"] == 1.0
+            and item["identify"]["unexpected_false_positive_addresses"] == 0
+            for item in reports
+        )
+        identify_strict_precision_pass = all(
+            item["identify"]["precision"] == 1.0 for item in reports
+        )
+        decompiler_naming_pass = all(
+            item.get("decompiler", {}).get("wrong_names", 0) == 0
+            and item.get("decompiler", {}).get("restored_names", 0)
+            == item.get("decompiler", {}).get("expected_restorable_addresses", 0)
+            for item in reports
+        )
         output = {
             "schema_version": 1,
             "variants": reports,
-            "all_identify_perfect": all(
-                item["identify"]["recall"] == 1.0
-                and item["identify"]["unexpected_false_positive_addresses"] == 0
-                for item in reports
-            ),
-            "all_decompiler_perfect": all(
-                item.get("decompiler", {}).get("wrong_names", 0) == 0
-                and item.get("decompiler", {}).get("restored_names", 0)
-                == item.get("decompiler", {}).get("expected_restorable_addresses", 0)
-                for item in reports
-            ),
+            "checks": {
+                "identify_recall_pass": identify_recall_pass,
+                "identify_strict_precision_pass": identify_strict_precision_pass,
+                "decompiler_naming_pass": (args.skip_decomp or decompiler_naming_pass),
+                "strict_precision_required": args.require_strict_precision,
+                "overall_pass": (
+                    identify_recall_pass
+                    and (args.skip_decomp or decompiler_naming_pass)
+                    and (not args.require_strict_precision or identify_strict_precision_pass)
+                ),
+            },
         }
         text = json.dumps(output, indent=2, sort_keys=True)
         print(text)
         if args.report:
             args.report.parent.mkdir(parents=True, exist_ok=True)
             args.report.write_text(text + "\n", encoding="utf-8")
-        return (
-            0
-            if output["all_identify_perfect"]
-            and (args.skip_decomp or output["all_decompiler_perfect"])
-            else 1
-        )
+        return 0 if output["checks"]["overall_pass"] else 1
     finally:
         for directory in work_dirs:
             shutil.rmtree(directory, ignore_errors=True)

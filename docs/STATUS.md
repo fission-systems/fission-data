@@ -12,7 +12,10 @@ separately so documentation does not overstate what is available.
 | Fission FunctionDB reader + `identify` | yes | Fission PR #2564 | no | n/a |
 | FunctionDB decompiler naming | yes | Fission PR #2564 | no | n/a |
 | Effectiveness benchmark | yes | yes | n/a | n/a |
-| TypeDB | no | no | no | no |
+| Effectiveness evaluation CI | yes (`evaluate.yml`) | pending PR | n/a | n/a |
+| FID freeze CI lock | yes (`catalog/frozen-fid.lock`) | pending PR | n/a | n/a |
+| Cross-database identity model | yes (`docs/DATA_MODEL.md`) | pending PR | n/a | n/a |
+| TypeDB | design model only | no | no | no |
 | SemanticDB | no | no | no | no |
 
 ## Legacy FID freeze

@@ -17,6 +17,7 @@
         "fission_crate",
         "packer_binary",
         "rust_version",
+        "function_consumer_fission_commit",
         "function_toolchain_image",
         "function_toolchain_platform"
       ],
@@ -29,6 +30,10 @@
         "fission_crate": { "type": "string", "minLength": 1 },
         "packer_binary": { "type": "string", "minLength": 1 },
         "rust_version": { "type": "string", "minLength": 1 },
+        "function_consumer_fission_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
         "function_toolchain_image": {
           "type": "string",
           "pattern": ".*@sha256:[0-9a-f]{64}$"

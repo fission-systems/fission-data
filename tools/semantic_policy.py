@@ -70,11 +70,9 @@ def provably_disjoint(a: dict, b: dict) -> bool:
         and set(scope_a["platforms"]).isdisjoint(scope_b["platforms"])
     ):
         return True
-    if (
-        scope_a["build_conditions"]
-        and scope_b["build_conditions"]
-        and set(scope_a["build_conditions"]).isdisjoint(scope_b["build_conditions"])
-    ):
+    # build_conditions name an exact build configuration ([] = the default
+    # configuration), so different sets never describe the same binary.
+    if set(scope_a["build_conditions"]) != set(scope_b["build_conditions"]):
         return True
     if a.get("condition") is None or b.get("condition") is None:
         return False
@@ -90,7 +88,7 @@ def scope_covers(outer: dict | None, inner: dict) -> bool:
         return False
     if not set(inner["platforms"]) <= set(outer["platforms"]):
         return False
-    if not set(outer["build_conditions"]) <= set(inner["build_conditions"]):
+    if set(outer["build_conditions"]) != set(inner["build_conditions"]):
         return False
     return outer["inputs"] == "all" or inner["inputs"] == "condition"
 

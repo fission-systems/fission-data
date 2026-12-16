@@ -85,6 +85,23 @@ class VocabularyTests(unittest.TestCase):
             "semantic:zlib:1.3.1:deflateInit_#effects.allocation/heap@status_ok",
         )
 
+    def test_fact_id_includes_build_configuration(self) -> None:
+        fact = {
+            "predicate": "effects.global_state_write",
+            "value": "global",
+            "condition": None,
+            "scope": {"inputs": "all", "platforms": ["linux-x86_64"], "build_conditions": ["zlib.z_solo", "zlib.dynamic_crc_table"]},
+        }
+        self.assertEqual(
+            fact_id("semantic:zlib:1.3.1:crc32", fact),
+            "semantic:zlib:1.3.1:crc32#effects.global_state_write/global~zlib.dynamic_crc_table+zlib.z_solo",
+        )
+        fact["scope"]["build_conditions"] = []
+        self.assertEqual(
+            fact_id("semantic:zlib:1.3.1:crc32", fact),
+            "semantic:zlib:1.3.1:crc32#effects.global_state_write/global",
+        )
+
     def test_memory_and_contract_targets(self) -> None:
         memory = {
             "predicate": "memory.writes",

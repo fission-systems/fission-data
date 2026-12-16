@@ -215,6 +215,9 @@ def fact_id(semantic_id: str, fact: dict) -> str:
     result = f"{semantic_id}#{fact_key(fact)}"
     if fact.get("condition") is not None:
         result += f"@{fact['condition_tag']}"
+    configuration = sorted((fact.get("scope") or {}).get("build_conditions") or [])
+    if configuration:
+        result += "~" + "+".join(configuration)
     return result
 
 

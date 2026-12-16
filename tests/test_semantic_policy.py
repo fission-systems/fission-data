@@ -129,6 +129,14 @@ class DisjointnessTests(unittest.TestCase):
         b = make_fact("effects.allocation", "never", "heap", platforms=("windows-x86_64",))
         self.assertTrue(provably_disjoint(a, b))
 
+    def test_different_build_configurations_are_disjoint(self) -> None:
+        a = make_fact("effects.global_state_write", "never", "global")
+        b = make_fact("effects.global_state_write", "must", "global")
+        b["scope"]["build_conditions"] = ["zlib.dynamic_crc_table"]
+        self.assertTrue(provably_disjoint(a, b))
+        derive_verification([a, b], [], resolved=True)
+        self.assertEqual(a["verification"]["status"], "unverified")
+
     def test_unconditional_overlaps_conditional(self) -> None:
         a = make_fact("effects.allocation", "never", "heap")
         b = make_fact("effects.allocation", "must", "heap", cond("return", "eq", "Z_OK"), "ok")
@@ -246,6 +254,8 @@ class AnalysisUseTests(unittest.TestCase):
         fact["verification"]["scope"] = dict(fact["scope"])
         self.assertEqual(analysis_use(fact, resolved=True), "scoped")
         fact["verification"]["scope"] = dict(fact["scope"], platforms=["windows-x86_64"])
+        self.assertEqual(analysis_use(fact, resolved=True), "blocked")
+        fact["verification"]["scope"] = dict(fact["scope"], build_conditions=["zlib.z_solo"])
         self.assertEqual(analysis_use(fact, resolved=True), "blocked")
 
 

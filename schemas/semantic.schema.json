@@ -220,7 +220,7 @@
           },
           "fact_id": {
             "type": "string",
-            "pattern": "^semantic:[^#]+#[a-z_]+\\.[a-z_]+(/[^@]+)?(@[a-z0-9_]+)?$"
+            "pattern": "^semantic:[^#]+#[a-z_]+\\.[a-z_]+(/[^@~]+)?(@[a-z0-9_]+)?(~[a-z0-9_.+]+)?$"
           },
           "fact_sha256": {
             "$ref": "#/$defs/sha256"

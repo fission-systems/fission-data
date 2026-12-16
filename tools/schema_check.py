@@ -26,6 +26,7 @@ from catalog import load_toml
 SCHEMA_TARGETS = {
     "catalog/manifest.toml": "schemas/manifest.schema.json",
     "catalog/functions.toml": "schemas/functions.schema.json",
+    "catalog/types.toml": "schemas/types.schema.json",
     "catalog/provenance.toml": "schemas/provenance.schema.json",
     "catalog/licenses.toml": "schemas/license.schema.json",
     "catalog/sources.toml": "schemas/sources.schema.json",

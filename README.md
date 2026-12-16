@@ -14,7 +14,11 @@ and native analysis knowledge. It currently contains:
   Linux x86_64 GCC 13.3.0 toolchain at `O0`, `O2` and `Os`, consumed by
   Fission's `identify` and `decomp` paths (100% identify recall on stripped
   O0/O2/Os binaries and automatic decompiler naming with zero wrong names;
-  see [`docs/FISSION_INTEGRATION.md`](docs/FISSION_INTEGRATION.md)).
+  see [`docs/FISSION_INTEGRATION.md`](docs/FISSION_INTEGRATION.md));
+- **TypeDB** datasets from the same pinned zlib DWARF at `O0`/`O2`/`Os`,
+  covering named structs/unions, typedefs, enums and function prototypes with
+  structural/layout hashes and FunctionDB cross-references
+  ([`docs/TYPEDB.md`](docs/TYPEDB.md)).
 
 The legacy FID corpus is **frozen** as a compatibility resource: existing
 data and `fid-1` stay available, but new data goes to native FunctionDB. See
@@ -54,10 +58,13 @@ explicit `--resource-root` still takes precedence.
 signatures/fid/<stem>.{fn,lib,rel,dom}.fpk   packed FID tables (fission-signatures FPK format)
 SHA256SUMS.fid                               per-file digests of the above
 source/fid/                                  Ghidra's notes and common-symbol lists
-databases/functions/<library>/<version>/<target>/<opt>/functions.{jsonl,fpk}
+databases/functions/<library>/<version>/<target>/<opt>/functions.{jsonl,fpk,stats.json}
                                              native FunctionDB records and FPK tables
+databases/types/<library>/<version>/<target>/<opt>/types.{jsonl,fpk,stats.json}
+                                             native TypeDB records and FPK tables
 catalog/manifest.toml                        generated FID dataset/table inventory with hashes
 catalog/functions.toml                       generated FunctionDB dataset inventory with hashes
+catalog/types.toml                           generated TypeDB dataset inventory with hashes
 catalog/provenance.toml                      upstream, status and provenance per dataset family
 catalog/licenses.toml                        license records referenced by provenance
 catalog/sources.toml                         pinned upstream inputs and build toolchains
@@ -66,6 +73,7 @@ licenses/                                    upstream license texts
 schemas/                                     public JSON Schemas for catalog and FunctionDB records
 tools/                                       catalog generator, validator, source fetcher, rebuilders
 scripts/functiondb-build.sh                  builds FunctionDB in the pinned container
+scripts/typedb-build.sh                      builds TypeDB in the pinned container
 tests/                                       validator tests
 docs/                                        architecture, FunctionDB, data model, policy, reproducibility, roadmap
 benchmarks/                                  FunctionDB effectiveness evaluation and report
@@ -110,6 +118,7 @@ the pinned `gcc:13.3.0` container:
 ```sh
 python3 tools/fetch_sources.py --dest upstream/inputs
 scripts/functiondb-build.sh
+scripts/typedb-build.sh
 python3 tools/generate_catalog.py
 ```
 

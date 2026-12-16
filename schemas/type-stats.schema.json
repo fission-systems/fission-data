@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fission-systems/fission-data/schemas/type-stats.schema.json",
+  "title": "fission-data TypeDB extraction statistics",
+  "description": "Per-dataset collection-scope statistics written beside types.jsonl as types.stats.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "dataset",
+    "objects_total",
+    "types_emitted",
+    "duplicates_merged",
+    "by_kind",
+    "skipped_anonymous",
+    "skipped_external_file",
+    "skipped_missing_source",
+    "skipped_forward_declaration",
+    "skipped_non_library_subprogram",
+    "unresolved_type_refs",
+    "by_object"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "dataset": {
+      "type": "string",
+      "pattern": "^types/[a-z0-9._-]+/[^/]+/[^/]+/[^/]+$"
+    },
+    "objects_total": { "type": "integer", "minimum": 1 },
+    "types_emitted": { "type": "integer", "minimum": 1 },
+    "duplicates_merged": { "type": "integer", "minimum": 0 },
+    "by_kind": {
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "skipped_anonymous": { "type": "integer", "minimum": 0 },
+    "skipped_external_file": { "type": "integer", "minimum": 0 },
+    "skipped_missing_source": { "type": "integer", "minimum": 0 },
+    "skipped_forward_declaration": { "type": "integer", "minimum": 0 },
+    "skipped_non_library_subprogram": { "type": "integer", "minimum": 0 },
+    "unresolved_type_refs": { "type": "integer", "minimum": 0 },
+    "by_object": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "object",
+          "named_types_total",
+          "named_types_emitted",
+          "skipped_anonymous",
+          "skipped_external_file",
+          "skipped_missing_source",
+          "skipped_forward_declaration",
+          "skipped_non_library_subprogram",
+          "unresolved_type_refs"
+        ],
+        "properties": {
+          "object": { "type": "string", "minLength": 1 },
+          "named_types_total": { "type": "integer", "minimum": 0 },
+          "named_types_emitted": { "type": "integer", "minimum": 0 },
+          "skipped_anonymous": { "type": "integer", "minimum": 0 },
+          "skipped_external_file": { "type": "integer", "minimum": 0 },
+          "skipped_missing_source": { "type": "integer", "minimum": 0 },
+          "skipped_forward_declaration": { "type": "integer", "minimum": 0 },
+          "skipped_non_library_subprogram": { "type": "integer", "minimum": 0 },
+          "unresolved_type_refs": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

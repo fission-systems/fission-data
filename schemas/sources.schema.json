@@ -60,6 +60,10 @@
     "function_build": {
       "type": "array",
       "items": { "$ref": "#/$defs/functionBuild" }
+    },
+    "type_build": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/typeBuild" }
     }
   },
   "$defs": {
@@ -153,6 +157,59 @@
         },
         "bytes": { "type": "integer", "minimum": 1 },
         "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "typeBuild": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "source",
+        "function_dataset",
+        "library",
+        "library_version",
+        "platform",
+        "compiler",
+        "compiler_version",
+        "optimization",
+        "flags",
+        "toolchain_image",
+        "jsonl",
+        "fpk"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^types/[a-z0-9._-]+/[^/]+/[^/]+/[^/]+$"
+        },
+        "source": { "type": "string" },
+        "function_dataset": {
+          "type": "string",
+          "pattern": "^functions/.+$"
+        },
+        "library": { "type": "string", "minLength": 1 },
+        "library_version": { "type": "string", "minLength": 1 },
+        "platform": { "enum": ["linux-x86_64"] },
+        "compiler": { "type": "string", "minLength": 1 },
+        "compiler_version": { "type": "string", "minLength": 1 },
+        "optimization": { "enum": ["O0", "O1", "O2", "O3", "Os", "Oz"] },
+        "flags": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "toolchain_image": {
+          "type": "string",
+          "pattern": ".*@sha256:[0-9a-f]{64}$"
+        },
+        "jsonl": {
+          "type": "string",
+          "pattern": "^databases/types/.+/types\\.jsonl$"
+        },
+        "fpk": {
+          "type": "string",
+          "pattern": "^databases/types/.+/types\\.fpk$"
+        }
       }
     },
     "functionBuild": {

@@ -50,8 +50,8 @@ collection.
       LLVM libc, Rust std, Go runtime)
 - [x] Define cross-database identity and TypeDB record model
       (`docs/DATA_MODEL.md`)
-- [ ] Implement TypeDB extraction and datasets for structs, enums and
-      function prototypes
+- [x] Implement TypeDB extraction and first datasets for structs, typedefs,
+      enums and function prototypes (zlib 1.3.1 O0/O2/Os)
 - [x] Enforce legacy FID freeze with a CI lock file
 - [x] Run effectiveness evaluation in a dedicated CI workflow
 - [x] Ship only FPK tables in the runtime FunctionDB bundle; JSONL/stats stay

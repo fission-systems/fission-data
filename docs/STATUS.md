@@ -15,7 +15,7 @@ separately so documentation does not overstate what is available.
 | Effectiveness evaluation CI | yes (`evaluate.yml`) | pending PR | n/a | n/a |
 | FID freeze CI lock | yes (`catalog/frozen-fid.lock`) | pending PR | n/a | n/a |
 | Cross-database identity model | yes (`docs/DATA_MODEL.md`) | pending PR | n/a | n/a |
-| TypeDB | design model only | no | no | no |
+| TypeDB (zlib 1.3.1 O0/O2/Os) | yes | pending PR | no | no |
 | SemanticDB | no | no | no | no |
 
 ## Legacy FID freeze

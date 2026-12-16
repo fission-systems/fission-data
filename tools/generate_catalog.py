@@ -11,9 +11,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog import (  # noqa: E402
     build_function_catalog,
     build_manifest,
+    build_type_catalog,
     load_toml,
     render_function_catalog,
     render_manifest,
+    render_type_catalog,
 )
 
 
@@ -42,6 +44,15 @@ def main() -> int:
         f"wrote {functions_path.relative_to(root)}: "
         f"{len(functions['dataset'])} FunctionDB datasets, "
         f"{sum(d['jsonl_records'] for d in functions['dataset'])} JSONL records"
+    )
+
+    types = build_type_catalog(root, sources, provenance_by_id)
+    types_path = root / "catalog" / "types.toml"
+    types_path.write_text(render_type_catalog(types), encoding="utf-8")
+    print(
+        f"wrote {types_path.relative_to(root)}: "
+        f"{len(types['dataset'])} TypeDB datasets, "
+        f"{sum(d['jsonl_records'] for d in types['dataset'])} JSONL records"
     )
     return 0
 

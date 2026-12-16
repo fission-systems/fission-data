@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fission-systems/fission-data/schemas/types.schema.json",
+  "title": "fission-data TypeDB catalog (catalog/types.toml data model)",
+  "description": "The canonical file is TOML; this schema describes its data model.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "dataset"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "dataset": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/dataset" }
+    }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "dataset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "library",
+        "library_version",
+        "platform",
+        "compiler",
+        "compiler_version",
+        "optimization",
+        "flags",
+        "toolchain_image",
+        "function_dataset",
+        "provenance",
+        "license",
+        "jsonl_path",
+        "jsonl_bytes",
+        "jsonl_sha256",
+        "jsonl_records",
+        "stats_path",
+        "stats_bytes",
+        "stats_sha256",
+        "fpk_path",
+        "fpk_bytes",
+        "fpk_sha256",
+        "fpk_payload_sha256",
+        "fpk_records",
+        "fpk_kind",
+        "fpk_codec"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^types/[a-z0-9._-]+/[^/]+/[^/]+/[^/]+$"
+        },
+        "kind": { "enum": ["fission.type"] },
+        "library": { "type": "string", "minLength": 1 },
+        "library_version": { "type": "string", "minLength": 1 },
+        "platform": { "enum": ["linux-x86_64"] },
+        "compiler": { "type": "string", "minLength": 1 },
+        "compiler_version": { "type": "string", "minLength": 1 },
+        "optimization": { "enum": ["O0", "O1", "O2", "O3", "Os", "Oz"] },
+        "flags": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "toolchain_image": {
+          "type": "string",
+          "pattern": ".*@sha256:[0-9a-f]{64}$"
+        },
+        "function_dataset": {
+          "type": "string",
+          "pattern": "^functions/.+$"
+        },
+        "provenance": { "type": "string", "minLength": 1 },
+        "license": { "type": "string", "minLength": 1 },
+        "jsonl_path": {
+          "type": "string",
+          "pattern": "^databases/types/.+/types\\.jsonl$"
+        },
+        "jsonl_bytes": { "type": "integer", "minimum": 1 },
+        "jsonl_sha256": { "$ref": "#/$defs/sha256" },
+        "jsonl_records": { "type": "integer", "minimum": 1 },
+        "stats_path": {
+          "type": "string",
+          "pattern": "^databases/types/.+/types\\.stats\\.json$"
+        },
+        "stats_bytes": { "type": "integer", "minimum": 1 },
+        "stats_sha256": { "$ref": "#/$defs/sha256" },
+        "fpk_path": {
+          "type": "string",
+          "pattern": "^databases/types/.+/types\\.fpk$"
+        },
+        "fpk_bytes": { "type": "integer", "minimum": 72 },
+        "fpk_sha256": { "$ref": "#/$defs/sha256" },
+        "fpk_payload_sha256": { "$ref": "#/$defs/sha256" },
+        "fpk_records": { "type": "integer", "minimum": 1 },
+        "fpk_kind": { "const": 21 },
+        "fpk_codec": { "const": 1 }
+      }
+    }
+  }
+}

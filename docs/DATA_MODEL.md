@@ -23,11 +23,10 @@ do not depend on the optimization level:
   for TypeDB; `<kind>` is one of `struct`, `enum`, `union`, `typedef`,
   `prototype`, `alias`)
 
-Type records will reference FunctionDB entries through `function_ids`
-(or `function_id` in `function_pointer`/prototype roles) using the same
-`function:` namespace.
+Type records reference FunctionDB entries through `associated_function_ids`
+using the same `function:` namespace.
 
-## TypeDB record contract (planned)
+## TypeDB record contract (implemented for zlib 1.3.1)
 
 TypeDB records are JSONL with the same envelope as FunctionDB records:
 

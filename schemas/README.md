@@ -7,7 +7,9 @@ The canonical catalog files are TOML:
 - [`catalog/licenses.toml`](../catalog/licenses.toml) — license records referenced by provenance
 - [`catalog/sources.toml`](../catalog/sources.toml) — pinned upstream inputs and build toolchains
 - [`catalog/functions.toml`](../catalog/functions.toml) — generated FunctionDB dataset inventory
+- [`catalog/types.toml`](../catalog/types.toml) — generated TypeDB dataset inventory
 - `databases/functions/.../functions.jsonl` — FunctionDB records
+- `databases/types/.../types.jsonl` — TypeDB records
 
 The JSON Schemas in this directory describe the same data models for external
 tools and for future JSON/JSONL exports. They are documentation and interchange
@@ -20,6 +22,9 @@ standard library.
 | [`functions.schema.json`](functions.schema.json) | `catalog/functions.toml` |
 | [`function.schema.json`](function.schema.json) | one FunctionDB JSONL record |
 | [`function-stats.schema.json`](function-stats.schema.json) | `functions.stats.json` extraction statistics |
+| [`types.schema.json`](types.schema.json) | `catalog/types.toml` |
+| [`type.schema.json`](type.schema.json) | one TypeDB JSONL record |
+| [`type-stats.schema.json`](type-stats.schema.json) | `types.stats.json` extraction statistics |
 | [`provenance.schema.json`](provenance.schema.json) | `catalog/provenance.toml` |
 | [`license.schema.json`](license.schema.json) | `catalog/licenses.toml` |
 | [`sources.schema.json`](sources.schema.json) | `catalog/sources.toml` |

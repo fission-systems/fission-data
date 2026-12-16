@@ -5,24 +5,28 @@ Function ID databases (signatures/fid/)
 ----------------------------------------
 The tables are converted, record for record, from Ghidra `.fidb`/`.fidbf`
 Function ID databases by Fission's `pack_fid` (crates/fission-signatures in
-https://github.com/fission-systems/Fission). Validated against Ghidra 12.0.4.
-Per-dataset provenance and license status are recorded in
-catalog/manifest.toml, catalog/provenance.toml and catalog/licenses.toml.
+https://github.com/fission-systems/Fission, pinned at commit
+284ce5ac2a7a47ea520b0782328e6f38ccc24322). Per-dataset provenance, license
+status and pinned upstream input digests are recorded in
+catalog/manifest.toml, catalog/provenance.toml, catalog/licenses.toml and
+catalog/sources.toml.
 
 * vs2012_*, vs2015_*, vs2017_*, vs2019_*, vsOlder_* (MSVC runtime libraries):
-  shipped with Ghidra (https://github.com/NationalSecurityAgency/ghidra),
-  Apache License 2.0. source/fid/building_fid.txt and common_symbols_*.txt are
-  Ghidra's own notes on how they were built.
+  shipped with Ghidra 12.0.4 (https://github.com/NationalSecurityAgency/ghidra),
+  Apache License 2.0. Raw .fidbf inputs are pinned to the Ghidra 12.0.4 release
+  archive. source/fid/building_fid.txt and common_symbols_win32.txt /
+  common_symbols_win64.txt are Ghidra's own notes on how they were built.
 
 * gcc-*, libc-*, el6.*, el7.*, qt5-el7-*, sigmoid-openssl-*, libsodium-*,
   SDL-el-*, teskalabs-* (GCC/glibc per architecture, RHEL/CentOS libraries,
   Qt5, OpenSSL, libsodium, SDL, TeskaLabs):
-  community-built Ghidra FID databases. Every name matches a database in
-  https://github.com/threatrack/ghidra-fidb-repo (generated with
-  https://github.com/threatrack/ghidra-fid-generator, MIT). They were
-  previously redistributed in the Fission repository (utils/signatures/fid/).
-  Because they were generated from third-party packages under varying
-  licenses, their redistribution license is NOT yet confirmed and they are
-  marked NOASSERTION in the catalog. They are blocked from new releases until
-  provenance and license are resolved or they are removed. Report a provenance
-  correction as an issue.
+  from https://github.com/threatrack/ghidra-fidb-repo at commit
+  aaa36e3331d4b34a99741dcc8daec80d8e3acdeb, generated with
+  https://github.com/threatrack/ghidra-fid-generator at commit
+  950fc12b61491b3bdebc0cac59157c50ac6a2334. The upstream repository declares
+  the MIT license; the license text is at
+  licenses/threatrack-fidb-repo.LICENSE. Raw .fidb inputs are pinned by digest
+  in catalog/sources.toml.
+
+* source/fid/common_symbols_gcc_x86.txt and common_symbols_gcc_x64.txt are
+  Fission-authored helper notes, not Ghidra build inputs.

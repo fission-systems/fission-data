@@ -49,30 +49,62 @@ class RepositoryValidationTests(unittest.TestCase):
     def test_repository_is_consistent(self) -> None:
         self.assertEqual(validate_repository(ROOT), [])
 
-    def test_release_gate_blocks_unverified_legacy_data(self) -> None:
-        errors = validate_repository(ROOT, release=True)
+    def _temp_root(self) -> tuple[tempfile.TemporaryDirectory, Path]:
+        tmp = tempfile.TemporaryDirectory()
+        root = Path(tmp.name)
+        shutil.copytree(ROOT / "catalog", root / "catalog")
+        shutil.copytree(ROOT / "licenses", root / "licenses")
+        shutil.copy2(ROOT / "LICENSE", root / "LICENSE")
+        shutil.copy2(ROOT / "SHA256SUMS.fid", root / "SHA256SUMS.fid")
+        (root / "source").symlink_to(ROOT / "source", target_is_directory=True)
+        (root / "signatures").symlink_to(
+            ROOT / "signatures", target_is_directory=True
+        )
+        return tmp, root
+
+    def test_release_gate_accepts_verified_data(self) -> None:
+        self.assertEqual(validate_repository(ROOT, release=True), [])
+
+    def test_release_gate_blocks_unverified_provenance(self) -> None:
+        tmp, root = self._temp_root()
+        self.addCleanup(tmp.cleanup)
+        provenance = root / "catalog" / "provenance.toml"
+        text = provenance.read_text(encoding="utf-8")
+        provenance.write_text(
+            text.replace('status = "verified"', 'status = "identified"', 1),
+            encoding="utf-8",
+        )
+        errors = validate_repository(root, release=True)
         self.assertEqual(len(errors), 1)
-        self.assertIn("release policy: 47 dataset(s)", errors[0])
+        self.assertIn("release policy: 10 dataset(s)", errors[0])
 
     def test_tampered_manifest_is_detected(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            shutil.copytree(ROOT / "catalog", root / "catalog")
-            shutil.copy2(ROOT / "SHA256SUMS.fid", root / "SHA256SUMS.fid")
-            (root / "source").symlink_to(ROOT / "source", target_is_directory=True)
-            (root / "signatures").symlink_to(
-                ROOT / "signatures", target_is_directory=True
-            )
-            manifest = root / "catalog" / "manifest.toml"
-            text = manifest.read_text(encoding="utf-8")
-            manifest.write_text(
-                text.replace("bytes = 1153", "bytes = 1", 1), encoding="utf-8"
-            )
-            errors = validate_repository(root)
-            self.assertTrue(
-                any("bytes is 1, expected 1153" in error for error in errors),
-                errors,
-            )
+        tmp, root = self._temp_root()
+        self.addCleanup(tmp.cleanup)
+        manifest = root / "catalog" / "manifest.toml"
+        text = manifest.read_text(encoding="utf-8")
+        manifest.write_text(
+            text.replace("bytes = 1153", "bytes = 1", 1), encoding="utf-8"
+        )
+        errors = validate_repository(root)
+        self.assertTrue(
+            any("bytes is 1, expected 1153" in error for error in errors),
+            errors,
+        )
+
+    def test_missing_pinned_input_is_detected(self) -> None:
+        tmp, root = self._temp_root()
+        self.addCleanup(tmp.cleanup)
+        sources = root / "catalog" / "sources.toml"
+        text = sources.read_text(encoding="utf-8")
+        marker = 'dataset = "fid/SDL-el-x86.LE.32.default"\n'
+        start = text.index(marker)
+        sources.write_text(text[:start], encoding="utf-8")
+        errors = validate_repository(root)
+        self.assertTrue(
+            any("no pinned input for dataset" in error for error in errors),
+            errors,
+        )
 
 
 if __name__ == "__main__":

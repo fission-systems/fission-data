@@ -11,10 +11,13 @@ collection.
 - [x] Dependency-free FPK, checksum and catalog validator
 - [x] Validation CI on every push and pull request
 - [x] Release gate requiring verified provenance and license
-- [ ] Confirm or replace the 47 community FID datasets currently marked
-      `NOASSERTION`
-- [ ] Pin raw inputs and toolchain versions, and add a reproducibility workflow
-      that rebuilds FPK output from upstream inputs
+- [x] Confirm upstream and license for the 47 community FID datasets
+      (Threatrack FIDB repository, MIT) and record upstream license text
+- [x] Pin raw inputs and toolchain versions in `catalog/sources.toml`
+- [x] Add a reproducibility workflow that rebuilds all 228 FPK tables from
+      upstream inputs byte-for-byte
+- [ ] Extend reproducibility to rebuild upstream FID databases from their
+      source packages (currently begins from pinned `.fidb`/`.fidbf` artifacts)
 
 ## P1 — Native data construction (FunctionDB, TypeDB, ProvenanceDB)
 

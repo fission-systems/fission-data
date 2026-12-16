@@ -9,7 +9,7 @@ id = "fid/SDL-el-x86.LE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/SDL-el-x86.LE.32.default.dom.fpk"
@@ -56,7 +56,7 @@ id = "fid/SDL-el-x86.LE.64.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/SDL-el-x86.LE.64.default.dom.fpk"
@@ -103,7 +103,7 @@ id = "fid/el6.i686"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/el6.i686.dom.fpk"
@@ -150,7 +150,7 @@ id = "fid/el6.x86_64"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/el6.x86_64.dom.fpk"
@@ -197,7 +197,7 @@ id = "fid/el7.i686"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/el7.i686.dom.fpk"
@@ -244,7 +244,7 @@ id = "fid/el7.x86_64"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/el7.x86_64.dom.fpk"
@@ -291,7 +291,7 @@ id = "fid/gcc-68000.BE.32.Coldfire"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/gcc-68000.BE.32.Coldfire.dom.fpk"
@@ -338,7 +338,7 @@ id = "fid/gcc-AARCH64.LE.64.v8A"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/gcc-AARCH64.LE.64.v8A.dom.fpk"
@@ -385,7 +385,7 @@ id = "fid/gcc-ARM.LE.32.v8"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/gcc-ARM.LE.32.v8.dom.fpk"
@@ -432,7 +432,7 @@ id = "fid/gcc-MIPS.BE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/gcc-MIPS.BE.32.default.dom.fpk"
@@ -479,7 +479,7 @@ id = "fid/gcc-PowerPC.BE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/gcc-PowerPC.BE.32.default.dom.fpk"
@@ -526,7 +526,7 @@ id = "fid/gcc-PowerPC.BE.64.A2ALT"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/gcc-PowerPC.BE.64.A2ALT.dom.fpk"
@@ -573,7 +573,7 @@ id = "fid/gcc-SuperH4.BE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/gcc-SuperH4.BE.32.default.dom.fpk"
@@ -620,7 +620,7 @@ id = "fid/gcc-avr8.LE.16.extended"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/gcc-avr8.LE.16.extended.dom.fpk"
@@ -667,7 +667,7 @@ id = "fid/gcc-pa-risc.BE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/gcc-pa-risc.BE.32.default.dom.fpk"
@@ -714,7 +714,7 @@ id = "fid/gcc-sparc.BE.64.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/gcc-sparc.BE.64.default.dom.fpk"
@@ -761,7 +761,7 @@ id = "fid/gcc-x86.LE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/gcc-x86.LE.32.default.dom.fpk"
@@ -808,7 +808,7 @@ id = "fid/gcc-x86.LE.64.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/gcc-x86.LE.64.default.dom.fpk"
@@ -855,7 +855,7 @@ id = "fid/libc-68000.BE.32.Coldfire"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/libc-68000.BE.32.Coldfire.dom.fpk"
@@ -902,7 +902,7 @@ id = "fid/libc-AARCH64.LE.64.v8A"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/libc-AARCH64.LE.64.v8A.dom.fpk"
@@ -949,7 +949,7 @@ id = "fid/libc-ARM.LE.32.v8"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/libc-ARM.LE.32.v8.dom.fpk"
@@ -996,7 +996,7 @@ id = "fid/libc-MIPS.BE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/libc-MIPS.BE.32.default.dom.fpk"
@@ -1043,7 +1043,7 @@ id = "fid/libc-MIPS.LE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/libc-MIPS.LE.32.default.dom.fpk"
@@ -1090,7 +1090,7 @@ id = "fid/libc-PowerPC.BE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/libc-PowerPC.BE.32.default.dom.fpk"
@@ -1137,7 +1137,7 @@ id = "fid/libc-PowerPC.LE.64.A2ALT"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/libc-PowerPC.LE.64.A2ALT.dom.fpk"
@@ -1184,7 +1184,7 @@ id = "fid/libc-SuperH4.LE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/libc-SuperH4.LE.32.default.dom.fpk"
@@ -1231,7 +1231,7 @@ id = "fid/libc-avr8.LE.16.extended"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/libc-avr8.LE.16.extended.dom.fpk"
@@ -1278,7 +1278,7 @@ id = "fid/libc-sparc.BE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/libc-sparc.BE.32.default.dom.fpk"
@@ -1325,7 +1325,7 @@ id = "fid/libc-x86.LE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/libc-x86.LE.32.default.dom.fpk"
@@ -1372,7 +1372,7 @@ id = "fid/libc-x86.LE.64.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/libc-x86.LE.64.default.dom.fpk"
@@ -1419,7 +1419,7 @@ id = "fid/libsodium-x86.LE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/libsodium-x86.LE.32.default.dom.fpk"
@@ -1466,7 +1466,7 @@ id = "fid/libsodium-x86.LE.64.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/libsodium-x86.LE.64.default.dom.fpk"
@@ -1513,7 +1513,7 @@ id = "fid/qt5-el7-x86.LE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/qt5-el7-x86.LE.32.default.dom.fpk"
@@ -1560,7 +1560,7 @@ id = "fid/qt5-el7-x86.LE.64.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/qt5-el7-x86.LE.64.default.dom.fpk"
@@ -1607,7 +1607,7 @@ id = "fid/sigmoid-openssl-1.0.1u-x86.LE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/sigmoid-openssl-1.0.1u-x86.LE.32.default.dom.fpk"
@@ -1654,7 +1654,7 @@ id = "fid/sigmoid-openssl-1.0.1u-x86.LE.64.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/sigmoid-openssl-1.0.1u-x86.LE.64.default.dom.fpk"
@@ -1701,7 +1701,7 @@ id = "fid/sigmoid-openssl-1.0.2l-x86.LE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/sigmoid-openssl-1.0.2l-x86.LE.32.default.dom.fpk"
@@ -1748,7 +1748,7 @@ id = "fid/sigmoid-openssl-1.0.2l-x86.LE.64.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/sigmoid-openssl-1.0.2l-x86.LE.64.default.dom.fpk"
@@ -1795,7 +1795,7 @@ id = "fid/sigmoid-openssl-1.1.0f-x86.LE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/sigmoid-openssl-1.1.0f-x86.LE.32.default.dom.fpk"
@@ -1842,7 +1842,7 @@ id = "fid/sigmoid-openssl-1.1.0f-x86.LE.64.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/sigmoid-openssl-1.1.0f-x86.LE.64.default.dom.fpk"
@@ -1889,7 +1889,7 @@ id = "fid/teskalabs-AARCH64.LE.64.v8A"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/teskalabs-AARCH64.LE.64.v8A.dom.fpk"
@@ -1936,7 +1936,7 @@ id = "fid/teskalabs-ARM.LE.32.v8"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/teskalabs-ARM.LE.32.v8.dom.fpk"
@@ -1983,7 +1983,7 @@ id = "fid/teskalabs-ARM.LE.32.v8T"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/teskalabs-ARM.LE.32.v8T.dom.fpk"
@@ -2030,7 +2030,7 @@ id = "fid/teskalabs-MIPS.LE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/teskalabs-MIPS.LE.32.default.dom.fpk"
@@ -2077,7 +2077,7 @@ id = "fid/teskalabs-MIPS.LE.64.R6"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/teskalabs-MIPS.LE.64.R6.dom.fpk"
@@ -2124,7 +2124,7 @@ id = "fid/teskalabs-x86.LE.32.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/teskalabs-x86.LE.32.default.dom.fpk"
@@ -2171,7 +2171,7 @@ id = "fid/teskalabs-x86.LE.64.default"
 kind = "fission.fid"
 format = "fpk"
 provenance = "threatrack-fidb-repo"
-license = "NOASSERTION"
+license = "MIT"
 
   [[dataset.table]]
   path = "signatures/fid/teskalabs-x86.LE.64.default.dom.fpk"

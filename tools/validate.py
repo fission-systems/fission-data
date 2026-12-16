@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import re
 import sys
 from pathlib import Path
 
@@ -29,6 +30,8 @@ from fpk import FpkError, inspect_fpk  # noqa: E402
 
 PROVENANCE_STATUSES = {"verified", "identified", "unknown"}
 LICENSE_STATUSES = {"verified", "unverified"}
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
 
 
 def _sha256_file(path: Path) -> str:
@@ -84,6 +87,11 @@ def _validate_licenses(root: Path, errors: list[str]) -> dict[str, dict]:
             errors.append(
                 f"catalog/licenses.toml: {license_id}: invalid status "
                 f"{record.get('status')!r}"
+            )
+        text = record.get("text")
+        if text is not None and not (root / text).is_file():
+            errors.append(
+                f"catalog/licenses.toml: {license_id}: missing license text {text}"
             )
     return licenses
 
@@ -254,6 +262,126 @@ def _validate_manifest(
     return datasets
 
 
+def _validate_sources(
+    root: Path,
+    provenance_records: dict[str, dict],
+    datasets: list[dict],
+    errors: list[str],
+) -> None:
+    path = root / "catalog" / "sources.toml"
+    if not path.exists():
+        errors.append("missing catalog/sources.toml")
+        return
+    document = load_toml(path)
+    if document.get("schema_version") != SCHEMA_VERSION:
+        errors.append("catalog/sources.toml: unsupported schema_version")
+
+    toolchain = document.get("toolchain", {})
+    if not toolchain.get("fission_repository"):
+        errors.append("catalog/sources.toml: missing toolchain.fission_repository")
+    if not COMMIT_RE.match(toolchain.get("fission_commit", "")):
+        errors.append("catalog/sources.toml: toolchain.fission_commit is not a 40-hex commit")
+    for field in ("fission_crate", "packer_binary", "rust_version"):
+        if not toolchain.get(field):
+            errors.append(f"catalog/sources.toml: missing toolchain.{field}")
+
+    sources: dict[str, dict] = {}
+    for source in document.get("source", []):
+        source_id = source.get("id")
+        if not source_id:
+            errors.append("catalog/sources.toml: source without id")
+            continue
+        if source_id in sources:
+            errors.append(f"catalog/sources.toml: duplicate source id {source_id}")
+        sources[source_id] = source
+        if source_id not in provenance_records:
+            errors.append(
+                f"catalog/sources.toml: {source_id}: no matching provenance record"
+            )
+        if not source.get("repository"):
+            errors.append(f"catalog/sources.toml: {source_id}: missing repository")
+        if not source.get("revision"):
+            errors.append(f"catalog/sources.toml: {source_id}: missing revision")
+        if not COMMIT_RE.match(source.get("commit", "")):
+            errors.append(f"catalog/sources.toml: {source_id}: commit is not 40-hex")
+        kind = source.get("kind")
+        if kind == "raw-files":
+            template = source.get("url_template", "")
+            if "{commit}" not in template or "{path}" not in template:
+                errors.append(
+                    f"catalog/sources.toml: {source_id}: url_template needs "
+                    "{commit} and {path}"
+                )
+        elif kind == "release-zip":
+            for field in ("archive_url", "archive_root"):
+                if not source.get(field):
+                    errors.append(
+                        f"catalog/sources.toml: {source_id}: missing {field}"
+                    )
+            if not SHA256_RE.match(source.get("archive_sha256", "")):
+                errors.append(
+                    f"catalog/sources.toml: {source_id}: archive_sha256 is not 64-hex"
+                )
+            if not isinstance(source.get("archive_bytes"), int) or source["archive_bytes"] <= 0:
+                errors.append(
+                    f"catalog/sources.toml: {source_id}: invalid archive_bytes"
+                )
+        else:
+            errors.append(
+                f"catalog/sources.toml: {source_id}: unsupported kind {kind!r}"
+            )
+
+    for provenance_id in provenance_records:
+        if provenance_id not in sources:
+            errors.append(
+                f"catalog/sources.toml: missing source for provenance {provenance_id}"
+            )
+
+    dataset_map = {dataset.get("id"): dataset for dataset in datasets}
+    seen_datasets: set[str] = set()
+    seen_paths: set[tuple[str, str]] = set()
+    for item in document.get("input", []):
+        dataset_id = item.get("dataset")
+        source_id = item.get("source")
+        if dataset_id in seen_datasets:
+            errors.append(f"catalog/sources.toml: duplicate input for {dataset_id}")
+        seen_datasets.add(dataset_id)
+        dataset = dataset_map.get(dataset_id)
+        if dataset is None:
+            errors.append(
+                f"catalog/sources.toml: input for unknown dataset {dataset_id!r}"
+            )
+        elif dataset.get("provenance") != source_id:
+            errors.append(
+                f"catalog/sources.toml: {dataset_id}: source {source_id!r} does not "
+                f"match manifest provenance {dataset.get('provenance')!r}"
+            )
+        if source_id not in sources:
+            errors.append(
+                f"catalog/sources.toml: {dataset_id}: unknown source {source_id!r}"
+            )
+        source_path = item.get("path")
+        if not isinstance(source_path, str) or not source_path:
+            errors.append(f"catalog/sources.toml: {dataset_id}: missing path")
+        elif (source_id, source_path) in seen_paths:
+            errors.append(
+                f"catalog/sources.toml: duplicate input path {source_path}"
+            )
+        else:
+            seen_paths.add((source_id, source_path))
+        if not SHA256_RE.match(item.get("sha256", "")):
+            errors.append(
+                f"catalog/sources.toml: {dataset_id}: sha256 is not 64-hex"
+            )
+        if not isinstance(item.get("bytes"), int) or item["bytes"] <= 0:
+            errors.append(f"catalog/sources.toml: {dataset_id}: invalid bytes")
+
+    for dataset_id in sorted(set(dataset_map) - seen_datasets):
+        errors.append(
+            f"catalog/sources.toml: no pinned input for dataset {dataset_id}"
+        )
+
+
 def validate_repository(root: Path, release: bool = False) -> list[str]:
     errors: list[str] = []
     licenses = _validate_licenses(root, errors)
@@ -278,6 +406,8 @@ def validate_repository(root: Path, release: bool = False) -> list[str]:
             errors.append(
                 f"SHA256SUMS.fid lists {path}, not present in catalog/manifest.toml"
             )
+
+    _validate_sources(root, provenance_records, datasets, errors)
 
     if release:
         blocked: list[str] = []

@@ -49,8 +49,10 @@ source/fid/                                  Ghidra's notes and common-symbol li
 catalog/manifest.toml                        generated dataset/table inventory with hashes
 catalog/provenance.toml                      upstream, status and provenance per dataset family
 catalog/licenses.toml                        license records referenced by provenance
+catalog/sources.toml                         pinned upstream inputs and packer toolchain
+licenses/                                    upstream license texts
 schemas/                                     public JSON Schemas for the catalog data models
-tools/                                       dependency-free catalog generator and validator
+tools/                                       catalog generator, validator, source fetcher, rebuilder
 tests/                                       validator tests
 docs/                                        architecture, data policy, reproducibility, roadmap
 ```
@@ -64,7 +66,7 @@ suite verifies every installed pack against it (`FpkReader::verify_digests`).
 Requires Python 3.11+ (standard library only; no third-party packages).
 
 ```sh
-python3 tools/validate.py              # checksums, FPK digests, catalog consistency
+python3 tools/validate.py              # checksums, FPK digests, catalog and input pins
 python3 tools/validate.py --release    # also enforces the redistribution policy
 python3 -m unittest discover -s tests -v
 ```
@@ -75,6 +77,21 @@ After changing packs or provenance records, regenerate the manifest:
 python3 tools/generate_catalog.py
 ```
 
+## Reproduce
+
+All 228 FPK tables are rebuilt from pinned upstream inputs and compared
+byte-for-byte:
+
+```sh
+python3 tools/fetch_sources.py --dest upstream/inputs
+# build Fission pack_fid at the commit pinned in catalog/sources.toml
+python3 tools/rebuild.py --inputs upstream/inputs \
+  --packer upstream/Fission/target/debug/pack_fid --out upstream/output
+```
+
+See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md) for the full steps.
+`.github/workflows/reproducibility.yml` runs this automatically.
+
 ## Releases
 
 Pushing a tag `fid-<n>` runs `.github/workflows/release.yml`. It validates the
@@ -84,13 +101,11 @@ deterministically (sorted names, fixed mtime and owner) together with its
 in its `resources.lock`. Updating the data means a new tag here, then a lock bump
 there.
 
-The release workflow fails while any shipped dataset lacks verified provenance
-and a resolved license. Currently 47 legacy community databases are in that
-state. See [`docs/DATA_POLICY.md`](docs/DATA_POLICY.md).
-
 ## Provenance and licenses
 
-See [NOTICE](NOTICE) and [`catalog/provenance.toml`](catalog/provenance.toml).
-The repository's own text and scripts are Apache-2.0 ([LICENSE](LICENSE)). The
-data keeps its upstream licenses. 10 MSVC databases are Apache-2.0 from Ghidra;
-47 community databases are identified but not yet cleared for redistribution.
+See [NOTICE](NOTICE), [`catalog/provenance.toml`](catalog/provenance.toml) and
+[`catalog/licenses.toml`](catalog/licenses.toml). The repository's own text and
+scripts are Apache-2.0 ([LICENSE](LICENSE)). The data keeps its upstream
+licenses: 10 MSVC databases are Apache-2.0 from Ghidra 12.0.4, and 47 community
+databases are MIT from the pin-pointed Threatrack FIDB repository. All 57
+datasets are `verified` and cleared by the release policy.

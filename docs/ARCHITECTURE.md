@@ -28,9 +28,10 @@ Fission's `scripts/install-resources.*` and `resources.lock`.
 
 - `signatures/fid/` — 57 Function ID (FID) databases as 228 FPK tables
 - `source/fid/` — Ghidra notes and common-symbol lists
-- `catalog/` — machine-readable manifest, provenance and license records
+- `catalog/` — machine-readable manifest, provenance, license, and pinned-input records
+- `licenses/` — upstream license texts
 - `schemas/` — public data-model schemas
-- `tools/` — dependency-free generator and validator
+- `tools/` — dependency-free generator, validator, source fetcher, and rebuilder
 - `tests/` — validation unit tests
 - `docs/` — data policy, reproducibility status and roadmap
 
@@ -73,7 +74,8 @@ New areas are added only when they contain real data or code; avoid empty
 placeholder trees.
 
 ```text
-catalog/        manifest, provenance, licenses
+catalog/        manifest, provenance, licenses, pinned inputs/toolchain
+licenses/       upstream license texts
 schemas/        public data-model schemas
 source/fid/     kept upstream notes
 signatures/fid/ current FID FPK tables (Fission-compatible path)

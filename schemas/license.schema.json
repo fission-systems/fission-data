@@ -19,6 +19,10 @@
           "spdx": { "type": "string", "minLength": 1 },
           "name": { "type": "string", "minLength": 1 },
           "url": { "type": "string", "format": "uri" },
+          "text": {
+            "type": "string",
+            "description": "Repository path of the license text file."
+          },
           "status": { "enum": ["verified", "unverified"] },
           "notes": { "type": "string" }
         }

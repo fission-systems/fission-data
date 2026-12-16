@@ -102,6 +102,29 @@ class Fpk2RoundtripTests(unittest.TestCase):
         reader.lookup("primary", "f00")
         self.assertEqual(reader.loaded_row_blocks, 1)
 
+
+    def test_bounded_cache_evicts_blocks_and_indexes(self):
+        records = sample_records(12)
+        data = pack_fpk2(20, records, INDEXES, block_target=300)
+        # Budget 1 byte: every loaded block/index is immediately evicted.
+        reader = open_fpk2(data, cache_budget_bytes=1)
+        self.assertEqual(reader.cache_budget_bytes, 1)
+        self.assertEqual(reader.cache_bytes, 0)
+        self.assertEqual(reader.lookup("primary", "f00"), [records[0]["row"]])
+        self.assertEqual(reader.lookup("primary", "f01"), [records[1]["row"]])
+        self.assertEqual(reader.loaded_indexes, 2)
+        self.assertEqual(reader.loaded_row_blocks, 2)
+        self.assertEqual(reader.cache_bytes, 0)
+        # With a generous budget the index and block stay cached.
+        cached = open_fpk2(data)
+        self.assertEqual(cached.lookup("primary", "f00"), [records[0]["row"]])
+        reused = cached.lookup("primary", "f00")
+        self.assertEqual(reused, [records[0]["row"]])
+        self.assertEqual(cached.loaded_indexes, 1)
+        self.assertEqual(cached.loaded_row_blocks, 1)
+        self.assertGreater(cached.cache_bytes, 0)
+        self.assertLessEqual(cached.cache_bytes, cached.cache_budget_bytes)
+
     def test_bytes_and_sha256_key_types(self):
         records = [
             {

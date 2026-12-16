@@ -1,0 +1,107 @@
+# Machine-readable envelope v2 domain profiles. tools/kb_envelope.py enforces
+# these rules together with schemas/common/envelope-v2.schema.json.
+schema_version = 1
+
+[[profile]]
+id = "library"
+domain = "library"
+record_kinds = ["package", "variant"]
+library_ref = "forbidden"
+build_refs = "forbidden"
+trust_envelope = true
+
+[[profile]]
+id = "compiler_descriptor"
+domain = "compiler"
+record_kinds = ["compiler"]
+library_ref = "forbidden"
+build_refs = "forbidden"
+trust_envelope = true
+
+[[profile]]
+id = "compiler_build"
+domain = "compiler"
+record_kinds = ["build"]
+library_ref = "required"
+build_refs = "forbidden"
+trust_envelope = true
+
+[[profile]]
+id = "provenance_primitive"
+domain = "provenance"
+record_kinds = ["evidence", "attestation"]
+library_ref = "forbidden"
+build_refs = "forbidden"
+trust_envelope = false
+
+[[profile]]
+id = "function_definition"
+domain = "function"
+record_kinds = ["definition"]
+library_ref = "required"
+build_refs = "forbidden"
+trust_envelope = true
+
+[[profile]]
+id = "function_instance"
+domain = "function"
+record_kinds = ["instance"]
+library_ref = "required"
+build_refs = "forbidden"
+trust_envelope = true
+
+[[profile]]
+id = "function_implementation"
+domain = "function"
+record_kinds = ["implementation"]
+library_ref = "required"
+build_refs = "required"
+trust_envelope = true
+
+[[profile]]
+id = "symbol"
+domain = "symbol"
+record_kinds = ["symbol", "definition", "instance"]
+library_ref = "required"
+build_refs = "forbidden"
+trust_envelope = true
+
+[[profile]]
+id = "type_structural"
+domain = "type"
+record_kinds = ["structural"]
+library_ref = "required"
+build_refs = "forbidden"
+trust_envelope = true
+
+[[profile]]
+id = "type_layout"
+domain = "type"
+record_kinds = ["layout"]
+library_ref = "required"
+build_refs = "required"
+trust_envelope = true
+
+[[profile]]
+id = "semantic"
+domain = "semantic"
+record_kinds = ["record", "fact"]
+library_ref = "required"
+build_refs = "optional"
+trust_envelope = true
+
+[[profile]]
+id = "runtime"
+domain = "runtime"
+record_kinds = ["plan", "observation"]
+library_ref = "required"
+build_refs = "required"
+trust_envelope = true
+
+[[profile]]
+id = "pattern"
+domain = "pattern"
+record_kinds = ["rule", "validation"]
+library_ref = "optional"
+build_refs = "optional"
+trust_envelope = true

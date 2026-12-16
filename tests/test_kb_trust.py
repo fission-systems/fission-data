@@ -8,6 +8,11 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 from kb_common import canonical_json, jcs_sha256  # noqa: E402
+from kb_provenance import (  # noqa: E402
+    make_attestation,
+    make_evidence,
+    verify_attestations,
+)
 from kb_trust import (  # noqa: E402
     applicability_intersection,
     find_conflicts,
@@ -53,24 +58,59 @@ def claim(applicability, *, origin="source_verified", derivation="manual"):
     }
 
 
+EVIDENCE = make_evidence("source", {"file": "zlib.c", "sha256": "0" * 64})
+AUTHOR = {"name": "Independent Reviewer", "kind": "human", "independent": True}
+
+
 def attestation(
     kind="review",
     scope=None,
     *,
-    ident="attestation:review:1",
     status="valid",
     result="approve",
     rulesets=None,
+    author=None,
+    evidence_refs=None,
 ):
-    return {
-        "id": ident,
-        "kind": kind,
-        "target_claim_sha256": CLAIM_HASH,
-        "ruleset_hashes": RULESETS if rulesets is None else rulesets,
-        "scope": scope or {"languages": ["c"], "targets": [X86]},
-        "status": status,
-        "result": result,
-    }
+    return make_attestation(
+        kind,
+        CLAIM_HASH,
+        RULESETS if rulesets is None else rulesets,
+        scope or {"languages": ["c"], "targets": [X86]},
+        author=AUTHOR if author is None else author,
+        evidence_refs=[EVIDENCE["id"]] if evidence_refs is None else evidence_refs,
+        result=result,
+        status=status,
+    )
+
+
+def verified(attestations, *, evidence=(EVIDENCE,), claim_authors=None):
+    return verify_attestations(
+        attestations,
+        evidence_records=evidence,
+        claim_sha256s=[CLAIM_HASH],
+        rulesets=RULESETS,
+        claim_authors=claim_authors,
+    )
+
+
+def materialize(
+    claim_value,
+    attestations,
+    *,
+    conflicts=(),
+    evidence=(EVIDENCE,),
+    claim_authors=None,
+    rulesets=None,
+):
+    if rulesets is not None and dict(rulesets) != dict(RULESETS):
+        raise AssertionError("test helper expects the standard rulesets")
+    return materialize_trust(
+        claim_value,
+        verified(attestations, evidence=evidence, claim_authors=claim_authors),
+        conflicts=conflicts,
+        rulesets=RULESETS,
+    )
 
 
 def conflict(scope, ident="conflict:1", status="active"):
@@ -84,9 +124,10 @@ def conflict(scope, ident="conflict:1", status="active"):
 
 class ScopedTrustTests(unittest.TestCase):
     def test_partial_conflict_produces_disjoint_scoped_trust(self):
-        trust = materialize_trust(
+        test_attestation = attestation("test", {"languages": ["c"], "targets": [X86]})
+        trust = materialize(
             claim({"languages": ["c"], "targets": [X86, AARCH]}),
-            [attestation("test", {"languages": ["c"], "targets": [X86]})],
+            [test_attestation],
             conflicts=[conflict({"languages": ["c"], "targets": [AARCH]})],
             rulesets=RULESETS,
         )
@@ -110,14 +151,14 @@ class ScopedTrustTests(unittest.TestCase):
         x86_result = select_trust(trust, {"languages": ["c"], "targets": [X86]})
         self.assertEqual(x86_result["verification"], "tested")
         self.assertEqual(x86_result["consumer_policy"], "strong_hint")
-        self.assertEqual(x86_result["attestation_refs"], ["attestation:review:1"])
+        self.assertEqual(x86_result["attestation_refs"], [test_attestation["id"]])
         self.assertIsNotNone(x86_result["scope_id"])
         aarch_result = select_trust(trust, {"languages": ["c"], "targets": [AARCH]})
         self.assertEqual(aarch_result["verification"], "conflicting")
         self.assertEqual(aarch_result["consumer_policy"], "blocked")
 
     def test_overlapping_attestation_and_conflict_split_only_intersection(self):
-        trust = materialize_trust(
+        trust = materialize(
             claim({"languages": ["c"], "targets": [X86, AARCH]}),
             [attestation("test", {"languages": ["c"], "targets": [X86, AARCH]})],
             conflicts=[conflict({"languages": ["c"], "targets": [X86]})],
@@ -128,7 +169,7 @@ class ScopedTrustTests(unittest.TestCase):
         self.assertEqual(by_arch["aarch64"]["consumer_policy"], "strong_hint")
 
     def test_same_outcome_regions_merge(self):
-        trust = materialize_trust(
+        trust = materialize(
             claim({"languages": ["c"], "targets": [X86, AARCH]}),
             [attestation("test", {"languages": ["c"], "targets": [X86, AARCH]})],
             rulesets=RULESETS,
@@ -148,7 +189,7 @@ class ScopedTrustTests(unittest.TestCase):
         ]
         for kind, verification, policy, origin in cases:
             with self.subTest(kind=kind, origin=origin):
-                trust = materialize_trust(
+                trust = materialize(
                     claim({"languages": ["c"], "targets": [X86]}, origin=origin),
                     [attestation(kind)],
                     rulesets=RULESETS,
@@ -157,12 +198,12 @@ class ScopedTrustTests(unittest.TestCase):
                 self.assertEqual(trust["scopes"][0]["consumer_policy"], policy)
 
     def test_stale_or_wrong_ruleset_attestations_are_ignored(self):
-        trust = materialize_trust(
+        trust = materialize(
             claim({"languages": ["c"], "targets": [X86]}),
             [
-                attestation(ident="attestation:stale", status="stale"),
-                attestation(ident="attestation:wrong", rulesets={**RULESETS, "trust_policy_version": "2.0.0"}),
-                attestation(ident="attestation:reject", result="reject"),
+                attestation(status="stale"),
+                attestation(rulesets={**RULESETS, "trust_policy_version": "2.0.0"}),
+                attestation(result="reject"),
             ],
             rulesets=RULESETS,
         )
@@ -171,7 +212,7 @@ class ScopedTrustTests(unittest.TestCase):
         self.assertEqual(trust["scopes"][0]["attestation_refs"], [])
 
     def test_unmatched_context_defaults_to_blocked(self):
-        trust = materialize_trust(
+        trust = materialize(
             claim({"languages": ["c"], "targets": [X86]}),
             [attestation("test")],
             rulesets=RULESETS,

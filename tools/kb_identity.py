@@ -73,15 +73,22 @@ def canonical_generic_arguments(arguments: Sequence[Mapping[str, Any]] | None) -
         elif kind == "const":
             if "type" not in argument or "value" not in argument:
                 raise KBError("const generic argument requires type and value")
+            if not isinstance(argument["type"], str) or not argument["type"]:
+                raise KBError("const generic argument type must be a non-empty string")
             value = argument["value"]
-            if isinstance(value, float):
-                raise KBError("const generic values must be typed integers/strings/bools")
-            if not isinstance(value, (int, str, bool)):
-                raise KBError("const generic value has unsupported type")
             if isinstance(value, bool):
-                # Keep bool distinct from integer 1/0.
-                value = {"bool": value}
-            result.append({"kind": "const", "type": argument["type"], "value": value})
+                # Typed values keep bool distinct from integer 1/0 and keep
+                # arbitrarily large generic integers out of JSON numbers.
+                encoded = {"kind": "bool", "value": value}
+            elif isinstance(value, int):
+                encoded = {"kind": "int", "decimal": str(value)}
+            elif isinstance(value, str):
+                encoded = {"kind": "string", "value": value}
+            else:
+                raise KBError("const generic value must be an integer, bool or string")
+            result.append(
+                {"kind": "const", "type": argument["type"], "value": encoded}
+            )
         elif kind == "symbolic":
             if not isinstance(argument.get("expression"), str) or not argument["expression"]:
                 raise KBError("symbolic generic argument requires an expression string")

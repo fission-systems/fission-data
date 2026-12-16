@@ -1,9 +1,13 @@
 """Deterministic FKB trust materialization with scope partitions.
 
-Implements design section 3: trust is derived from immutable attestations and
-conflict sets, partitioned into disjoint applicability scopes, and consumers
-resolve the scope matching their target/build/condition context. Unmatched
-contexts default to unverified/blocked.
+Implements design section 3: trust is derived from verified immutable
+attestations and conflict sets, partitioned into disjoint applicability scopes,
+and consumers resolve the scope matching their target/build/condition context.
+Unmatched contexts default to unverified/blocked.
+
+Verification responsibility is deliberately separated: this module accepts
+attestations only as a ``VerifiedAttestationSet`` from ``kb_provenance``. Raw
+caller-supplied attestations cannot directly determine consumer policy.
 """
 
 from __future__ import annotations
@@ -299,7 +303,7 @@ def _merge_regions(regions: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 def materialize_trust(
     claim: Mapping[str, Any],
-    attestations: Sequence[Mapping[str, Any]],
+    attestations: Any,
     *,
     conflicts: Sequence[Mapping[str, Any]] = (),
     rulesets: Mapping[str, str],
@@ -307,14 +311,24 @@ def materialize_trust(
     """Derive scoped trust for one claim (record or fact).
 
     ``claim`` needs ``claim_sha256``, ``origin``, ``derivation`` and
-    ``applicability``. Attestations must carry ``id``, ``kind``, ``target_claim_sha256``,
-    ``ruleset_hashes``, ``scope`` and optionally ``status``/``result``.
-    Conflicts must carry ``id``, ``target_claim_sha256`` and ``scope``. Claims
-    and attestations are inputs; the returned object is entirely derived.
+    ``applicability``. ``attestations`` must be a verified attestation set
+    produced by ``kb_provenance.verify_attestations``; raw lists/dicts are
+    rejected. Conflicts must carry ``id``, ``target_claim_sha256`` and
+    ``scope``. Claims and verified attestations are inputs; the returned
+    object is entirely derived.
     """
+
+    from kb_provenance import VerifiedAttestationSet
 
     if not isinstance(claim, Mapping):
         raise KBError("claim must be an object")
+    if not isinstance(attestations, VerifiedAttestationSet):
+        raise KBError(
+            "attestations must be a VerifiedAttestationSet produced by "
+            "kb_provenance.verify_attestations"
+        )
+    if dict(attestations.rulesets) != dict(rulesets):
+        raise KBError("verified attestation rulesets do not match materialization rulesets")
     claim_sha = claim.get("claim_sha256")
     if not isinstance(claim_sha, str) or len(claim_sha) != 64:
         raise KBError("claim_sha256 must be a 64-hex digest")
@@ -330,7 +344,9 @@ def materialize_trust(
     if not isinstance(rulesets, Mapping) or not rulesets:
         raise KBError("rulesets must be a non-empty mapping")
 
-    valid_att = _valid_attestations(attestations, claim_sha, rulesets)
+    if claim_sha not in attestations.claim_sha256s:
+        raise KBError("claim hash is not covered by the verified attestation set")
+    valid_att = _valid_attestations(attestations.attestations, claim_sha, rulesets)
     active_conflicts: list[dict[str, Any]] = []
     for conflict in conflicts:
         if not isinstance(conflict, Mapping):
@@ -449,29 +465,38 @@ def find_conflicts(claims: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
     selecting a winner.
     """
 
+    from collections import defaultdict
+
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = defaultdict(list)
+    for claim in claims:
+        target = claim.get("target")
+        aspect = claim.get("aspect")
+        if not isinstance(target, str) or not isinstance(aspect, str):
+            raise KBError("claims require string target and aspect for conflict detection")
+        grouped[(target, aspect)].append(claim)
+
     conflicts: list[dict[str, Any]] = []
-    ordered = sorted(claims, key=lambda c: c["id"])
-    for i in range(len(ordered)):
-        for j in range(i + 1, len(ordered)):
-            a = ordered[i]
-            b = ordered[j]
-            if a.get("target") != b.get("target") or a.get("aspect") != b.get("aspect"):
-                continue
-            if canonical_json(a.get("value")) == canonical_json(b.get("value")):
-                continue
-            overlap = intersect_scopes(
-                normalize_scope(a["applicability"]), normalize_scope(b["applicability"])
-            )
-            if overlap is not None:
-                conflict_scope = scope_to_applicability(overlap)
-                conflicts.append(
-                    {
-                        "id": "conflict:"
-                        + jcs_sha256({"claims": [a["id"], b["id"]], "scope": conflict_scope})[:32],
-                        "claims": [a["id"], b["id"]],
-                        "target": a.get("target"),
-                        "aspect": a.get("aspect"),
-                        "scope": conflict_scope,
-                    }
+    for (target, aspect), group in sorted(grouped.items()):
+        ordered = sorted(group, key=lambda c: c["id"])
+        for i in range(len(ordered)):
+            for j in range(i + 1, len(ordered)):
+                a = ordered[i]
+                b = ordered[j]
+                if canonical_json(a.get("value")) == canonical_json(b.get("value")):
+                    continue
+                overlap = intersect_scopes(
+                    normalize_scope(a["applicability"]), normalize_scope(b["applicability"])
                 )
+                if overlap is not None:
+                    conflict_scope = scope_to_applicability(overlap)
+                    conflicts.append(
+                        {
+                            "id": "conflict:"
+                            + jcs_sha256({"claims": [a["id"], b["id"]], "scope": conflict_scope})[:32],
+                            "claims": [a["id"], b["id"]],
+                            "target": target,
+                            "aspect": aspect,
+                            "scope": conflict_scope,
+                        }
+                    )
     return conflicts

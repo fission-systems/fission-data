@@ -13,6 +13,9 @@ import re
 from dataclasses import dataclass
 from typing import Any, Mapping
 
+CANONICAL_PROFILE = "fission-fkb-json/1"
+MAX_SAFE_INTEGER = 2**53 - 1
+
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 SEMVERISH_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)?$")
 ABI_REF_RE = re.compile(r"^abi:[a-z0-9][a-z0-9._-]*$")
@@ -53,34 +56,49 @@ def _canonical(value: Any) -> Any:
     if value is None or isinstance(value, (bool, str)):
         return value
     if isinstance(value, int):
+        if not -MAX_SAFE_INTEGER <= value <= MAX_SAFE_INTEGER:
+            raise CanonicalizationError(
+                "integers outside the safe JSON integer range must use typed "
+                "canonical string encodings"
+            )
         return value
     if isinstance(value, float):
-        if value != value or value in (float("inf"), float("-inf")):
-            raise CanonicalizationError("non-finite numbers are not canonical")
-        if not value.is_integer():
-            raise CanonicalizationError(
-                "fractional numbers are not supported in FKB JCS records; "
-                "use typed canonical values"
-            )
-        return int(value)
+        # The FKB profile is deliberately stricter than RFC 8785: no JSON
+        # floating point values are permitted at all. Typed values (for example
+        # generic const arguments) use explicit string/bool encodings instead.
+        raise CanonicalizationError(
+            "JSON floating point numbers are not permitted in the FKB "
+            "canonical profile"
+        )
     if isinstance(value, (list, tuple)):
         return [_canonical(item) for item in value]
     if isinstance(value, Mapping):
+        if any(not isinstance(key, str) for key in value.keys()):
+            raise CanonicalizationError("object keys must be strings")
         result: dict[str, Any] = {}
         for key in sorted(value.keys(), key=_utf16_sort_key):
-            if not isinstance(key, str):
-                raise CanonicalizationError("object keys must be strings")
             result[key] = _canonical(value[key])
         return result
     raise CanonicalizationError(f"unsupported canonical value type {type(value).__name__}")
 
 
 def canonical_json(value: Any) -> str:
-    """Return deterministic FKB JCS bytes as UTF-8 text.
+    """Return deterministic FKB canonical JSON text (profile ``fission-fkb-json/1``).
 
-    Object keys are sorted by UTF-16 code units (as RFC 8785 requires), no
-    whitespace is emitted, and non-ASCII text is preserved. Floats are rejected
-    unless integral because analysis claims use typed integer/string values.
+    This is a deliberate, documented subset of RFC 8785 JCS used by both the
+    Python tooling and future non-Python consumers:
+
+    - object keys sort by UTF-16 code units, no whitespace is emitted, and
+      non-ASCII text is preserved as UTF-8;
+    - JSON numbers are limited to safe integers
+      ``-(2**53 - 1) .. 2**53 - 1``; all floating point values and larger
+      integers are rejected. Typed canonical encodings (for example generic
+      const arguments) carry arbitrary-precision values as decimal strings;
+    - JSON strings use standard escaping (control characters, quote and
+      backslash); non-ASCII Unicode scalar values are emitted literally.
+
+    See ``docs/CANONICALIZATION.md`` and the golden vectors in
+    ``tests/golden/fkb_canonical_vectors.json``.
     """
 
     normalized = _canonical(value)

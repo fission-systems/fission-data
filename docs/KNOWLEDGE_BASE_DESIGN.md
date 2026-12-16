@@ -313,6 +313,11 @@ declares which target contexts are valid; the validator rejects a target tuple
 that is incomplete or not in the pack's allowed set. `build_refs` is separate
 from the target tuple because several builds share one target.
 
+The profile matrix is also machine-readable in
+`schemas/common/domain-profiles.toml` and enforced with cross-field checks by
+`tools/kb_envelope.py` (JSON Schema alone does not express required/forbidden
+profile refs or derived-hash rules).
+
 | Domain / record kind | `library_ref` | `applicability.build_refs` | Trust-bearing envelope |
 |---|---|---|---|
 | LibraryDB package/variant | omitted (identity itself) | forbidden | yes |
@@ -550,6 +555,12 @@ semantic accuracy:
   `strong_hint` according to Fission's documented precedence. v1
   `analysis_use` is accepted only as a legacy/migrated field and is mapped to
   `consumer_policy` plus verification scope as defined in rule 2 above.
+- **Verification boundary.** Trust materialization consumes attestations only
+  through a provenance-verified input (digest-addressed evidence/attestations,
+  authorized independent human/tool authors, self-review exclusion, target
+  claim and rule-set closure). Raw caller-supplied attestation dictionaries
+  cannot directly determine consumer policy; malformed, unauthorized or
+  tampered provenance is rejected before materialization.
 
 ---
 

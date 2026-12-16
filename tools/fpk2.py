@@ -10,6 +10,7 @@ import bisect
 import hashlib
 import struct
 import zlib
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
@@ -329,12 +330,23 @@ def pack_fpk2(
 
 
 class Fpk2Reader:
-    """Validated FPK2 reader with lazy index and row-block loading."""
+    """Validated FPK2 reader with lazy index and row-block loading.
 
-    def __init__(self, data: bytes):
+    Decompressed row blocks and parsed indexes are cached with a bounded LRU
+    (``cache_budget_bytes``); the row directory is always retained because it
+    is needed to locate every row block. The cache budget counts decompressed
+    payload bytes only and is not a process RSS guarantee.
+    """
+
+    def __init__(self, data: bytes, *, cache_budget_bytes: int = 32 * 1024 * 1024):
         if not isinstance(data, (bytes, bytearray)):
             raise Fpk2Error("FPK2 input must be bytes")
+        if isinstance(cache_budget_bytes, bool) or not isinstance(cache_budget_bytes, int) or cache_budget_bytes < 0:
+            raise Fpk2Error("cache_budget_bytes must be a non-negative integer")
         self._data = bytes(data)
+        self._cache_budget_bytes = cache_budget_bytes
+        self._cache_order: OrderedDict[str, int] = OrderedDict()
+        self._cache_bytes = 0
         self._decompressed_cache: dict[int, bytes] = {}
         self._index_cache: dict[str, list[tuple[bytes, int]]] = {}
         self._row_block_cache: dict[int, list[str]] = {}
@@ -345,6 +357,57 @@ class Fpk2Reader:
     @property
     def info(self) -> Fpk2Info:
         return self._info
+
+    @property
+    def cache_bytes(self) -> int:
+        return self._cache_bytes
+
+    @property
+    def cache_budget_bytes(self) -> int:
+        return self._cache_budget_bytes
+
+    def _forget_cache_key(self, key: str) -> None:
+        if key.startswith("block:"):
+            block_index = int(key.split(":", 1)[1])
+            self._row_block_cache.pop(block_index, None)
+            if block_index < len(self._row_blocks):
+                section = self._row_blocks[block_index][0]
+                self._decompressed_cache.pop(id(section), None)
+        elif key.startswith("index:"):
+            name = key.split(":", 1)[1]
+            self._index_cache.pop(name, None)
+            section = self._index_sections.get(name)
+            if section is not None:
+                self._decompressed_cache.pop(id(section), None)
+
+    def _remember(self, key: str, size: int) -> None:
+        if key in self._cache_order:
+            self._cache_bytes -= self._cache_order.pop(key)
+            self._cache_order[key] = size
+            self._cache_bytes += size
+        elif size <= self._cache_budget_bytes:
+            self._cache_order[key] = size
+            self._cache_bytes += size
+        else:
+            # A single entry larger than the whole budget is not cached, but is
+            # still returned to the current caller.
+            self._forget_cache_key(key)
+            return
+        while self._cache_bytes > self._cache_budget_bytes and self._cache_order:
+            victim, victim_size = self._cache_order.popitem(last=False)
+            self._cache_bytes -= victim_size
+            self._forget_cache_key(victim)
+        if key in self._cache_order:
+            self._cache_order.move_to_end(key)
+
+    def index_entries(self, name: str) -> list[tuple[bytes, int]]:
+        """Return validated sorted (raw key bytes, row ordinal) entries.
+
+        An index section is loaded lazily; duplicate keys are preserved in
+        row-ordinal order. Callers must not mutate the returned list.
+        """
+
+        return list(self._parse_index(name))
 
     def _parse(self) -> None:
         data = self._data
@@ -616,6 +679,7 @@ class Fpk2Reader:
         self._index_meta[name] = meta
         self._index_cache[name] = entries
         self.loaded_indexes += 1
+        self._remember(f"index:{name}", section.raw_len)
         return entries
 
     def index_meta(self, name: str) -> dict[str, Any]:
@@ -638,6 +702,7 @@ class Fpk2Reader:
             raise Fpk2Error(f"row block {block_index} row count mismatch")
         self._row_block_cache[block_index] = rows
         self.loaded_row_blocks += 1
+        self._remember(f"block:{block_index}", section.raw_len)
         return rows
 
     def get_row(self, row_ordinal: int) -> str:
@@ -687,8 +752,13 @@ class Fpk2Reader:
             self._parse_index(name)
 
 
-def open_fpk2(data: bytes, *, deep: bool = False) -> Fpk2Reader:
-    reader = Fpk2Reader(data)
+def open_fpk2(
+    data: bytes,
+    *,
+    deep: bool = False,
+    cache_budget_bytes: int = 32 * 1024 * 1024,
+) -> Fpk2Reader:
+    reader = Fpk2Reader(data, cache_budget_bytes=cache_budget_bytes)
     if deep:
         reader.validate_deep()
     return reader
@@ -697,3 +767,9 @@ def open_fpk2(data: bytes, *, deep: bool = False) -> Fpk2Reader:
 def validate_fpk2(data: bytes) -> Fpk2Info:
     reader = open_fpk2(data, deep=True)
     return reader.info
+
+
+def encode_key(key_type: str, key: Any) -> bytes:
+    """Encode a lookup key using the FPK2 index key-type rules."""
+
+    return _encode_key(key_type, key)

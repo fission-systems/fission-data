@@ -214,8 +214,18 @@ implementation), never a partial result. Unknown codecs, section types, flags,
 key types, key orders, versions or kind registry values are rejected. A reader
 must not silently truncate, skip corrupt sections or fall back to FPK1. On a
 lookup, missing keys return no rows; a malformed stored index is an error, not
-"not found". Readers may cache decompressed blocks/indexes, but must not mutate
+"not found". Readers may cache decompressed blocks/indexes with a bounded LRU
+(or equivalent memory budget); cached payload bytes are charged against the
+budget and larger-than-budget entries are not retained. Readers must not mutate
 files or write sidecars.
+
+Generic structural validation is separate from FKB domain validation. The FPK2
+reader proves the container, section digests, row directory and index ordering.
+A domain validator additionally checks the kind/index registry (index names,
+key types, uniqueness flags) and, for every row, that each index key equals the
+canonical key derived from the row content, with exactly one entry per row.
+The reference split is `tools/fpk2.py` (format) plus `tools/kb_registry.py`
+(registry and canonical key derivation).
 
 Index lookup uses binary search on the parsed index entries; duplicate keys are
 returned in row-ordinal order. A point lookup may decompress at most the

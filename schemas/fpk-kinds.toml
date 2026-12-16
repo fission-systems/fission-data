@@ -1,0 +1,267 @@
+# FPK kind registry for FKB v2 (Phase 0). Kind numbers are provisional for
+# 23..29 until the Fission-wide FPK kind namespace audit is recorded.
+schema_version = 1
+registry_version = "1.0.0"
+
+[[kind]]
+id = 20
+domain = "function"
+status = "existing"
+allowed_formats = ["fpk1", "fpk2"]
+fpk1_key = "symbol"
+indexes = ["primary", "code_sha256", "normalized_code_sha256", "size", "symbol", "build_ref", "instance_ref"]
+
+[[kind.index]]
+name = "primary"
+key_type = "utf8"
+unique = true
+
+[[kind.index]]
+name = "code_sha256"
+key_type = "sha256"
+unique = false
+
+[[kind.index]]
+name = "normalized_code_sha256"
+key_type = "sha256"
+unique = false
+
+[[kind.index]]
+name = "size"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "symbol"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "build_ref"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "instance_ref"
+key_type = "utf8"
+unique = false
+
+[[kind]]
+id = 21
+domain = "type"
+status = "existing"
+allowed_formats = ["fpk1", "fpk2"]
+fpk1_key = "type_id"
+indexes = ["primary", "typelayout", "name", "symbol"]
+
+[[kind.index]]
+name = "primary"
+key_type = "utf8"
+unique = true
+
+[[kind.index]]
+name = "typelayout"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "name"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "symbol"
+key_type = "utf8"
+unique = false
+
+[[kind]]
+id = 22
+domain = "semantic"
+status = "existing"
+allowed_formats = ["fpk1", "fpk2"]
+fpk1_key = "semantic_id_or_fact_id"
+indexes = ["entity", "fact", "predicate", "trust_scope"]
+
+[[kind.index]]
+name = "entity"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "fact"
+key_type = "utf8"
+unique = true
+
+[[kind.index]]
+name = "predicate"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "trust_scope"
+key_type = "utf8"
+unique = false
+
+[[kind]]
+id = 23
+domain = "symbol"
+status = "proposed"
+allowed_formats = ["fpk2"]
+indexes = ["primary", "mangled", "definition", "instance", "scope"]
+
+[[kind.index]]
+name = "primary"
+key_type = "utf8"
+unique = true
+
+[[kind.index]]
+name = "mangled"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "definition"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "instance"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "scope"
+key_type = "utf8"
+unique = false
+
+[[kind]]
+id = 24
+domain = "library"
+status = "proposed"
+allowed_formats = ["fpk2"]
+indexes = ["primary", "name_version", "component"]
+
+[[kind.index]]
+name = "primary"
+key_type = "utf8"
+unique = true
+
+[[kind.index]]
+name = "name_version"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "component"
+key_type = "utf8"
+unique = false
+
+[[kind]]
+id = 25
+domain = "compiler"
+status = "proposed"
+allowed_formats = ["fpk2"]
+indexes = ["primary", "compiler", "build", "library"]
+
+[[kind.index]]
+name = "primary"
+key_type = "utf8"
+unique = true
+
+[[kind.index]]
+name = "compiler"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "build"
+key_type = "utf8"
+unique = true
+
+[[kind.index]]
+name = "library"
+key_type = "utf8"
+unique = false
+
+[[kind]]
+id = 26
+domain = "provenance"
+status = "proposed"
+allowed_formats = ["fpk2"]
+indexes = ["evidence", "attestation", "claim_target"]
+
+[[kind.index]]
+name = "evidence"
+key_type = "utf8"
+unique = true
+
+[[kind.index]]
+name = "attestation"
+key_type = "utf8"
+unique = true
+
+[[kind.index]]
+name = "claim_target"
+key_type = "utf8"
+unique = false
+
+[[kind]]
+id = 27
+domain = "runtime"
+status = "proposed"
+allowed_formats = ["fpk2"]
+indexes = ["primary", "scenario", "build", "contract"]
+
+[[kind.index]]
+name = "primary"
+key_type = "utf8"
+unique = true
+
+[[kind.index]]
+name = "scenario"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "build"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "contract"
+key_type = "utf8"
+unique = false
+
+[[kind]]
+id = 28
+domain = "pattern"
+status = "proposed"
+allowed_formats = ["fpk2"]
+indexes = ["primary", "kind", "target"]
+
+[[kind.index]]
+name = "primary"
+key_type = "utf8"
+unique = true
+
+[[kind.index]]
+name = "kind"
+key_type = "utf8"
+unique = false
+
+[[kind.index]]
+name = "target"
+key_type = "utf8"
+unique = false
+
+[[kind]]
+id = 29
+domain = "compatibility"
+status = "proposed"
+allowed_formats = ["fpk2"]
+indexes = ["legacy_id"]
+
+[[kind.index]]
+name = "legacy_id"
+key_type = "utf8"
+unique = true

@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fission-systems/fission-data/schemas/common/envelope-v2.schema.json",
+  "title": "FKB v2 record envelope (build-scoped profile)",
+  "description": "Common trust-bearing envelope. Domain profiles decide whether library_ref/build_refs are required or forbidden; ProvenanceDB evidence/attestation primitives are not trust-wrapped.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema", "domain", "record_kind", "entity_id", "record_id",
+    "dataset_id", "language", "applicability", "payload", "evidence_refs",
+    "attestation_refs", "trust", "claim_sha256", "record_sha256"
+  ],
+  "properties": {
+    "schema": { "type": "string", "pattern": "^fission-kb/[a-z]+/2$" },
+    "domain": { "enum": ["function", "type", "semantic", "runtime", "compiler", "library", "pattern", "symbol"] },
+    "record_kind": { "type": "string", "minLength": 1 },
+    "entity_id": { "type": "string", "minLength": 1 },
+    "record_id": { "type": "string", "minLength": 1 },
+    "legacy_ids": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+    "dataset_id": { "type": "string", "minLength": 1 },
+    "language": { "enum": ["c", "cpp", "rust", "go", "multi"] },
+    "library_ref": { "type": "string", "minLength": 1 },
+    "applicability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["languages"],
+      "properties": {
+        "languages": { "type": "array", "minItems": 1, "items": { "enum": ["c", "cpp", "rust", "go", "multi"] } },
+        "targets": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/target" } },
+        "build_refs": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "conditions": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+      }
+    },
+    "payload": { "type": "object" },
+    "evidence_refs": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+    "attestation_refs": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+    "trust": { "$ref": "#/$defs/trust" },
+    "claim_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "record_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+  },
+  "$defs": {
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["architecture", "os", "binary_format", "endianness", "pointer_width", "data_model", "abi_ref"],
+      "properties": {
+        "architecture": { "enum": ["x86_64", "aarch64", "arm", "riscv64", "x86"] },
+        "os": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+        "binary_format": { "enum": ["elf", "pe", "macho"] },
+        "endianness": { "enum": ["little", "big"] },
+        "pointer_width": { "enum": [16, 32, 64] },
+        "data_model": { "enum": ["LP64", "ILP32", "LLP64", "LP32"] },
+        "abi_ref": { "type": "string", "pattern": "^abi:[a-z0-9][a-z0-9._-]*$" }
+      }
+    },
+    "trust": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["origin", "derivation", "scopes"],
+      "properties": {
+        "origin": { "enum": ["unknown", "identified", "source_verified"] },
+        "derivation": { "enum": ["manual", "deterministic_generated", "ai_assisted", "measured"] },
+        "scopes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["scope_id", "verification", "consumer_policy", "attestation_refs", "conflict_refs"],
+            "properties": {
+              "scope_id": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+              "languages": { "type": "array", "minItems": 1, "items": { "enum": ["c", "cpp", "rust", "go", "multi"] } },
+              "targets": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/target" } },
+              "build_refs": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+              "conditions": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+              "verification": { "enum": ["unverified", "reviewed", "tested", "proven", "conflicting"] },
+              "consumer_policy": { "enum": ["blocked", "display_only", "hint", "strong_hint", "authoritative"] },
+              "attestation_refs": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+              "conflict_refs": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+            }
+          }
+        }
+      }
+    }
+  }
+}

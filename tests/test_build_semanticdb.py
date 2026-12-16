@@ -300,6 +300,36 @@ class ValidatorTests(unittest.TestCase):
             ])
         self.assertEqual(status, 1)
 
+    def test_review_request_is_deterministic_and_lists_hashes(self) -> None:
+        records, _, _ = build_dataset(self.root, self.spec)
+        first = build_semanticdb.render_review_request(records, ["zlibVersion"], "r1")
+        self.assertEqual(first, build_semanticdb.render_review_request(records, ["zlibVersion"], "r1"))
+        facts = next(r for r in records if r["symbol"] == "zlibVersion")["facts"]
+        for fact in facts:
+            self.assertIn(fact["fact_sha256"], first)
+        self.assertEqual(first.count("[[entry]]"), len(facts))
+        self.assertIn("<!-- functions: zlibVersion -->", first)
+        self.assertIn('review_id = "zlib-1.3.1-r1-<reviewer-slug>"', first)
+
+    def test_review_request_rejects_unknown_function(self) -> None:
+        records, _, _ = build_dataset(self.root, self.spec)
+        with self.assertRaises(ValueError):
+            build_semanticdb.render_review_request(records, ["nope"], "r1")
+
+    def test_stale_review_request_detected(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                build_semanticdb.main(["review-request", "--root", str(self.root), "--functions", "zlibVersion", "--round", "r1"]),
+                0,
+            )
+        request = self.root / "docs" / "reviews" / "semanticdb-zlib-1.3.1-r1.md"
+        self.assertTrue(request.is_file())
+        self.assertEqual(self.errors(), [])
+        path = self.root / self.spec["annotations"] / "zlibVersion.toml"
+        path.write_text(path.read_text().replace('value = "static_string"', 'value = "pointer"'))
+        self.regenerate()
+        self.assertTrue(any("stale review request" in e for e in self.errors()), self.errors())
+
     def _repin(self, sha: str, size: int) -> None:
         path = self.root / "catalog" / "sources.toml"
         text = path.read_text()

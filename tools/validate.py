@@ -39,7 +39,9 @@ from build_semanticdb import (  # noqa: E402
     build_dataset,
     extract_public_api,
     load_pinned_sources,
+    parse_review_request_functions,
     render_outputs,
+    render_review_request,
 )
 from semantic_policy import check_review  # noqa: E402
 from semanticdb import NAMED_CONSTANTS, SEMANTIC_FPK_KIND, line_range_sha256  # noqa: E402
@@ -1235,6 +1237,18 @@ def _validate_semantics(
                     errors.append(f"{prefix}: semantics.fpk must be FPK kind {SEMANTIC_FPK_KIND}")
             except FpkError as exc:
                 errors.append(f"{prefix}: semantics.fpk: {exc}")
+        prefix_name = f"semanticdb-{spec['library']}-{spec['library_version']}-"
+        for request in sorted((root / "docs" / "reviews").glob(prefix_name + "*.md")):
+            rel = request.relative_to(root).as_posix()
+            text = request.read_text(encoding="utf-8")
+            functions = parse_review_request_functions(text)
+            review_round = request.stem[len(prefix_name):]
+            try:
+                expected = render_review_request(records, functions or [], review_round)
+            except (ValueError, IndexError):
+                expected = None
+            if functions is None or expected != text:
+                errors.append(f"{rel}: stale review request; regenerate with tools/build_semanticdb.py review-request")
         all_facts = {fact["fact_id"]: fact for record in records for fact in record["facts"]}
         reviews_dir = root / spec["reviews"]
         if reviews_dir.is_dir():

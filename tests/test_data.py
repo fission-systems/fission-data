@@ -71,13 +71,23 @@ class RepositoryValidationTests(unittest.TestCase):
         shutil.copytree(ROOT / "licenses", root / "licenses")
         shutil.copy2(ROOT / "LICENSE", root / "LICENSE")
         shutil.copy2(ROOT / "NOTICE", root / "NOTICE")
-        shutil.copy2(ROOT / "SHA256SUMS.fid", root / "SHA256SUMS.fid")
         (root / "source").symlink_to(ROOT / "source", target_is_directory=True)
-        (root / "signatures").symlink_to(
-            ROOT / "signatures", target_is_directory=True
-        )
         shutil.copytree(ROOT / "databases", root / "databases")
         return tmp, root
+
+    def test_legacy_fid_corpus_is_gone(self) -> None:
+        for path in (
+            "signatures",
+            "SHA256SUMS.fid",
+            "catalog/manifest.toml",
+            "catalog/frozen-fid.lock",
+            "schemas/manifest.schema.json",
+            "source/fid",
+            "tools/rebuild.py",
+            "licenses/threatrack-fidb-repo.LICENSE",
+        ):
+            self.assertFalse((ROOT / path).exists(), path)
+        self.assertNotIn("catalog/manifest.toml", SCHEMA_TARGETS)
 
     def test_release_gate_accepts_verified_data(self) -> None:
         self.assertEqual(validate_repository(ROOT, release=True), [])
@@ -87,41 +97,16 @@ class RepositoryValidationTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         provenance = root / "catalog" / "provenance.toml"
         text = provenance.read_text(encoding="utf-8")
+        start = text.index('id = "zlib-1.3.1"')
         provenance.write_text(
-            text.replace('status = "verified"', 'status = "identified"', 1),
+            text[:start]
+            + text[start:].replace('status = "verified"', 'status = "identified"', 1),
             encoding="utf-8",
         )
         errors = validate_repository(root, release=True)
-        self.assertEqual(len(errors), 1)
-        self.assertIn("release policy: 10 dataset(s)", errors[0])
-
-    def test_tampered_manifest_is_detected(self) -> None:
-        tmp, root = self._temp_root()
-        self.addCleanup(tmp.cleanup)
-        manifest = root / "catalog" / "manifest.toml"
-        text = manifest.read_text(encoding="utf-8")
-        manifest.write_text(
-            text.replace("bytes = 1153", "bytes = 1", 1), encoding="utf-8"
-        )
-        errors = validate_repository(root)
-        self.assertTrue(
-            any("bytes is 1, expected 1153" in error for error in errors),
-            errors,
-        )
-
-    def test_missing_pinned_input_is_detected(self) -> None:
-        tmp, root = self._temp_root()
-        self.addCleanup(tmp.cleanup)
-        sources = root / "catalog" / "sources.toml"
-        text = sources.read_text(encoding="utf-8")
-        marker = 'dataset = "fid/SDL-el-x86.LE.32.default"\n'
-        start = text.index(marker)
-        sources.write_text(text[:start], encoding="utf-8")
-        errors = validate_repository(root)
-        self.assertTrue(
-            any("no pinned input for dataset" in error for error in errors),
-            errors,
-        )
+        self.assertEqual(len(errors), 1, errors)
+        # 3 FunctionDB + 3 TypeDB + 1 SemanticDB datasets derive from zlib-1.3.1.
+        self.assertIn("release policy: 7 dataset(s)", errors[0])
 
     def test_catalog_matches_json_schemas(self) -> None:
         for document_path in SCHEMA_TARGETS:
@@ -147,13 +132,11 @@ class RepositoryValidationTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         notice = root / "NOTICE"
         text = notice.read_text(encoding="utf-8")
-        mit = (ROOT / "licenses" / "threatrack-fidb-repo.LICENSE").read_text(
-            encoding="utf-8"
-        )
-        notice.write_text(text.replace(mit.strip(), "MIT license text removed"), encoding="utf-8")
+        zlib = (ROOT / "licenses" / "zlib.LICENSE").read_text(encoding="utf-8")
+        notice.write_text(text.replace(zlib.strip(), "Zlib license text removed"), encoding="utf-8")
         errors = validate_repository(root, release=True)
         self.assertTrue(
-            any("full text of license MIT" in error for error in errors),
+            any("full text of license Zlib" in error for error in errors),
             errors,
         )
 
@@ -179,17 +162,6 @@ class RepositoryValidationTests(unittest.TestCase):
         self.assertTrue(
             any("FPK records do not match functions.jsonl" in error for error in errors),
             errors,
-        )
-
-    def test_frozen_fid_policy_detects_checksum_changes(self) -> None:
-        tmp, root = self._temp_root()
-        self.addCleanup(tmp.cleanup)
-        sums = root / "SHA256SUMS.fid"
-        text = sums.read_text(encoding="utf-8")
-        sums.write_text(text + "\n", encoding="utf-8")
-        errors = validate_repository(root)
-        self.assertTrue(
-            any("legacy FID corpus is frozen" in error for error in errors), errors
         )
 
     def test_typedb_jsonl_tamper_is_detected(self) -> None:

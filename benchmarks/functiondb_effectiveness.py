@@ -6,7 +6,9 @@ stripped x86_64 Linux binary with the pinned GCC container, then runs the
 Fission CLI with this repository as `--resource-root`:
 
 - `identify --json` on the stripped binary: FunctionDB byte-fingerprint recall,
-  wrong-name and ambiguity counts, and the FID baseline;
+  wrong-name and ambiguity counts, and the FID matcher counts (zero: this
+  repository no longer contains FID tables, so the run measures Fission
+  without FID);
 - `decomp --all --json` on the stripped binary: automatic function-name
   restoration by the decompiler, compared with ELF symbol-table ground truth.
 

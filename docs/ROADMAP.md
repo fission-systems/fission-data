@@ -6,21 +6,24 @@ collection.
 
 ## P0 — Data trust
 
-- [x] Machine-readable catalog (`catalog/manifest.toml`, `provenance.toml`,
-      `licenses.toml`) and schemas
+- [x] Machine-readable catalogs (`functions.toml`, `types.toml`,
+      `semantics.toml`, `provenance.toml`, `licenses.toml`) and schemas
 - [x] Dependency-free FPK, checksum and catalog validator
 - [x] Validation CI on every push and pull request
 - [x] Release gate requiring verified provenance and license
-- [x] Include full Apache-2.0 and MIT license texts in the release archive via
-      `NOTICE` (compatible with Fission's installer allowlist)
+- [x] Include full license texts in the release archive via `NOTICE`
+      (compatible with Fission's installer allowlist)
 - [x] Gate the release job on the reproducibility workflow for the same commit
-- [x] Confirm upstream and license for the 47 community FID datasets
-      (Threatrack FIDB repository, MIT) and record upstream license text
-- [x] Pin raw inputs and toolchain versions in `catalog/sources.toml`
-- [x] Add a reproducibility workflow that rebuilds all 228 FPK tables from
-      upstream inputs byte-for-byte
-- [ ] Extend reproducibility to rebuild upstream FID databases from their
-      source packages (currently begins from pinned `.fidb`/`.fidbf` artifacts)
+- [x] Pin source archives and toolchain versions in `catalog/sources.toml`
+- [x] Add a reproducibility workflow that rebuilds every dataset byte for byte
+- [x] Remove the Ghidra-derived legacy FID corpus, its rebuild pipeline,
+      catalogs and CI from the main branch; keep the `fid-1` release published
+- [ ] Protect the `fid-1` tag and release from deletion (repository settings)
+- [ ] Fission: stop installing FID by default, keep it as an optional
+      resource from `fid-1`, keep the FID reader, and add regression tests for
+      environments without FID
+- [ ] Rename release tags from `functiondb-*` to a knowledge-base name
+      (for example `knowledge-*`) together with Fission's `resources.lock`
 
 ## P1 — Native data construction (FunctionDB, TypeDB, ProvenanceDB)
 
@@ -42,8 +45,9 @@ collection.
       binaries (separate from FreshBench; O0/O2/Os stripped and unstripped)
 - [x] Freeze legacy FID corpus (`maintenance = "frozen"`); preserve `fid-1`
       and keep FID compatibility in Fission while FunctionDB expands
-- [ ] Pin FunctionDB archive in Fission installation/distribution flow and
-      cut the first `functiondb-*` release
+      (superseded by removal from the main branch)
+- [x] Cut the first `functiondb-*` release (`functiondb-1`)
+- [ ] Pin the native databases archive in Fission's default installation flow
 - [ ] Evaluate binaries built with other compilers/versions and without
       unwind/function-size information
 - [ ] Expand FunctionDB to more libraries and architectures (glibc, musl,
@@ -52,7 +56,7 @@ collection.
       (`docs/DATA_MODEL.md`)
 - [x] Implement TypeDB extraction and first datasets for structs, typedefs,
       enums and function prototypes (zlib 1.3.1 O0/O2/Os)
-- [x] Enforce legacy FID freeze with a CI lock file
+- [x] Enforce legacy FID freeze with a CI lock file (removed with the corpus)
 - [x] Run effectiveness evaluation in a dedicated CI workflow
 - [x] Ship only FPK tables in the runtime FunctionDB bundle; JSONL/stats stay
       in the metadata bundle

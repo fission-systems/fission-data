@@ -24,7 +24,6 @@ from typing import Any
 from catalog import load_toml
 
 SCHEMA_TARGETS = {
-    "catalog/manifest.toml": "schemas/manifest.schema.json",
     "catalog/functions.toml": "schemas/functions.schema.json",
     "catalog/types.toml": "schemas/types.schema.json",
     "catalog/semantics.toml": "schemas/semantics.schema.json",

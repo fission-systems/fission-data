@@ -9,6 +9,7 @@ See docs/SEMANTIC_MODEL.md for the normative rules.
 
 from __future__ import annotations
 
+import math
 import re
 
 from semanticdb import NAMED_CONSTANTS, PREDICATES, atom_operand, fact_key, fact_target
@@ -122,11 +123,16 @@ def check_review(
         if entry.get("fact_sha256") != fact["fact_sha256"]:
             warnings.append(f"{review_id}: stale review of {entry_fact_id}")
             continue
-        if decision == "approve" and fact["author"]["name"] == reviewer.get("name"):
+        if decision == "approve" and _person(fact["author"]["name"]) == _person(reviewer.get("name")):
             errors.append(
                 f"{review_id}: reviewer is the author of approved fact {entry_fact_id}"
             )
     return errors, warnings
+
+
+def _person(name: object) -> str:
+    """Normalize a person name for the self-approval check."""
+    return " ".join(str(name or "").split()).casefold()
 
 
 def _must_values_incompatible(predicate: str, a: object, b: object) -> bool:
@@ -135,7 +141,10 @@ def _must_values_incompatible(predicate: str, a: object, b: object) -> bool:
     if kind == "constants":
         return not set(a) & set(b)
     if kind == "range":
-        return a["max"] < b["min"] or b["max"] < a["min"]
+        # A missing bound is unbounded on that side.
+        low_a, high_a = a.get("min", -math.inf), a.get("max", math.inf)
+        low_b, high_b = b.get("min", -math.inf), b.get("max", math.inf)
+        return high_a < low_b or high_b < low_a
     if kind in ("return_kind", "ownership"):
         return a != b
     if kind == "lifecycle":

@@ -79,6 +79,13 @@ collection.
       reviewer identity and independence are verifiable, not only declared
 - [ ] Revisit the SemanticDB reference model before adding platforms beyond
       `linux-x86_64`
+- [ ] Bind SemanticDB reviews to the semantic model version as well as the
+      fact hash, so a change to the input domain or other normative rules
+      sends affected reviews back for re-review
+- [ ] Treat deleted or re-keyed reviewed facts as stale reviews instead of
+      build errors; define or remove the `build_condition` condition atom
+      before the Fission reader lands; run citation checks in the release
+      workflow
 
 ## P3 — Open data infrastructure
 

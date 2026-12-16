@@ -368,6 +368,19 @@ class ValidatorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             build_semanticdb.render_review_request(records, ["nope"], "r1")
 
+    def test_review_request_reports_citation_past_end_of_file(self) -> None:
+        path = self.root / self.spec["annotations"] / "zlibVersion.toml"
+        path.write_text(path.read_text().replace("line_end = 4", "line_end = 40"))
+        self.regenerate()
+        stderr = io.StringIO()
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
+            code = build_semanticdb.main([
+                "review-request", "--root", str(self.root), "--functions", "zlibVersion",
+                "--round", "r1", "--inputs", str(self.inputs),
+            ])
+        self.assertEqual(code, 1)
+        self.assertIn("zutil.c:2-40", stderr.getvalue())
+
     def test_stale_review_request_detected(self) -> None:
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(

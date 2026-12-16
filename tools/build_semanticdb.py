@@ -519,8 +519,13 @@ def _cmd_review_request(args: argparse.Namespace) -> int:
                 for fact in by_symbol[name]["facts"]:
                     print(f"\n== {fact['fact_id']}")
                     for item in fact["evidence"]:
-                        data = files[item["file"]].split(b"\n")
-                        print(f"-- {item['kind']} {item['file']}:{item['line_start']}-{item['line_end']}")
+                        where = f"{item['file']}:{item['line_start']}-{item['line_end']}"
+                        data = files[item["file"]].split(b"\n") if item["file"] in files else []
+                        if not 1 <= item["line_start"] <= item["line_end"] <= len(data):
+                            print(f"error: {fact['fact_id']}: evidence {where} is outside the pinned source", file=sys.stderr)
+                            status = 1
+                            continue
+                        print(f"-- {item['kind']} {where}")
                         for number in range(item["line_start"], item["line_end"] + 1):
                             print(f"{number:6d}  {data[number - 1].decode('utf-8', 'replace')}")
     return status

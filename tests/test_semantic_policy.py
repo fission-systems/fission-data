@@ -178,6 +178,20 @@ class DisjointnessTests(unittest.TestCase):
         derive_verification([a, b], [], resolved=True)
         self.assertEqual(a["verification"]["status"], "conflicting")
 
+    def test_must_one_sided_ranges(self) -> None:
+        cases = (
+            ({"min": 0}, {"max": -1}, "conflicting"),
+            ({"min": 0}, {"max": 0}, "unverified"),
+            ({"max": 9}, {"min": 5, "max": 20}, "unverified"),
+            ({"max": 9}, {"min": 10}, "conflicting"),
+            ({"min": 0}, {"min": 100}, "unverified"),
+        )
+        for first, second, expected in cases:
+            a = make_fact("return.range", "must", first)
+            b = make_fact("return.range", "must", second, cond("len", "eq", 0), "len0")
+            derive_verification([a, b], [], resolved=True)
+            self.assertEqual(a["verification"]["status"], expected, (first, second))
+
     def test_must_different_return_kinds_conflict(self) -> None:
         a = make_fact("return.kind", "must", "status_code")
         b = make_fact("return.kind", "must", "pointer", cond("strm", "is_null"), "strm_null")
@@ -298,6 +312,12 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(fact["verification"]["status"], "unverified")
         self.assertEqual(fact["analysis_use"], "blocked")
         self.assertEqual(counters["needs_change"], 1)
+
+    def test_self_approval_detected_despite_case_and_spacing(self) -> None:
+        fact = make_fact("return.kind", "must", "status_code")
+        review = make_review(fact, reviewer={"name": "  claude  (ANTHROPIC) ", "kind": "human", "affiliation": "x"})
+        errors, _ = check_review(review, {fact["fact_id"]: fact})
+        self.assertTrue(any("author" in e for e in errors), errors)
 
     def test_needs_change_is_counted(self) -> None:
         fact = make_fact("return.kind", "must", "status_code")

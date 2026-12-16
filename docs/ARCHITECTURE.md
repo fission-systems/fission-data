@@ -31,6 +31,9 @@ Fission's `scripts/install-resources.*` and `resources.lock`.
   as canonical JSONL records and derived FPK tables (header kind `20`)
 - `databases/types/` — native TypeDB datasets: zlib 1.3.1 at `O0`/`O2`/`Os`,
   as canonical JSONL records and derived FPK tables (header kind `21`)
+- `databases/semantics/` — native SemanticDB dataset: zlib 1.3.1 function
+  behavior summaries built from `source/semantics/` annotations and human
+  review records (header kind `22`); see `docs/SEMANTICDB.md`
 - `benchmarks/` — data-quality benchmarks (FunctionDB effectiveness, TypeDB
   layout accuracy) kept separate from FreshBench evaluation data
 - `source/fid/` — Ghidra notes and common-symbol lists
@@ -60,7 +63,7 @@ only when their inputs and evaluation are reproducible:
 | LibraryDB | Library versions, packages and dependencies | P1 |
 | PatternDB | Function-boundary and code-pattern data | P2 |
 | SymbolDB | Public symbols and name-recovery data | P2 |
-| SemanticDB | Function semantics, side effects, memory behavior | P2/P3 |
+| SemanticDB | Function semantics, side effects, memory behavior | P2 (started: zlib 1.3.1, unverified) |
 
 Storage layers are chosen per use, not around a single database engine:
 

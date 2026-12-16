@@ -64,9 +64,47 @@
     "type_build": {
       "type": "array",
       "items": { "$ref": "#/$defs/typeBuild" }
+    },
+    "semantic_build": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/semanticBuild" }
     }
   },
   "$defs": {
+    "semanticBuild": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "source",
+        "library",
+        "library_version",
+        "annotations",
+        "reviews",
+        "function_datasets",
+        "type_datasets",
+        "out_dir"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^semantics/[^/]+/[^/]+$" },
+        "source": { "type": "string", "pattern": "^[a-z0-9.-]+$" },
+        "library": { "type": "string", "minLength": 1 },
+        "library_version": { "type": "string", "minLength": 1 },
+        "annotations": { "type": "string", "minLength": 1 },
+        "reviews": { "type": "string", "minLength": 1 },
+        "function_datasets": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "type_datasets": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "out_dir": { "type": "string", "minLength": 1 }
+      }
+    },
     "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
     "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "rawFiles": {

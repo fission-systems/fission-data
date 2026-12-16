@@ -100,7 +100,14 @@ jobs:
           python3 tools/generate_catalog.py
           git diff --exit-code -- databases/types catalog/types.toml
           test -z "$(git status --porcelain -- databases/types)"
-      - name: Validate catalog, policy and tests
+      - name: Rebuild SemanticDB and verify byte-identical outputs
         run: |
-          python3 tools/validate.py --release
+          set -euo pipefail
+          python3 tools/build_semanticdb.py build
+          python3 tools/generate_catalog.py
+          git diff --exit-code -- databases/semantics catalog/semantics.toml docs/reviews
+          test -z "$(git status --porcelain -- databases/semantics docs/reviews)"
+      - name: Validate catalog, policy, citations and tests
+        run: |
+          python3 tools/validate.py --release --inputs upstream/inputs
           python3 -m unittest discover -s tests -v

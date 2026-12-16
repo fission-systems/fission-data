@@ -1,0 +1,13 @@
+schema_version = 1
+symbol = "deflateInit"
+category = "resource.create"
+
+[applicability]
+platforms = []
+architectures = []
+build_conditions = []
+
+# zlib.h defines deflateInit as a macro expanding to deflateInit_.
+[unresolved]
+reason = "macro"
+macro_target = "deflateInit_"

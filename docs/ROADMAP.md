@@ -67,7 +67,25 @@ collection.
 - [ ] RuntimeDB: Rust, Go, Swift and C++ runtime metadata
 - [ ] LibraryDB: versions, packages and dependencies
 - [ ] PatternDB: function boundaries and common code patterns
-- [ ] SemanticDB: function meaning, side effects and memory-access behavior
+- [x] SemanticDB foundation: per-fact model, closed vocabularies, hash-bound
+      human review records, deterministic JSONL/FPK (kind 22), citation
+      validation (`docs/SEMANTIC_MODEL.md`)
+- [x] SemanticDB zlib 1.3.1 corpus: 94 API entries, 16 functions with facts
+- [ ] Complete independent human review round r1 (5 zlib functions)
+- [ ] SemanticDB machine verification harness (`tested` status, Phase 3)
+- [ ] Fission SemanticDB reader/resolver and central FPK kind registry
+- [ ] Extend the semantic model: callback invocation, struct-field conditions
+- [ ] Link SemanticDB review records to GitHub pull request reviews so
+      reviewer identity and independence are verifiable, not only declared
+- [ ] Revisit the SemanticDB reference model before adding platforms beyond
+      `linux-x86_64`
+- [ ] Bind SemanticDB reviews to the semantic model version as well as the
+      fact hash, so a change to the input domain or other normative rules
+      sends affected reviews back for re-review
+- [ ] Treat deleted or re-keyed reviewed facts as stale reviews instead of
+      build errors; define or remove the `build_condition` condition atom
+      before the Fission reader lands; run citation checks in the release
+      workflow
 
 ## P3 — Open data infrastructure
 

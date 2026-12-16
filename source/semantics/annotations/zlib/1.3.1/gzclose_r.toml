@@ -1,0 +1,8 @@
+schema_version = 1
+symbol = "gzclose_r"
+category = "io.file.close"
+
+[applicability]
+platforms = ["linux-x86_64"]
+architectures = ["x86_64"]
+build_conditions = []

@@ -1,0 +1,8 @@
+schema_version = 1
+symbol = "crc32_combine_gen64"
+category = "checksum.combine"
+
+[applicability]
+platforms = ["linux-x86_64"]
+architectures = ["x86_64"]
+build_conditions = []

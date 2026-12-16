@@ -18,11 +18,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Validate FunctionDB catalog and policy
         run: python3 tools/validate.py --release
-      - name: Build deterministic FunctionDB and TypeDB archives
+      - name: Build deterministic FunctionDB, TypeDB and SemanticDB archives
         run: |
           set -euo pipefail
           staging=$(mktemp -d)
-          mkdir -p "$staging/signatures/functions" "$staging/signatures/types"
+          mkdir -p "$staging/signatures/functions" "$staging/signatures/types" \
+            "$staging/signatures/semantics"
           (
             cd databases/functions
             find . -type f -name 'functions.fpk' -print0 | LC_ALL=C sort -z |
@@ -42,6 +43,15 @@ jobs:
               done
           )
           (
+            cd databases/semantics
+            find . -type f -name 'semantics.fpk' -print0 | LC_ALL=C sort -z |
+              while IFS= read -r -d '' file; do
+                rel=${file#./}
+                mkdir -p "$staging/signatures/semantics/$(dirname "$rel")"
+                cp "$file" "$staging/signatures/semantics/$rel"
+              done
+          )
+          (
             cd "$staging/signatures/functions"
             find . -type f | LC_ALL=C sort | while IFS= read -r file; do
               rel=${file#./}
@@ -55,6 +65,13 @@ jobs:
               printf '%s  %s\n' "$(sha256sum "$rel" | awk '{print $1}')" "$rel"
             done
           ) > "$staging/SHA256SUMS.types"
+          (
+            cd "$staging/signatures/semantics"
+            find . -type f | LC_ALL=C sort | while IFS= read -r file; do
+              rel=${file#./}
+              printf '%s  %s\n' "$(sha256sum "$rel" | awk '{print $1}')" "$rel"
+            done
+          ) > "$staging/SHA256SUMS.semantics"
           cp NOTICE "$staging/NOTICE"
           (
             cd "$staging/signatures/functions"
@@ -64,26 +81,36 @@ jobs:
             cd "$staging/signatures/types"
             sha256sum --check --strict ../../SHA256SUMS.types >/dev/null
           )
+          (
+            cd "$staging/signatures/semantics"
+            sha256sum --check --strict ../../SHA256SUMS.semantics >/dev/null
+          )
 
           bundle="fission-${GITHUB_REF_NAME}.tar.gz"
           tar --sort=name --mtime='2026-01-01 00:00:00 UTC' --owner=0 --group=0 \
               --numeric-owner --format=gnu -C "$staging" -cf - \
-              signatures/functions signatures/types \
-              SHA256SUMS.functions SHA256SUMS.types NOTICE \
+              signatures/functions signatures/types signatures/semantics \
+              SHA256SUMS.functions SHA256SUMS.types SHA256SUMS.semantics NOTICE \
             | gzip -n -9 > "$bundle"
           sha256sum "$bundle" > "$bundle.sha256"
 
           metadata="fission-${GITHUB_REF_NAME}-metadata.tar.gz"
           tar --sort=name --mtime='2026-01-01 00:00:00 UTC' --owner=0 --group=0 \
               --numeric-owner --format=gnu -cf - \
-              databases/functions databases/types \
-              catalog/functions.toml catalog/types.toml catalog/sources.toml \
+              databases/functions databases/types databases/semantics \
+              catalog/functions.toml catalog/types.toml catalog/semantics.toml \
+              catalog/sources.toml \
               catalog/provenance.toml catalog/licenses.toml \
               schemas/function.schema.json schemas/functions.schema.json \
               schemas/function-stats.schema.json \
               schemas/type.schema.json schemas/types.schema.json \
               schemas/type-stats.schema.json \
+              schemas/semantic.schema.json schemas/semantics.schema.json \
+              schemas/semantic-stats.schema.json \
+              schemas/semantic-annotation.schema.json \
+              schemas/semantic-review.schema.json \
               licenses NOTICE docs/FUNCTIONDB.md docs/TYPEDB.md \
+              docs/SEMANTICDB.md docs/SEMANTIC_MODEL.md \
               docs/FISSION_INTEGRATION.md docs/DATA_MODEL.md \
             | gzip -n -9 > "$metadata"
           sha256sum "$metadata" > "$metadata.sha256"
@@ -93,6 +120,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
-            --notes "Native FunctionDB and TypeDB datasets. The bundle archive is compatible with Fission's install-resources script (signatures/functions, signatures/types, SHA256SUMS.functions, SHA256SUMS.types, NOTICE). The metadata archive carries JSONL, catalogs, schemas and docs for other consumers." \
+            --notes "Native FunctionDB, TypeDB and SemanticDB datasets. The bundle archive is compatible with Fission's install-resources script (signatures/functions, signatures/types, signatures/semantics, SHA256SUMS.functions, SHA256SUMS.types, SHA256SUMS.semantics, NOTICE). SemanticDB facts are unverified unless an independent human review record approves them; consumers must honor each fact's analysis_use. The metadata archive carries JSONL, catalogs, schemas and docs for other consumers." \
             fission-${GITHUB_REF_NAME}.tar.gz fission-${GITHUB_REF_NAME}.tar.gz.sha256 \
             fission-${GITHUB_REF_NAME}-metadata.tar.gz fission-${GITHUB_REF_NAME}-metadata.tar.gz.sha256

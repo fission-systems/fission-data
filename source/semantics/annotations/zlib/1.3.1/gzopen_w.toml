@@ -1,0 +1,13 @@
+schema_version = 1
+symbol = "gzopen_w"
+category = "io.file.open"
+
+[applicability]
+platforms = []
+architectures = []
+build_conditions = []
+
+# zlib.h declares gzopen_w only when _WIN32 is defined and Z_SOLO is not.
+[unresolved]
+reason = "platform_specific"
+platforms = ["windows"]

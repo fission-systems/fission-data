@@ -1,0 +1,100 @@
+schema_version = 1
+symbol = "compressBound"
+category = "compression.configure"
+
+[applicability]
+platforms = ["linux-x86_64"]
+architectures = ["x86_64"]
+build_conditions = []
+
+# compressBound is a closed-form expression of sourceLen (unsigned arithmetic).
+[[fact]]
+predicate = "return.kind"
+certainty = "must"
+value = "value"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 68, line_end = 75, sha256 = "dea7440cc4e2c2010f545b396bf888832d1480d4cea0d2ce60511d3f6fafcd1e" },
+]
+
+[[fact]]
+predicate = "effects.memory_write"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 68, line_end = 75, sha256 = "dea7440cc4e2c2010f545b396bf888832d1480d4cea0d2ce60511d3f6fafcd1e" },
+]
+
+[[fact]]
+predicate = "effects.global_state_write"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 68, line_end = 75, sha256 = "dea7440cc4e2c2010f545b396bf888832d1480d4cea0d2ce60511d3f6fafcd1e" },
+]
+
+[[fact]]
+predicate = "effects.allocation"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 68, line_end = 75, sha256 = "dea7440cc4e2c2010f545b396bf888832d1480d4cea0d2ce60511d3f6fafcd1e" },
+]
+
+[[fact]]
+predicate = "effects.deallocation"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 68, line_end = 75, sha256 = "dea7440cc4e2c2010f545b396bf888832d1480d4cea0d2ce60511d3f6fafcd1e" },
+]
+
+[[fact]]
+predicate = "effects.external_io"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 68, line_end = 75, sha256 = "dea7440cc4e2c2010f545b396bf888832d1480d4cea0d2ce60511d3f6fafcd1e" },
+]
+
+[[fact]]
+predicate = "effects.memory_read"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 68, line_end = 75, sha256 = "dea7440cc4e2c2010f545b396bf888832d1480d4cea0d2ce60511d3f6fafcd1e" },
+]
+
+[[fact]]
+predicate = "properties.pure"
+certainty = "must"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 68, line_end = 75, sha256 = "dea7440cc4e2c2010f545b396bf888832d1480d4cea0d2ce60511d3f6fafcd1e" },
+]
+
+[[fact]]
+predicate = "properties.deterministic"
+certainty = "must"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 68, line_end = 75, sha256 = "dea7440cc4e2c2010f545b396bf888832d1480d4cea0d2ce60511d3f6fafcd1e" },
+]
+
+[[fact]]
+predicate = "properties.returns_normally"
+certainty = "must"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "compress.c", line_start = 68, line_end = 75, sha256 = "dea7440cc4e2c2010f545b396bf888832d1480d4cea0d2ce60511d3f6fafcd1e" },
+]

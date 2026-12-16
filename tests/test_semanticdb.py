@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import json
 import sys
 import unittest
 from pathlib import Path
@@ -19,6 +20,7 @@ from semanticdb import (  # noqa: E402
     fact_sha256,
     line_range_sha256,
 )
+from schema_check import validate as validate_schema  # noqa: E402
 
 APPLICABILITY = {
     "platforms": ["linux-x86_64"],
@@ -189,6 +191,72 @@ class VocabularyTests(unittest.TestCase):
         )
         self.assertEqual(check_fact(fact, {"crc", "buf", "len"}, "zlib", APPLICABILITY), [])
         self.assertTrue(check_fact(fact, {"crc"}, "zlib", APPLICABILITY))
+
+
+def load_schema(name: str) -> dict:
+    return json.loads((ROOT / "schemas" / name).read_text(encoding="utf-8"))
+
+
+class SchemaTests(unittest.TestCase):
+    SKELETON = {
+        "schema_version": 1,
+        "symbol": "zlibVersion",
+        "category": "library.version",
+        "applicability": APPLICABILITY,
+    }
+
+    def test_annotation_schema_accepts_minimal_skeleton(self) -> None:
+        schema = load_schema("semantic-annotation.schema.json")
+        self.assertEqual(validate_schema(self.SKELETON, schema), [])
+
+    def test_annotation_schema_accepts_fact_and_unresolved(self) -> None:
+        schema = load_schema("semantic-annotation.schema.json")
+        fact = valid_fact()
+        del fact["condition"]
+        document = dict(self.SKELETON, fact=[fact])
+        self.assertEqual(validate_schema(document, schema), [])
+        unresolved = dict(
+            self.SKELETON,
+            applicability={"platforms": [], "architectures": [], "build_conditions": []},
+            unresolved={"reason": "macro", "macro_target": "deflateInit_"},
+        )
+        self.assertEqual(validate_schema(unresolved, schema), [])
+
+    def test_annotation_schema_rejects_derived_fields(self) -> None:
+        schema = load_schema("semantic-annotation.schema.json")
+        fact = valid_fact(analysis_use="hint")
+        del fact["condition"]
+        document = dict(self.SKELETON, fact=[fact])
+        self.assertTrue(validate_schema(document, schema))
+
+    def test_category_enum_matches_vocabulary(self) -> None:
+        for name in ("semantic-annotation.schema.json", "semantic.schema.json"):
+            schema = load_schema(name)
+            self.assertEqual(schema["properties"]["category"]["enum"], list(CATEGORIES), name)
+
+    def test_review_schema_requires_independence(self) -> None:
+        schema = load_schema("semantic-review.schema.json")
+        review = {
+            "schema_version": 1,
+            "review_id": "zlib-1.3.1-r1-alice",
+            "reviewer": {"name": "Alice", "kind": "human", "affiliation": "Example"},
+            "independence": {"authored_reviewed_facts": False, "statement": "Did not author."},
+            "date": "2027-01-05",
+            "method": "source_review",
+            "source": "zlib-1.3.1",
+            "annotation_commit": "a" * 40,
+            "entry": [
+                {
+                    "fact_id": "semantic:zlib:1.3.1:crc32#return.kind",
+                    "fact_sha256": "b" * 64,
+                    "decision": "approve",
+                    "comment": "ok",
+                }
+            ],
+        }
+        self.assertEqual(validate_schema(review, schema), [])
+        del review["independence"]
+        self.assertTrue(validate_schema(review, schema))
 
 
 if __name__ == "__main__":

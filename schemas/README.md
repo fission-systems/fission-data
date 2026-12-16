@@ -10,6 +10,9 @@ The canonical catalog files are TOML:
 - [`catalog/types.toml`](../catalog/types.toml) — generated TypeDB dataset inventory
 - `databases/functions/.../functions.jsonl` — FunctionDB records
 - `databases/types/.../types.jsonl` — TypeDB records
+- [`catalog/semantics.toml`](../catalog/semantics.toml) — generated SemanticDB dataset inventory
+- `databases/semantics/.../semantics.jsonl` — SemanticDB records
+- `source/semantics/annotations/**.toml` and `source/semantics/reviews/**.toml` — SemanticDB source annotations and human review records
 
 The JSON Schemas in this directory describe the same data models for external
 tools and for future JSON/JSONL exports. They are documentation and interchange
@@ -25,6 +28,11 @@ standard library.
 | [`types.schema.json`](types.schema.json) | `catalog/types.toml` |
 | [`type.schema.json`](type.schema.json) | one TypeDB JSONL record |
 | [`type-stats.schema.json`](type-stats.schema.json) | `types.stats.json` extraction statistics |
+| [`semantics.schema.json`](semantics.schema.json) | `catalog/semantics.toml` |
+| [`semantic.schema.json`](semantic.schema.json) | one SemanticDB JSONL record |
+| [`semantic-stats.schema.json`](semantic-stats.schema.json) | `semantics.stats.json` statistics |
+| [`semantic-annotation.schema.json`](semantic-annotation.schema.json) | one SemanticDB annotation TOML file |
+| [`semantic-review.schema.json`](semantic-review.schema.json) | one SemanticDB human review TOML file |
 | [`provenance.schema.json`](provenance.schema.json) | `catalog/provenance.toml` |
 | [`license.schema.json`](license.schema.json) | `catalog/licenses.toml` |
 | [`sources.schema.json`](sources.schema.json) | `catalog/sources.toml` |

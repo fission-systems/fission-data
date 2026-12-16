@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fission-systems/fission-data/schemas/semantic-stats.schema.json",
+  "title": "fission-data SemanticDB statistics",
+  "description": "databases/semantics/<library>/<version>/semantics.stats.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "dataset",
+    "api_entries",
+    "resolved",
+    "unresolved",
+    "records_with_facts",
+    "facts_total",
+    "facts_by_domain",
+    "facts_by_certainty",
+    "facts_by_status",
+    "facts_by_analysis_use",
+    "unknown_rate",
+    "conflict_rate",
+    "stale_reviews",
+    "needs_change",
+    "reviews_total",
+    "cross_reference"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "dataset": {
+      "type": "string"
+    },
+    "api_entries": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "resolved": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "unresolved": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "macro",
+        "platform_specific",
+        "not_in_functiondb"
+      ],
+      "properties": {
+        "macro": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "platform_specific": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "not_in_functiondb": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "records_with_facts": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "facts_total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "facts_by_domain": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "integer",
+        "minimum": 0
+      }
+    },
+    "facts_by_certainty": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "must",
+        "may",
+        "never",
+        "unknown"
+      ],
+      "properties": {
+        "must": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "may": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "never": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "unknown": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "facts_by_status": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "unverified",
+        "reviewed",
+        "tested",
+        "proven",
+        "conflicting"
+      ],
+      "properties": {
+        "unverified": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reviewed": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tested": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "proven": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "conflicting": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "facts_by_analysis_use": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "blocked",
+        "hint",
+        "scoped"
+      ],
+      "properties": {
+        "blocked": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "hint": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "scoped": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "unknown_rate": {
+      "type": "number",
+      "minimum": 0
+    },
+    "conflict_rate": {
+      "type": "number",
+      "minimum": 0
+    },
+    "stale_reviews": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "needs_change": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "reviews_total": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "cross_reference": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "function_ids",
+        "prototype_ids"
+      ],
+      "properties": {
+        "function_ids": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "prototype_ids": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  }
+}

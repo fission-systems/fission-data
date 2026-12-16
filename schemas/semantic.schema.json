@@ -1,0 +1,414 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fission-systems/fission-data/schemas/semantic.schema.json",
+  "title": "fission-data SemanticDB JSONL record",
+  "description": "One record in databases/semantics/<library>/<version>/semantics.jsonl. The FPK table (kind 22) stores the same record as <semantic_id>|<compact canonical JSON>.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "dataset",
+    "semantic_id",
+    "library",
+    "symbol",
+    "applicability",
+    "references",
+    "category",
+    "facts",
+    "provenance"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1
+    },
+    "dataset": {
+      "type": "string",
+      "pattern": "^semantics/"
+    },
+    "semantic_id": {
+      "type": "string",
+      "pattern": "^semantic:[^:]+:[^:]+:[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "library": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "license"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "license": {
+          "type": "string"
+        }
+      }
+    },
+    "symbol": {
+      "type": "string"
+    },
+    "applicability": {
+      "$ref": "#/$defs/applicability"
+    },
+    "references": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "resolution",
+        "function_ids",
+        "prototype_ids"
+      ],
+      "properties": {
+        "resolution": {
+          "enum": [
+            "resolved",
+            "unresolved"
+          ]
+        },
+        "function_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^function:"
+          }
+        },
+        "prototype_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^type:[^:]+:[^:]+:[^:]+:prototype:"
+          }
+        },
+        "unresolved_reason": {
+          "enum": [
+            "macro",
+            "platform_specific",
+            "not_in_functiondb"
+          ]
+        },
+        "macro_target": {
+          "type": "string"
+        },
+        "platforms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "category": {
+      "enum": [
+        "memory.allocation",
+        "memory.copy",
+        "memory.compare",
+        "string.length",
+        "string.compare",
+        "string.transform",
+        "math.arithmetic",
+        "math.trigonometric",
+        "collection.search",
+        "collection.sort",
+        "compression.encode",
+        "compression.decode",
+        "compression.configure",
+        "compression.oneshot",
+        "checksum.compute",
+        "checksum.update",
+        "checksum.combine",
+        "resource.create",
+        "resource.release",
+        "resource.reset",
+        "runtime.initialization",
+        "runtime.cleanup",
+        "control.termination",
+        "control.nonlocal",
+        "io.file.open",
+        "io.file.close",
+        "io.file.read",
+        "io.file.write",
+        "io.file.seek",
+        "io.file.status",
+        "library.version",
+        "library.introspection",
+        "error.reporting",
+        "uncategorized"
+      ]
+    },
+    "facts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fact_id",
+          "predicate",
+          "certainty",
+          "value",
+          "condition",
+          "scope",
+          "evidence",
+          "author",
+          "fact_sha256",
+          "verification",
+          "analysis_use"
+        ],
+        "properties": {
+          "predicate": {
+            "enum": [
+              "properties.pure",
+              "properties.deterministic",
+              "properties.returns_normally",
+              "properties.thread_safe",
+              "effects.memory_read",
+              "effects.memory_write",
+              "effects.allocation",
+              "effects.deallocation",
+              "effects.external_io",
+              "effects.global_state_write",
+              "memory.reads",
+              "memory.writes",
+              "return.kind",
+              "return.nullable",
+              "return.ownership",
+              "return.range",
+              "return.status_values",
+              "alias.returns_param",
+              "alias.may_alias",
+              "lifecycle.creates",
+              "lifecycle.releases",
+              "lifecycle.requires_live",
+              "contract.requires",
+              "contract.ensures"
+            ]
+          },
+          "certainty": {
+            "enum": [
+              "must",
+              "may",
+              "never",
+              "unknown"
+            ]
+          },
+          "value": {
+            "description": "Typed per predicate; enforced by tools/semanticdb.py check_fact."
+          },
+          "condition": {
+            "description": "Declarative condition (docs/SEMANTIC_MODEL.md); enforced by tools/semanticdb.py."
+          },
+          "condition_tag": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$"
+          },
+          "scope": {
+            "$ref": "#/$defs/scope"
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/evidence"
+            }
+          },
+          "author": {
+            "$ref": "#/$defs/author"
+          },
+          "fact_id": {
+            "type": "string",
+            "pattern": "^semantic:[^#]+#[a-z_]+\\.[a-z_]+(/[^@]+)?(@[a-z0-9_]+)?$"
+          },
+          "fact_sha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "verification": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "status",
+              "method",
+              "scope",
+              "review_ids"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "unverified",
+                  "reviewed",
+                  "tested",
+                  "proven",
+                  "conflicting"
+                ]
+              },
+              "method": {
+                "enum": [
+                  "none",
+                  "source_review"
+                ]
+              },
+              "scope": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/scope"
+                  }
+                ]
+              },
+              "review_ids": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          },
+          "analysis_use": {
+            "enum": [
+              "blocked",
+              "hint",
+              "scoped"
+            ]
+          }
+        }
+      }
+    },
+    "provenance": {
+      "type": "string"
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "applicability": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "platforms",
+        "architectures",
+        "build_conditions"
+      ],
+      "properties": {
+        "platforms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "architectures": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "build_conditions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "inputs",
+        "platforms",
+        "build_conditions"
+      ],
+      "properties": {
+        "inputs": {
+          "enum": [
+            "all",
+            "condition"
+          ]
+        },
+        "platforms": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "build_conditions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "source",
+        "file",
+        "line_start",
+        "line_end",
+        "sha256"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "source",
+            "documentation"
+          ]
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line_start": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "line_end": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "author": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "enum": [
+            "human",
+            "ai-assisted"
+          ]
+        }
+      }
+    }
+  }
+}

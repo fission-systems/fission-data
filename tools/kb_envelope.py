@@ -350,7 +350,11 @@ def validate_record(
             if not isinstance(fact_claim, str) or not HEX64_RE.match(fact_claim):
                 raise EnvelopeError(f"semantic fact {fact_id} requires claim_sha256")
             try:
-                expected_fact_claim = fact_claim_sha256(fact)
+                expected_fact_claim = fact_claim_sha256(
+                    fact,
+                    subject_ref=record["entity_id"],
+                    applicability=record["applicability"],
+                )
             except KBError as exc:
                 raise EnvelopeError(f"semantic fact {fact_id}: {exc}") from exc
             if fact_claim != expected_fact_claim:
@@ -374,4 +378,97 @@ def validate_record(
             raise EnvelopeError("claim_sha256 does not match canonical claim preimage")
         if record["record_sha256"] != compute_record_sha256(record):
             raise EnvelopeError("record_sha256 does not match final record")
+    return record
+
+def validate_record_against_provenance(
+    record: Mapping[str, Any],
+    *,
+    evidence_records: Any,
+    attestations: Any,
+    authority_registry: Any,
+    rulesets: Mapping[str, str],
+    conflicts_by_claim: Mapping[str, Any] | None = None,
+    claim_authors: Mapping[str, Any] | None = None,
+) -> Mapping[str, Any]:
+    """Validate envelope hashes and independently recompute record/fact trust.
+
+    The stored ``trust`` object (record-level and every fact-level trust) must
+    equal the deterministic materialization from the verified attestation set
+    and conflicts for that claim hash. Any omitted, extra, stale, tampered or
+    wrong-scope trust outcome is rejected.
+    """
+
+    validate_record(record)
+    from kb_provenance import verify_attestations  # local import avoids cycle
+    from kb_trust import materialize_trust
+
+    claim_hashes = [record["claim_sha256"]]
+    if record.get("domain") == "semantic" and "facts" in record["payload"]:
+        for fact in record["payload"]["facts"]:
+            claim_hashes.append(fact["claim_sha256"])
+    if len(set(claim_hashes)) != len(claim_hashes):
+        raise EnvelopeError("record and semantic facts must have unique claim hashes")
+    try:
+        relevant_attestations = [
+            attestation
+            for attestation in attestations
+            if isinstance(attestation, Mapping)
+            and attestation.get("target_claim_sha256") in set(claim_hashes)
+        ]
+        verified = verify_attestations(
+            relevant_attestations,
+            evidence_records=evidence_records,
+            claim_sha256s=claim_hashes,
+            rulesets=rulesets,
+            claim_authors=claim_authors,
+            authority_registry=authority_registry,
+        )
+    except KBError as exc:
+        raise EnvelopeError(f"provenance verification failed: {exc}") from exc
+    conflicts_by_claim = conflicts_by_claim or {}
+
+    def check_trust(
+        claim_sha: str,
+        origin: str,
+        derivation: str,
+        applicability: Mapping[str, Any],
+        stored_trust: Any,
+        label: str,
+    ) -> None:
+        expected = materialize_trust(
+            {
+                "claim_sha256": claim_sha,
+                "origin": origin,
+                "derivation": derivation,
+                "applicability": applicability,
+            },
+            verified,
+            conflicts=conflicts_by_claim.get(claim_sha, ()),
+            rulesets=rulesets,
+        )
+        if expected != stored_trust:
+            raise EnvelopeError(
+                f"{label}: trust does not match independent recomputation from verified attestations"
+            )
+
+    trust = record["trust"]
+    check_trust(
+        record["claim_sha256"],
+        trust["origin"],
+        trust["derivation"],
+        record["applicability"],
+        trust,
+        "record trust",
+    )
+    if record.get("domain") == "semantic" and "facts" in record["payload"]:
+        for fact in record["payload"]["facts"]:
+            fact_trust = fact["trust"]
+            check_trust(
+                fact["claim_sha256"],
+                fact_trust["origin"],
+                fact_trust["derivation"],
+                record["applicability"],
+                fact_trust,
+                f"semantic fact {fact.get('id', fact.get('fact_id'))} trust",
+            )
     return record

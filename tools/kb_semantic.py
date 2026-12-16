@@ -29,10 +29,31 @@ def fact_identifier(fact: Mapping[str, Any]) -> str:
     return value
 
 
-def fact_claim_preimage(fact: Mapping[str, Any]) -> dict[str, Any]:
+def fact_claim_preimage(
+    fact: Mapping[str, Any],
+    *,
+    subject_ref: str,
+    applicability: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Return the canonical fact claim preimage bound to its parent record.
+
+    ``subject_ref`` is the parent semantic entity id and ``applicability`` is
+    the parent record applicability (language/target/build/conditions), so the
+    same fact content under a different subject or applicability can never
+    reuse an existing attestation.
+    """
+
     if not isinstance(fact, Mapping):
         raise KBError("semantic fact must be an object")
-    preimage: dict[str, Any] = {"fact_id": fact_identifier(fact)}
+    if not isinstance(subject_ref, str) or not subject_ref:
+        raise KBError("semantic fact claim requires a non-empty subject_ref")
+    if not isinstance(applicability, Mapping) or not applicability:
+        raise KBError("semantic fact claim requires non-empty applicability")
+    preimage: dict[str, Any] = {
+        "fact_id": fact_identifier(fact),
+        "subject_ref": subject_ref,
+        "applicability": applicability,
+    }
     for key in sorted(fact.keys()):
         if key in EXCLUDED_CLAIM_FIELDS:
             continue
@@ -42,5 +63,14 @@ def fact_claim_preimage(fact: Mapping[str, Any]) -> dict[str, Any]:
     return preimage
 
 
-def fact_claim_sha256(fact: Mapping[str, Any]) -> str:
-    return jcs_sha256(fact_claim_preimage(fact))
+def fact_claim_sha256(
+    fact: Mapping[str, Any],
+    *,
+    subject_ref: str,
+    applicability: Mapping[str, Any],
+) -> str:
+    return jcs_sha256(
+        fact_claim_preimage(
+            fact, subject_ref=subject_ref, applicability=applicability
+        )
+    )

@@ -15,6 +15,7 @@ from kb_envelope import (  # noqa: E402
     compute_claim_sha256,
     compute_record_sha256,
     validate_record,
+    validate_record_against_provenance,
 )
 from kb_identity import (  # noqa: E402
     build_id,
@@ -90,7 +91,11 @@ def finalize_record(record, evidence_records, all_claims=None):
     normalize_references(record)
     if record["domain"] == "semantic":
         for fact in record["payload"].get("facts", []):
-            fact_claim = fact_claim_sha256(fact)
+            fact_claim = fact_claim_sha256(
+                fact,
+                subject_ref=record["entity_id"],
+                applicability=record["applicability"],
+            )
             verified_fact = verify_attestations(
                 [],
                 evidence_records=[],
@@ -513,9 +518,18 @@ def build_fixture_tables() -> dict[int, bytes]:
         attestation_ids=[attestation["id"] for attestation in attestations],
     )
 
-    # Verify provenance primitives independently.
+    # Verify provenance primitives independently and recompute every trust
+    # object from the verified attestation set.
     for evidence in evidence_records:
         verify_evidence(evidence)
+    for _, record in finalized:
+        validate_record_against_provenance(
+            record,
+            evidence_records=evidence_records,
+            attestations=attestations,
+            authority_registry=AUTHORITY_REGISTRY,
+            rulesets=RULESETS,
+        )
 
     # Create one FPK2 table per FKB domain kind 20..28.
     by_kind = {

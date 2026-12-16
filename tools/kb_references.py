@@ -275,14 +275,25 @@ def validate_legacy_aliases(
 ) -> dict[str, str]:
     """Validate dataset-scoped compatibility alias rows against v2 records.
 
-    Alias rows have ``legacy_id`` and ``target_ref`` (plus dataset metadata).
-    Each legacy id is unique, maps to an existing v2 entity, and agrees with
-    any record-level ``legacy_ids`` declaration in both directions.
+    Enforces exact bidirectional agreement between alias rows and record-level
+    ``legacy_ids``, matching ``dataset_id``, namespace == legacy ID prefix, and
+    only the supported mappings (``function:`` -> ``fnimpl:``, ``type:`` ->
+    ``typelayout:``).
     """
 
     record_list = list(records)
     index = {record["entity_id"]: record for record in record_list}
+    if len(index) != len(record_list):
+        raise ReferenceError("duplicate entity_id while validating legacy aliases")
+
+    # Allowed legacy namespace -> (target namespace, target domain, target kind).
+    namespace_rules = {
+        "function": ("fnimpl", "function", "implementation"),
+        "type": ("typelayout", "type", "layout"),
+    }
+
     alias_map: dict[str, str] = {}
+    alias_namespaces: dict[str, str] = {}
     for alias in aliases:
         if not isinstance(alias, Mapping):
             raise ReferenceError("legacy alias row must be an object")
@@ -294,21 +305,99 @@ def validate_legacy_aliases(
             raise ReferenceError(f"legacy alias {legacy_id}: target_ref required")
         if legacy_id in alias_map:
             raise ReferenceError(f"duplicate legacy alias {legacy_id}")
+        if ":" not in legacy_id:
+            raise ReferenceError(f"malformed legacy id {legacy_id}")
+        legacy_namespace = legacy_id.split(":", 1)[0]
+        if legacy_namespace not in namespace_rules:
+            raise ReferenceError(
+                f"legacy alias {legacy_id}: unsupported namespace {legacy_namespace!r}"
+            )
+        alias_namespace = alias.get("namespace")
+        if alias_namespace != legacy_namespace:
+            raise ReferenceError(
+                f"legacy alias {legacy_id}: namespace {alias_namespace!r} does not match ID prefix"
+            )
+        dataset_id = alias.get("dataset_id")
+        if not isinstance(dataset_id, str) or not dataset_id:
+            raise ReferenceError(f"legacy alias {legacy_id}: dataset_id required")
         if target_ref not in index:
             raise ReferenceError(f"legacy alias {legacy_id}: dangling target_ref {target_ref}")
+        target_record = index[target_ref]
+        if target_record.get("dataset_id") != dataset_id:
+            raise ReferenceError(
+                f"legacy alias {legacy_id}: dataset_id {dataset_id!r} does not match target record"
+            )
+        expected_prefix, expected_domain, expected_kind = namespace_rules[legacy_namespace]
+        if not target_ref.startswith(expected_prefix + ":"):
+            raise ReferenceError(
+                f"legacy alias {legacy_id}: target_ref must use {expected_prefix}: namespace"
+            )
+        if target_record.get("domain") != expected_domain or target_record.get(
+            "record_kind"
+        ) != expected_kind:
+            raise ReferenceError(
+                f"legacy alias {legacy_id}: target record must be {expected_domain}/{expected_kind}"
+            )
         alias_map[legacy_id] = target_ref
+        alias_namespaces[legacy_id] = legacy_namespace
 
-    reverse_seen: dict[str, str] = {}
+    # Record-declared legacy_ids must be unique and exactly equal the alias keys
+    # targeting that record in the reverse direction.
+    declared_by_record: dict[str, set[str]] = {}
+    declared_owner: dict[str, str] = {}
     for record in record_list:
-        for legacy_id in record.get("legacy_ids", []):
-            if legacy_id in reverse_seen:
-                raise ReferenceError(f"legacy id {legacy_id} appears on multiple records")
-            reverse_seen[legacy_id] = record["entity_id"]
-            if alias_map.get(legacy_id) != record["entity_id"]:
+        legacy_ids = record.get("legacy_ids", [])
+        if not isinstance(legacy_ids, list) or any(
+            not isinstance(item, str) or not item for item in legacy_ids
+        ):
+            raise ReferenceError(
+                f"record {record.get('entity_id')}: legacy_ids must be strings"
+            )
+        if legacy_ids != sorted(set(legacy_ids)):
+            raise ReferenceError(
+                f"record {record.get('entity_id')}: legacy_ids must be sorted and unique"
+            )
+        entity_id = record["entity_id"]
+        declared_by_record[entity_id] = set(legacy_ids)
+        for legacy_id in legacy_ids:
+            if legacy_id in declared_owner:
                 raise ReferenceError(
-                    f"legacy id {legacy_id} on {record['entity_id']} is missing or maps elsewhere"
+                    f"legacy id {legacy_id} appears on multiple records"
                 )
-    for legacy_id, target in alias_map.items():
-        if legacy_id in reverse_seen and reverse_seen[legacy_id] != target:
-            raise ReferenceError(f"legacy alias {legacy_id} target mismatch")
+            declared_owner[legacy_id] = entity_id
+            if alias_map.get(legacy_id) != entity_id:
+                raise ReferenceError(
+                    f"legacy id {legacy_id} on {entity_id} is missing from alias table or maps elsewhere"
+                )
+            if ":" not in legacy_id or legacy_id.split(":", 1)[0] not in namespace_rules:
+                raise ReferenceError(f"record {entity_id}: unsupported legacy id namespace {legacy_id}")
+            expected_prefix, expected_domain, expected_kind = namespace_rules[
+                legacy_id.split(":", 1)[0]
+            ]
+            if (
+                record.get("domain") != expected_domain
+                or record.get("record_kind") != expected_kind
+                or not entity_id.startswith(expected_prefix + ":")
+            ):
+                raise ReferenceError(
+                    f"record {entity_id}: legacy id {legacy_id} is only valid on {expected_domain}/{expected_kind}"
+                )
+
+    aliases_by_target: dict[str, set[str]] = {}
+    for legacy_id, target_ref in alias_map.items():
+        aliases_by_target.setdefault(target_ref, set()).add(legacy_id)
+    all_targets = set(aliases_by_target) | set(declared_by_record)
+    for entity_id in all_targets:
+        declared = declared_by_record.get(entity_id, set())
+        aliased = aliases_by_target.get(entity_id, set())
+        if declared != aliased:
+            raise ReferenceError(
+                f"record {entity_id}: legacy_ids {sorted(declared)} do not exactly match alias table {sorted(aliased)}"
+            )
+    # Alias keys must equal the union of record-declared legacy IDs.
+    if set(alias_map) != set(declared_owner):
+        extra = sorted(set(alias_map) - set(declared_owner))
+        raise ReferenceError(
+            f"alias table contains legacy ids not declared by any record: {extra}"
+        )
     return alias_map

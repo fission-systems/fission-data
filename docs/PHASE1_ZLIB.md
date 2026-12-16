@@ -18,7 +18,7 @@ and real captured fixture artifacts:
 | ProvenanceDB | 26 | Content-addressed source archive, toolchain, license, semantic citations, runtime observation and pattern fixture evidence |
 | RuntimeDB | 27 | One plan and one `measured` observation from `fixtures/phase1/zlib_fixture.c` linked against pinned zlib in the gcc:13.3.0 container, bound to the runtime-fixture CompilerDB build record (`crc32`, `compress2`, `uncompress`) |
 | PatternDB | 28 | Positive/negative function-start byte pattern validation from a real gcc:13.3.0-compiled standalone fixture object; no arbitrary zlib entity target is claimed |
-| Compatibility | 29 | Dataset-scoped legacy alias table (`compatibility.{jsonl,fpk}`): `function:` -> `fnimpl:` and `type:` -> `typelayout:` with record-level `legacy_ids` |
+| Compatibility | 29 | Dataset-scoped legacy alias table (`compatibility.{jsonl,fpk}`): `function:` -> `fnimpl:` and `type:` -> `typelayout:` with record-level `legacy_ids`; validated for exact bidirectional equality, dataset alignment, namespace prefix and target-domain/kind |
 
 Each domain has canonical JSONL and a matching FPK2 table. `dataset.json`
 records kind, record counts and JSONL/FPK SHA-256 digests. All envelope records
@@ -30,6 +30,10 @@ attestation IDs; deterministic rebuild is checked in
 
 SemanticDB facts are migrated with independent v2 fact-level `claim_sha256`
 and `trust` objects (146 distinct fact claims; all remain unverified/blocked).
+Each fact claim binds its parent semantic `subject_ref` and the parent record
+applicability into the hash preimage, and `validate_record_against_provenance`
+independently recomputes record/fact trust from verified attestations and
+conflicts to detect tampered or omitted trust outcomes.
 Runtime observations use `derivation = measured`. Pattern rules declare no
 canonical KB entity target when their positive/negative fixtures are standalone
 compilation fixtures.

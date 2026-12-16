@@ -591,9 +591,14 @@ class Builder:
                     if key not in ("verification", "analysis_use", "fact_sha256")
                 }
                 fact_copy["id"] = fact["fact_id"]
-                # Materialize independent fact-level claim hash and trust.
-                fact_claim = fact_claim_sha256(fact_copy)
+                # Materialize independent fact-level claim hash bound to the
+                # parent semantic subject and record applicability.
                 base_applicability = {"languages": ["c"], "targets": [TARGET]}
+                fact_claim = fact_claim_sha256(
+                    fact_copy,
+                    subject_ref=row["semantic_id"],
+                    applicability=base_applicability,
+                )
                 fact_copy["trust"] = self._materialize_empty_trust(
                     fact_claim, "ai_assisted", base_applicability
                 )

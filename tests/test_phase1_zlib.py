@@ -14,7 +14,12 @@ sys.path.insert(0, str(ROOT / "tools"))
 from build_zlib_v2 import Builder  # noqa: E402
 from fpk2 import open_fpk2  # noqa: E402
 from kb_common import parse_canonical_json  # noqa: E402
-from kb_envelope import validate_record  # noqa: E402
+from kb_envelope import (  # noqa: E402
+    EnvelopeError,
+    compute_record_sha256,
+    validate_record,
+    validate_record_against_provenance,
+)
 from kb_extractors import extractors_for_kind  # noqa: E402
 from kb_provenance import verify_evidence  # noqa: E402
 from kb_references import (  # noqa: E402
@@ -106,6 +111,18 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
             evidence_ids=evidence_ids,
             attestation_ids=(),
         )
+        from build_zlib_v2 import RULESETS  # noqa: E402
+        from kb_authority import load_authority_registry  # noqa: E402
+
+        authority_registry = load_authority_registry()
+        for record in envelope_records:
+            validate_record_against_provenance(
+                record,
+                evidence_records=self.rows[26],
+                attestations=[],
+                authority_registry=authority_registry,
+                rulesets=RULESETS,
+            )
         # Compatibility alias table round-trip through the semantic validator.
         compat_bytes = (DATASET_DIR / "compatibility.fpk").read_bytes()
         compat_reader = validate_fpk2_semantics(
@@ -133,7 +150,14 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
             self.assertEqual(record["trust"]["scopes"][0]["consumer_policy"], "blocked")
             self.assertIn(record["library_ref"], record["payload"]["references"])
             for fact in record["payload"]["facts"]:
-                self.assertEqual(fact["claim_sha256"], fact_claim_sha256(fact))
+                self.assertEqual(
+                    fact["claim_sha256"],
+                    fact_claim_sha256(
+                        fact,
+                        subject_ref=record["entity_id"],
+                        applicability=record["applicability"],
+                    ),
+                )
                 self.assertEqual(fact["trust"]["scopes"][0]["verification"], "unverified")
                 self.assertEqual(fact["trust"]["scopes"][0]["consumer_policy"], "blocked")
                 self.assertNotIn("verification", fact)
@@ -276,6 +300,107 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
         with self.assertRaises(ReferenceError):
             validate_reference_closure(
                 mutated, evidence_ids=self.evidence_ids, attestation_ids=()
+            )
+
+
+    def test_legacy_alias_validator_rejects_inconsistent_mappings(self):
+        # Missing alias row.
+        with self.assertRaises(ReferenceError):
+            validate_legacy_aliases(
+                self.compatibility_rows[:-1], self.envelope_records
+            )
+        # Extra alias not declared by any record (even if target exists).
+        layout_target = next(
+            r["entity_id"] for r in self.rows[21] if r["record_kind"] == "layout"
+        )
+        extra = {
+            "legacy_id": "type:zlib:1.3.1:linux-x86_64:prototype:fake",
+            "target_ref": layout_target,
+            "dataset_id": self.manifest["dataset_id"],
+            "namespace": "type",
+        }
+        with self.assertRaises(ReferenceError):
+            validate_legacy_aliases(
+                self.compatibility_rows + [extra], self.envelope_records
+            )
+        # Dataset id mismatch.
+        wrong_dataset = copy.deepcopy(self.compatibility_rows)
+        wrong_dataset[0]["dataset_id"] = "other/dataset"
+        with self.assertRaises(ReferenceError):
+            validate_legacy_aliases(wrong_dataset, self.envelope_records)
+        # Namespace prefix mismatch.
+        wrong_namespace = copy.deepcopy(self.compatibility_rows)
+        wrong_namespace[0]["namespace"] = "type" if wrong_namespace[0]["namespace"] == "function" else "function"
+        with self.assertRaises(ReferenceError):
+            validate_legacy_aliases(wrong_namespace, self.envelope_records)
+        # function: must map only to fnimpl:.
+        wrong_target = copy.deepcopy(self.compatibility_rows)
+        function_alias = next(r for r in wrong_target if r["namespace"] == "function")
+        function_alias["target_ref"] = layout_target
+        with self.assertRaises(ReferenceError):
+            validate_legacy_aliases(wrong_target, self.envelope_records)
+        # type: must map only to typelayout:.
+        wrong_target = copy.deepcopy(self.compatibility_rows)
+        type_alias = next(r for r in wrong_target if r["namespace"] == "type")
+        impl_target = next(
+            r["entity_id"] for r in self.rows[20] if r["record_kind"] == "implementation"
+        )
+        type_alias["target_ref"] = impl_target
+        with self.assertRaises(ReferenceError):
+            validate_legacy_aliases(wrong_target, self.envelope_records)
+
+    def test_fact_claim_binds_subject_and_applicability(self):
+        record = next(r for r in self.rows[22] if r["payload"]["facts"])
+        fact = copy.deepcopy(record["payload"]["facts"][0])
+        baseline = fact_claim_sha256(
+            fact,
+            subject_ref=record["entity_id"],
+            applicability=record["applicability"],
+        )
+        self.assertEqual(baseline, fact["claim_sha256"])
+        other_subject = fact_claim_sha256(
+            fact,
+            subject_ref="semantic:zlib:1.3.1:other",
+            applicability=record["applicability"],
+        )
+        self.assertNotEqual(baseline, other_subject)
+        other_applicability = copy.deepcopy(record["applicability"])
+        other_applicability["targets"][0]["architecture"] = "aarch64"
+        other_application_hash = fact_claim_sha256(
+            fact,
+            subject_ref=record["entity_id"],
+            applicability=other_applicability,
+        )
+        self.assertNotEqual(baseline, other_application_hash)
+
+    def test_fact_trust_must_match_independent_recomputation(self):
+        from build_zlib_v2 import RULESETS
+        from kb_authority import load_authority_registry
+
+        record = copy.deepcopy(
+            next(r for r in self.rows[22] if r["payload"]["facts"])
+        )
+        validate_record_against_provenance(
+            record,
+            evidence_records=self.rows[26],
+            attestations=[],
+            authority_registry=load_authority_registry(),
+            rulesets=RULESETS,
+        )
+        # Tamper a fact's materialized policy without changing its claim hash;
+        # re-seal the record digest so only independent trust recomputation can
+        # detect the mismatch.
+        fact = record["payload"]["facts"][0]
+        fact["trust"]["scopes"][0]["consumer_policy"] = "hint"
+        record["record_sha256"] = compute_record_sha256(record)
+        validate_record(record)
+        with self.assertRaises(EnvelopeError):
+            validate_record_against_provenance(
+                record,
+                evidence_records=self.rows[26],
+                attestations=[],
+                authority_registry=load_authority_registry(),
+                rulesets=RULESETS,
             )
 
     def test_deterministic_rebuild_matches_committed_files(self):

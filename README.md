@@ -18,7 +18,13 @@ and native analysis knowledge. It currently contains:
 - **TypeDB** datasets from the same pinned zlib DWARF at `O0`/`O2`/`Os`,
   covering named structs/unions, typedefs, enums and function prototypes with
   structural/layout hashes and FunctionDB cross-references
-  ([`docs/TYPEDB.md`](docs/TYPEDB.md)).
+  ([`docs/TYPEDB.md`](docs/TYPEDB.md));
+- **SemanticDB** for zlib 1.3.1: all 94 public API entries with FunctionDB and
+  TypeDB references, 16 functions with per-fact behavior summaries (effects,
+  memory, return values, lifecycle) that cite pinned source lines by SHA-256.
+  Every fact stays `unverified` and blocked from analysis until an independent
+  human review approves it ([`docs/SEMANTICDB.md`](docs/SEMANTICDB.md),
+  [`docs/SEMANTIC_MODEL.md`](docs/SEMANTIC_MODEL.md)).
 
 The legacy FID corpus is **frozen** as a compatibility resource: existing
 data and `fid-1` stay available, but new data goes to native FunctionDB. See
@@ -62,9 +68,13 @@ databases/functions/<library>/<version>/<target>/<opt>/functions.{jsonl,fpk,stat
                                              native FunctionDB records and FPK tables
 databases/types/<library>/<version>/<target>/<opt>/types.{jsonl,fpk,stats.json}
                                              native TypeDB records and FPK tables
+databases/semantics/<library>/<version>/semantics.{jsonl,fpk,stats.json}
+                                             native SemanticDB records and FPK tables
+source/semantics/                            SemanticDB annotations and human review records
 catalog/manifest.toml                        generated FID dataset/table inventory with hashes
 catalog/functions.toml                       generated FunctionDB dataset inventory with hashes
 catalog/types.toml                           generated TypeDB dataset inventory with hashes
+catalog/semantics.toml                       generated SemanticDB dataset inventory with hashes
 catalog/provenance.toml                      upstream, status and provenance per dataset family
 catalog/licenses.toml                        license records referenced by provenance
 catalog/sources.toml                         pinned upstream inputs and build toolchains
@@ -119,6 +129,7 @@ the pinned `gcc:13.3.0` container:
 python3 tools/fetch_sources.py --dest upstream/inputs
 scripts/functiondb-build.sh
 scripts/typedb-build.sh
+python3 tools/build_semanticdb.py build
 python3 tools/generate_catalog.py
 ```
 

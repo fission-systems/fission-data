@@ -67,7 +67,14 @@ collection.
 - [ ] RuntimeDB: Rust, Go, Swift and C++ runtime metadata
 - [ ] LibraryDB: versions, packages and dependencies
 - [ ] PatternDB: function boundaries and common code patterns
-- [ ] SemanticDB: function meaning, side effects and memory-access behavior
+- [x] SemanticDB foundation: per-fact model, closed vocabularies, hash-bound
+      human review records, deterministic JSONL/FPK (kind 22), citation
+      validation (`docs/SEMANTIC_MODEL.md`)
+- [x] SemanticDB zlib 1.3.1 corpus: 94 API entries, 16 functions with facts
+- [ ] Complete independent human review round r1 (5 zlib functions)
+- [ ] SemanticDB machine verification harness (`tested` status, Phase 3)
+- [ ] Fission SemanticDB reader/resolver and central FPK kind registry
+- [ ] Extend the semantic model: callback invocation, struct-field conditions
 
 ## P3 — Open data infrastructure
 

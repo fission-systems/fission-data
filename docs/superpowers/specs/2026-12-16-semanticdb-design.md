@@ -546,3 +546,31 @@ is established only through review now and through approach B later.
 - Exact fact content for the ~15 functions, subject to the model and to
   citing pinned lines.
 - Test case selection, as long as every validator rule has a failing-case test.
+
+## 14. Decisions made during planning and execution
+
+Recorded after implementation; `docs/SEMANTIC_MODEL.md` is the normative
+statement of each.
+
+- The CLI (`build`, `cite`, `review-request`) lives in
+  `tools/build_semanticdb.py`; there is no separate CLI module.
+- Unresolved records (`macro`, `platform_specific`, `not_in_functiondb`) carry
+  no facts and empty applicability; a `macro_target` must name an existing
+  record and `platform_specific` must list its platforms.
+- Build configurations are exact: `build_conditions = []` is the default
+  configuration (no optional compile options, matching the FunctionDB pinned
+  builds); a non-empty list means exactly those options enabled. Different
+  sets are disjoint, and a verification scope covers a fact only with an equal
+  set.
+- Because facts for different configurations may share a fact key, the
+  `fact_id` carries a `~<sorted build conditions joined by +>` suffix when the
+  configuration is not the default.
+- A contract's target is derived from its condition operands, so contracts on
+  different parameters get distinct fact keys.
+- Rates: `unknown_rate` = core predicates with no non-`unknown` fact, summed
+  over records that have facts, divided by (records with facts × core
+  predicates); `conflict_rate` = conflicting facts over all facts.
+- A committed review request must be byte-identical to its regeneration from
+  the current dataset; the validator fails otherwise.
+- Reviews may approve facts of several records; staleness and unknown-fact
+  checks run against the whole dataset.

@@ -19,9 +19,12 @@ do not depend on the optimization level:
 
 - Function: `function:<library>:<version>:<platform>:<object>:<symbol>`
   (already emitted as `function_id` in FunctionDB records)
-- Type: `type:<library>:<version>:<platform>:<kind>:<qualified-name>` (planned
-  for TypeDB; `<kind>` is one of `struct`, `enum`, `union`, `typedef`,
-  `prototype`, `alias`)
+- Type: `type:<library>:<version>:<platform>:<kind>:<qualified-name>`
+  (`<kind>` is one of `struct`, `enum`, `union`, `typedef`, `prototype`)
+- Semantic record: `semantic:<library>:<version>:<symbol>` (platform- and
+  optimization-independent; applicability is a record field) and fact
+  `<semantic_id>#<fact_key>[@<condition_tag>][~<build_conditions>]`; see
+  [`SEMANTIC_MODEL.md`](SEMANTIC_MODEL.md)
 
 Type records reference FunctionDB entries through `associated_function_ids`
 using the same `function:` namespace.
@@ -70,8 +73,10 @@ from member/type rules (`inferred`).
 
 - FunctionDB: code identities, symbols, source lines, fingerprints.
 - TypeDB: named types, members, prototypes, structural and layout identities.
-- SemanticDB: function effects, side effects, memory behavior, references to
-  `function_id`.
+- SemanticDB: function effects, memory behavior, return semantics, aliasing,
+  resource lifecycle and contracts as individually verified facts; references
+  FunctionDB `function_id` and TypeDB prototype `type_id` values and never
+  copies their content.
 - ABIDB/CompilerDB/RuntimeDB/LibraryDB/PatternDB/SymbolDB: future databases
   that reuse the common envelope and identity namespaces.
 

@@ -21,7 +21,10 @@ separately so documentation does not overstate what is available.
 | TypeDB runtime distribution (`signatures/types`) | yes | yes | no | no |
 | Fission TypeDB reader + prototype/struct hints | yes | pending PR (#2572) | no | n/a |
 | Evaluation with FunctionDB + TypeDB consumer (`4c1395b84`) | yes | yes | n/a | n/a |
-| SemanticDB | no | no | no | no |
+| SemanticDB model, builder, validator (zlib 1.3.1, 94 entries, 146 facts) | yes | no | no | no |
+| SemanticDB independent review round r1 (5 functions) | request prepared | no | n/a | n/a |
+| SemanticDB runtime distribution (`signatures/semantics`, FPK kind 22) | yes | no | no | no |
+| Fission SemanticDB reader + FPK kind registry | no (separate Fission PRs) | no | no | n/a |
 
 ## Legacy FID freeze
 

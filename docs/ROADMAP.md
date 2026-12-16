@@ -40,7 +40,10 @@ collection.
       matches with 0 wrong names, including stripped binaries)
 - [x] Build an independent FunctionDB accuracy benchmark against ground-truth
       binaries (separate from FreshBench; O0/O2/Os stripped and unstripped)
-- [ ] Pin FunctionDB archive in Fission installation/distribution flow
+- [x] Freeze legacy FID corpus (`maintenance = "frozen"`); preserve `fid-1`
+      and keep FID compatibility in Fission while FunctionDB expands
+- [ ] Pin FunctionDB archive in Fission installation/distribution flow and
+      cut the first `functiondb-*` release
 - [ ] Evaluate binaries built with other compilers/versions and without
       unwind/function-size information
 - [ ] Expand FunctionDB to more libraries and architectures (glibc, musl,

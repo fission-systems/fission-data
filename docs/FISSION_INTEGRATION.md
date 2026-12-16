@@ -35,16 +35,25 @@ not yet pinned in Fission's `resources.lock` by the existing FID installer.
 
 `benchmarks/functiondb_effectiveness.py` builds zlib 1.3.1 `O0`, `O2` and `Os`
 binaries (unstripped and stripped) from the pinned source archive in the
-pinned GCC container, then runs `identify --json` and `decomp --all --json` on
-the stripped binaries with this repository as `--resource-root`.
+pinned GCC container, derives object-file ground truth with `nm` (independent
+of the FunctionDB dataset), then runs `identify --json` and `decomp --all
+--json` on the stripped binaries with this repository as `--resource-root`.
 
 Stripped x86_64 ELF results (same pinned GCC 13.3.0 build):
 
-| Variant | Ground truth names | Identify name/address recall | Identify wrong | Ambiguous | Decompiler restored / unique expected | Decompiler wrong | FID baseline |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| `O0` | 151 | 100% / 100% | 0 | 7 | 144 / 144 (95.4% of all names) | 0 | 0 / 181 |
-| `O2` | 130 | 100% / 100% | 0 | 14 | 116 / 116 (89.2% of all names) | 0 | 1 / 151 |
-| `Os` | 137 | 100% / 100% | 0 | 4 | 133 / 133 (97.1% of all names) | 0 | 0 / 148 |
+| Variant | Ground truth pairs | Identify recall | Candidate precision | F1 | Ambiguous extra candidates | Out-of-scope matches | Decompiler restored / unique expected | Decompiler wrong | FID baseline |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| `O0` | 152 | 100% | 0.950 | 0.974 | 8 | 0 | 144 / 144 | 0 | 0 / 181 |
+| `O2` | 130 | 100% | 0.890 | 0.942 | 16 | 0 | 116 / 116 | 0 | 1 / 151 |
+| `Os` | 137 | 100% | 0.958 | 0.979 | 6 | 0 | 133 / 133 | 0 | 0 / 148 |
+
+Candidate precision counts every returned candidate record: identical-code
+addresses with two valid symbol names lower strict precision (ambiguous extra
+candidates) even though they contain the correct name. The benchmark reports
+precision, recall, F1, ambiguity, out-of-scope matches and unidentified rate
+separately; decompiler restored/unique figures mean zero wrong names and all
+unambiguous matches restored. Current results have zero unexpected false
+positives and zero unidentified target pairs.
 
 Scope notes: the stripped binaries retain `.eh_frame` FDE function boundaries
 and sizes; FunctionDB tables for all three variants are loaded and matching

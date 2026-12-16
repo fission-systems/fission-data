@@ -62,7 +62,9 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
-def build_zlib_binaries(root: Path, archive: Path, optimization: str) -> tuple[Path, Path]:
+def build_zlib_binaries(
+    root: Path, archive: Path, optimization: str
+) -> tuple[Path, Path, Path]:
     sources = load_toml(root / "catalog" / "sources.toml")
     toolchain = sources["toolchain"]
     source = next(item for item in sources["source"] if item["id"] == "zlib-1.3.1")
@@ -82,6 +84,9 @@ cd zlib-1.3.1
 make -j1 libz.a CFLAGS="-g -{optimization} -fno-ident" >/dev/null
 cd ..
 objs=$(cd zlib-1.3.1 && ar t libz.a | sed 's#^#zlib-1.3.1/#')
+for o in $objs; do nm -P --defined-only "$o"; done \\
+  | awk '$2 ~ /^[TtWw]$/ && $4 > 0 {{print $1}}' \\
+  | LC_ALL=C sort -u > zlib-functiondb-{optimization}-symbols.txt
 gcc -g -{optimization} -fno-ident -I zlib-1.3.1 main.c $objs -o zlib-functiondb-{optimization}
 cp zlib-functiondb-{optimization} zlib-functiondb-{optimization}-stripped
 strip zlib-functiondb-{optimization}-stripped
@@ -113,9 +118,10 @@ strip zlib-functiondb-{optimization}-stripped
         )
     unstripped = work / f"zlib-functiondb-{optimization}"
     stripped = work / f"zlib-functiondb-{optimization}-stripped"
-    if not unstripped.is_file() or not stripped.is_file():
+    symbols = work / f"zlib-functiondb-{optimization}-symbols.txt"
+    if not unstripped.is_file() or not stripped.is_file() or not symbols.is_file():
         raise RuntimeError(f"fixture build produced no binaries in {work}")
-    return unstripped, stripped
+    return unstripped, stripped, symbols
 
 
 def parse_elf_functions(binary: Path) -> dict[str, set[int]]:
@@ -152,6 +158,7 @@ def evaluate_variant(
     optimization: str,
     unstripped: Path,
     stripped: Path,
+    symbol_names_path: Path,
     enable_decomp: bool,
 ) -> dict:
     functions = load_toml(root / "catalog" / "functions.toml")
@@ -165,34 +172,77 @@ def evaluate_variant(
         json.loads(line)["symbol"]
         for line in jsonl.read_text(encoding="utf-8").splitlines()
     }
+    # Ground truth comes from the compiled object files (nm), not from the
+    # FunctionDB dataset being evaluated.
+    object_names = {
+        line.strip()
+        for line in symbol_names_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    }
     elf_functions = parse_elf_functions(unstripped)
+    gt_pairs = {
+        (address, name)
+        for name, addresses in elf_functions.items()
+        if name in object_names
+        for address in addresses
+    }
     gt_by_name = {
         name: next(iter(addresses))
         for name, addresses in elf_functions.items()
-        if name in dataset_names
+        if name in object_names
     }
     gt_names_by_address: dict[int, set[str]] = defaultdict(set)
-    for name, address in gt_by_name.items():
+    for address, name in gt_pairs:
         gt_names_by_address[address].add(name)
     gt_addresses = set(gt_names_by_address)
+    all_elf_names_by_address: dict[int, set[str]] = defaultdict(set)
+    for name, addresses in elf_functions.items():
+        for address in addresses:
+            all_elf_names_by_address[address].add(name)
 
-    identify = run_cli(
-        cli, root, ["identify", str(stripped), "--json"]
-    )
+    identify = run_cli(cli, root, ["identify", str(stripped), "--json"])
     if identify.returncode != 0:
         raise RuntimeError(
             f"identify failed ({identify.returncode}):\n{identify.stdout}\n{identify.stderr}"
         )
     payload = json.loads(identify.stdout)
     identify_matches = payload.get("functiondb_matches", [])
+    candidate_pairs = {
+        (int(match["address"], 16), match["name"])
+        for match in identify_matches
+    }
     candidates_by_address: dict[int, set[str]] = defaultdict(set)
     for match in identify_matches:
         candidates_by_address[int(match["address"], 16)].add(match["name"])
-    matched_names = sum(
-        1
-        for name, address in gt_by_name.items()
-        if name in candidates_by_address.get(address, set())
+    true_positive_pairs = candidate_pairs & gt_pairs
+    false_positive_pairs = candidate_pairs - gt_pairs
+    out_of_scope = sorted(
+        address
+        for address, name in false_positive_pairs
+        if address not in gt_addresses
     )
+    wrong_at_gt_address = sorted(
+        (address, name)
+        for address, name in false_positive_pairs
+        if address in gt_addresses
+    )
+    ambiguous_extra_pairs = [
+        (address, name)
+        for address, name in wrong_at_gt_address
+        if any(
+            (address, expected) in true_positive_pairs
+            for expected in gt_names_by_address[address]
+        )
+    ]
+    unexpected_fp_pairs = [
+        pair
+        for pair in false_positive_pairs
+        if not any(
+            (pair[0], expected) in true_positive_pairs
+            for expected in gt_names_by_address.get(pair[0], set())
+        )
+    ]
+    unexpected_fp_addresses = {address for address, _ in unexpected_fp_pairs}
     matched_addresses = set(candidates_by_address)
     address_hits = matched_addresses & gt_addresses
     ambiguous_addresses = sorted(
@@ -200,28 +250,48 @@ def evaluate_variant(
         for address in matched_addresses
         if len(candidates_by_address[address]) > 1
     )
-    wrong_identify = [
-        address
-        for address in sorted(address_hits)
-        if not (candidates_by_address[address] & gt_names_by_address[address])
-    ]
+    precision = (
+        len(true_positive_pairs) / len(candidate_pairs) if candidate_pairs else 1.0
+    )
+    recall = (
+        len(true_positive_pairs) / len(gt_pairs) if gt_pairs else 1.0
+    )
+    f1 = (
+        2 * precision * recall / (precision + recall)
+        if precision + recall > 0
+        else 0.0
+    )
     report = {
         "optimization": optimization,
         "ground_truth": {
-            "names": len(gt_by_name),
+            "object_symbol_names": len(object_names),
+            "matched_names": len({name for _, name in gt_pairs}),
             "addresses": len(gt_addresses),
+            "address_name_pairs": len(gt_pairs),
         },
         "identify": {
             "databases_loaded": payload.get("functiondb_databases", 0),
             "functions_loaded": payload.get("functiondb_functions", 0),
             "functions_considered": payload.get("functiondb_considered", 0),
-            "matches_reported": len(identify_matches),
+            "candidate_records": len(identify_matches),
+            "unique_candidates": len(candidate_pairs),
+            "true_positive_candidates": len(true_positive_pairs),
+            "false_positive_candidates": len(false_positive_pairs),
+            "out_of_scope_candidate_addresses": len(set(out_of_scope)),
+            "wrong_candidate_names_at_gt_addresses": len(wrong_at_gt_address),
+            "ambiguous_extra_candidates": len(ambiguous_extra_pairs),
+            "unexpected_false_positive_addresses": len(unexpected_fp_addresses),
+            "unexpected_false_positive_candidates": len(unexpected_fp_pairs),
             "matched_unique_addresses": len(matched_addresses),
-            "matched_names": matched_names,
-            "name_recall": round(matched_names / max(1, len(gt_by_name)), 6),
-            "address_recall": round(len(address_hits) / max(1, len(gt_addresses)), 6),
+            "matched_gt_addresses": len(address_hits),
+            "matched_gt_pairs": len(true_positive_pairs),
+            "precision": round(precision, 6),
+            "recall": round(recall, 6),
+            "f1": round(f1, 6),
             "ambiguous_addresses": len(ambiguous_addresses),
-            "wrong_addresses": len(wrong_identify),
+            "unidentified_rate": round(
+                1.0 - len(address_hits) / max(1, len(gt_addresses)), 6
+            ),
             "matched_variants": dict(
                 Counter(m["dataset"].rsplit("/", 1)[-1] for m in identify_matches)
             ),
@@ -238,19 +308,23 @@ def evaluate_variant(
                 f"decomp failed ({decomp.returncode}):\n{decomp.stdout[:2000]}\n{decomp.stderr[:2000]}"
             )
         records = json.loads(decomp.stdout)
-        decomp_names = {int(record["address"], 16): record.get("name", "") for record in records}
-        # A decompiler restored name is correct when it equals the ELF symbol
-        # name. FunctionDB skips addresses with several distinct candidate names.
+        decomp_names = {
+            int(record["address"], 16): record.get("name", "")
+            for record in records
+        }
+        # A decompiler-restored name is correct when it equals an ELF symbol
+        # name at that address; names outside the zlib set are checked too.
         restored = []
         wrong_decomp = []
-        for address in sorted(gt_addresses):
-            got = decomp_names.get(address, "")
+        for address, got in sorted(decomp_names.items()):
             if not got or got.startswith("sub_"):
                 continue
-            if got in gt_names_by_address[address]:
+            if address in gt_names_by_address and got in gt_names_by_address[address]:
                 restored.append(address)
-            else:
-                wrong_decomp.append((address, got, sorted(gt_names_by_address[address])))
+            elif got not in all_elf_names_by_address.get(address, set()):
+                wrong_decomp.append(
+                    (address, got, sorted(all_elf_names_by_address.get(address, set())))
+                )
         expected_unique = sum(
             1
             for address in gt_addresses
@@ -316,7 +390,9 @@ def main() -> int:
     work_dirs = []
     try:
         for optimization in variants:
-            unstripped, stripped = build_zlib_binaries(root, archive, optimization)
+            unstripped, stripped, symbols = build_zlib_binaries(
+                root, archive, optimization
+            )
             work_dirs.append(unstripped.parent)
             report = evaluate_variant(
                 root,
@@ -324,6 +400,7 @@ def main() -> int:
                 optimization,
                 unstripped,
                 stripped,
+                symbols,
                 enable_decomp=not args.skip_decomp,
             )
             reports.append(report)
@@ -331,8 +408,8 @@ def main() -> int:
             "schema_version": 1,
             "variants": reports,
             "all_identify_perfect": all(
-                item["identify"]["name_recall"] == 1.0
-                and item["identify"]["wrong_addresses"] == 0
+                item["identify"]["recall"] == 1.0
+                and item["identify"]["unexpected_false_positive_addresses"] == 0
                 for item in reports
             ),
             "all_decompiler_perfect": all(

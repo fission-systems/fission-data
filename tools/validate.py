@@ -134,6 +134,12 @@ def _validate_provenance(
                 f"catalog/provenance.toml: {provenance_id}: invalid status "
                 f"{record.get('status')!r}"
             )
+        maintenance = record.get("maintenance")
+        if maintenance is not None and maintenance not in ("active", "frozen"):
+            errors.append(
+                f"catalog/provenance.toml: {provenance_id}: invalid maintenance "
+                f"{maintenance!r}"
+            )
         license_id = record.get("license")
         if license_id not in licenses:
             errors.append(

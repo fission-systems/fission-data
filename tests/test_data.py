@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import shutil
 import struct
 import sys
@@ -11,7 +12,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
-from fpk import FpkError, inspect_fpk_bytes  # noqa: E402
+from fpk import FpkError, inspect_fpk_bytes, read_zlib_row_records  # noqa: E402
+from fpk_pack import pack_records  # noqa: E402
 from schema_check import SCHEMA_TARGETS, validate_document  # noqa: E402
 from validate import validate_repository  # noqa: E402
 
@@ -45,6 +47,17 @@ class FpkTests(unittest.TestCase):
         with self.assertRaisesRegex(FpkError, "magic"):
             inspect_fpk_bytes(b"FPK0" + b"\0" * 68)
 
+    def test_zlib_row_pack_round_trip(self) -> None:
+        records = ["alpha|{\"n\":1}", "beta|{\"n\":2}", "alpha|{\"n\":3}"]
+        image = pack_records(records, 20)
+        info = inspect_fpk_bytes(image)
+        self.assertEqual(info.kind, 20)
+        self.assertEqual(info.record_count, 3)
+        self.assertEqual(
+            read_zlib_row_records(image),
+            ["alpha|{\"n\":1}", "alpha|{\"n\":3}", "beta|{\"n\":2}"],
+        )
+
 
 class RepositoryValidationTests(unittest.TestCase):
     def test_repository_is_consistent(self) -> None:
@@ -63,6 +76,7 @@ class RepositoryValidationTests(unittest.TestCase):
         (root / "signatures").symlink_to(
             ROOT / "signatures", target_is_directory=True
         )
+        shutil.copytree(ROOT / "databases", root / "databases")
         return tmp, root
 
     def test_release_gate_accepts_verified_data(self) -> None:
@@ -141,6 +155,56 @@ class RepositoryValidationTests(unittest.TestCase):
         self.assertTrue(
             any("full text of license MIT" in error for error in errors),
             errors,
+        )
+
+    def test_functiondb_jsonl_tamper_is_detected(self) -> None:
+        tmp, root = self._temp_root()
+        self.addCleanup(tmp.cleanup)
+        jsonl = (
+            root
+            / "databases"
+            / "functions"
+            / "zlib"
+            / "1.3.1"
+            / "linux-x86_64-gcc-13.3.0"
+            / "O2"
+            / "functions.jsonl"
+        )
+        text = jsonl.read_text(encoding="utf-8")
+        jsonl.write_text(text.replace("adler32", "adler00", 1), encoding="utf-8")
+        errors = validate_repository(root)
+        self.assertTrue(
+            any("jsonl_sha256 mismatch" in error for error in errors), errors
+        )
+        self.assertTrue(
+            any("FPK records do not match functions.jsonl" in error for error in errors),
+            errors,
+        )
+
+    def test_functiondb_quality_requires_global_functions(self) -> None:
+        tmp, root = self._temp_root()
+        self.addCleanup(tmp.cleanup)
+        jsonl = (
+            root
+            / "databases"
+            / "functions"
+            / "zlib"
+            / "1.3.1"
+            / "linux-x86_64-gcc-13.3.0"
+            / "O2"
+            / "functions.jsonl"
+        )
+        lines = jsonl.read_text(encoding="utf-8").splitlines()
+        for index, line in enumerate(lines):
+            record = json.loads(line)
+            record["binding"] = "local"
+            lines[index] = json.dumps(
+                record, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+            )
+        jsonl.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        errors = validate_repository(root)
+        self.assertTrue(
+            any("no global functions found" in error for error in errors), errors
         )
 
 

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
 import sys
 from pathlib import Path
@@ -23,10 +24,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from catalog import (  # noqa: E402
     SCHEMA_VERSION,
     TABLE_ROLES,
+    build_function_catalog,
     build_manifest,
     load_toml,
 )
-from fpk import FpkError, inspect_fpk  # noqa: E402
+from fpk import FpkError, inspect_fpk, read_zlib_row_records  # noqa: E402
+from schema_check import validate as validate_schema  # noqa: E402
 from schema_check import validate_document  # noqa: E402
 
 PROVENANCE_STATUSES = {"verified", "identified", "unknown"}
@@ -138,9 +141,9 @@ def _validate_provenance(
                 f"{license_id!r}"
             )
         matches = record.get("matches")
-        if not isinstance(matches, list) or not matches:
+        if not isinstance(matches, list):
             errors.append(
-                f"catalog/provenance.toml: {provenance_id}: matches must be a non-empty list"
+                f"catalog/provenance.toml: {provenance_id}: matches must be a list"
             )
         for source in record.get("source_files", []):
             if not (root / source).is_file():
@@ -296,6 +299,16 @@ def _validate_sources(
     for field in ("fission_crate", "packer_binary", "rust_version"):
         if not toolchain.get(field):
             errors.append(f"catalog/sources.toml: missing toolchain.{field}")
+    if not SHA256_RE.match(
+        toolchain.get("function_toolchain_image", "").rsplit("@sha256:", 1)[-1]
+    ) or "@sha256:" not in toolchain.get("function_toolchain_image", ""):
+        errors.append(
+            "catalog/sources.toml: toolchain.function_toolchain_image is not digest-pinned"
+        )
+    if toolchain.get("function_toolchain_platform") != "linux/amd64":
+        errors.append(
+            "catalog/sources.toml: toolchain.function_toolchain_platform must be linux/amd64"
+        )
 
     sources: dict[str, dict] = {}
     for source in document.get("source", []):
@@ -324,7 +337,7 @@ def _validate_sources(
                     f"catalog/sources.toml: {source_id}: url_template needs "
                     "{commit} and {path}"
                 )
-        elif kind == "release-zip":
+        elif kind in ("release-zip", "source-archive"):
             for field in ("archive_url", "archive_root"):
                 if not source.get(field):
                     errors.append(
@@ -394,6 +407,231 @@ def _validate_sources(
         )
 
 
+def _validate_functions(
+    root: Path,
+    provenance_records: dict[str, dict],
+    licenses: dict[str, dict],
+    errors: list[str],
+) -> list[dict]:
+    functions_path = root / "catalog" / "functions.toml"
+    if not functions_path.exists():
+        errors.append("missing catalog/functions.toml")
+        return []
+    _check_schema(root, "catalog/functions.toml", errors)
+    document = load_toml(functions_path)
+    if document.get("schema_version") != SCHEMA_VERSION:
+        errors.append("catalog/functions.toml: unsupported schema_version")
+    sources = load_toml(root / "catalog" / "sources.toml")
+    builds = {spec["id"]: spec for spec in sources.get("function_build", [])}
+    function_schema_path = root / "schemas" / "function.schema.json"
+    function_schema = json.loads(function_schema_path.read_text(encoding="utf-8"))
+    datasets = document.get("dataset", [])
+
+    toolchain = sources.get("toolchain", {})
+    seen_ids: set[str] = set()
+    for dataset in datasets:
+        dataset_id = dataset.get("id", "<missing id>")
+        if dataset_id in seen_ids:
+            errors.append(f"catalog/functions.toml: duplicate dataset id {dataset_id}")
+        seen_ids.add(dataset_id)
+        spec = builds.get(dataset_id)
+        if spec is None:
+            errors.append(
+                f"catalog/functions.toml: {dataset_id}: no matching [[function_build]] in catalog/sources.toml"
+            )
+            continue
+        provenance_id = spec["source"]
+        provenance = provenance_records.get(provenance_id, {})
+        if dataset.get("provenance") != provenance_id:
+            errors.append(
+                f"catalog/functions.toml: {dataset_id}: provenance {dataset.get('provenance')!r} != {provenance_id!r}"
+            )
+        if dataset.get("license") != provenance.get("license"):
+            errors.append(
+                f"catalog/functions.toml: {dataset_id}: license {dataset.get('license')!r} does not match provenance {provenance.get('license')!r}"
+            )
+        for field in (
+            "library",
+            "library_version",
+            "platform",
+            "compiler",
+            "compiler_version",
+            "optimization",
+            "flags",
+            "toolchain_image",
+        ):
+            if dataset.get(field) != spec.get(field):
+                errors.append(
+                    f"catalog/functions.toml: {dataset_id}: {field} does not match catalog/sources.toml"
+                )
+        if spec.get("toolchain_image") != toolchain.get("function_toolchain_image"):
+            errors.append(
+                f"catalog/sources.toml: {dataset_id}: toolchain_image does not match toolchain.function_toolchain_image"
+            )
+        if dataset.get("kind") != "fission.function":
+            errors.append(f"catalog/functions.toml: {dataset_id}: unsupported kind")
+
+        jsonl_rel = spec["jsonl"]
+        fpk_rel = spec["fpk"]
+        if dataset.get("jsonl_path") != jsonl_rel:
+            errors.append(
+                f"catalog/functions.toml: {dataset_id}: jsonl_path does not match sources.toml"
+            )
+        if dataset.get("fpk_path") != fpk_rel:
+            errors.append(
+                f"catalog/functions.toml: {dataset_id}: fpk_path does not match sources.toml"
+            )
+        jsonl_path = root / jsonl_rel
+        fpk_path = root / fpk_rel
+        if not jsonl_path.is_file():
+            errors.append(f"{dataset_id}: missing FunctionDB JSONL {jsonl_rel}")
+            continue
+        if not fpk_path.is_file():
+            errors.append(f"{dataset_id}: missing FunctionDB FPK {fpk_rel}")
+            continue
+
+        jsonl_data = jsonl_path.read_bytes()
+        if jsonl_data and not jsonl_data.endswith(b"\n"):
+            errors.append(f"{dataset_id}: functions.jsonl must end with a newline")
+        lines = jsonl_data.decode("utf-8").splitlines()
+        if len(lines) != dataset.get("jsonl_records"):
+            errors.append(
+                f"catalog/functions.toml: {dataset_id}: jsonl_records is "
+                f"{dataset.get('jsonl_records')!r}, file has {len(lines)}"
+            )
+        if len(jsonl_data) != dataset.get("jsonl_bytes"):
+            errors.append(
+                f"catalog/functions.toml: {dataset_id}: jsonl_bytes mismatch"
+            )
+        if hashlib.sha256(jsonl_data).hexdigest() != dataset.get("jsonl_sha256"):
+            errors.append(
+                f"catalog/functions.toml: {dataset_id}: jsonl_sha256 mismatch"
+            )
+
+        records: list[dict] = []
+        seen_functions: set[tuple[str, str]] = set()
+        previous_sort_key: tuple[str, str, int] | None = None
+        for lineno, line in enumerate(lines, 1):
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError as exc:
+                errors.append(f"{dataset_id}:{lineno}: invalid JSON: {exc}")
+                continue
+            for error in validate_schema(record, function_schema, path=f"line {lineno}"):
+                errors.append(f"{dataset_id}: {error}")
+            if not isinstance(record, dict):
+                continue
+            records.append(record)
+            if json.dumps(
+                record, sort_keys=True, separators=(",", ":"), ensure_ascii=True
+            ) != line:
+                errors.append(
+                    f"{dataset_id}:{lineno}: record is not canonical compact sorted-key JSON"
+                )
+            if record.get("dataset") != dataset_id:
+                errors.append(
+                    f"{dataset_id}:{lineno}: record dataset {record.get('dataset')!r} does not match"
+                )
+            if record.get("library") != {
+                "name": spec["library"],
+                "version": spec["library_version"],
+                "license": provenance.get("license"),
+            }:
+                errors.append(
+                    f"{dataset_id}:{lineno}: library metadata does not match catalog"
+                )
+            if record.get("build") != {
+                "compiler": spec["compiler"],
+                "compiler_version": spec["compiler_version"],
+                "optimization": spec["optimization"],
+                "flags": list(spec["flags"]),
+            }:
+                errors.append(
+                    f"{dataset_id}:{lineno}: build metadata does not match catalog"
+                )
+            identity = (record.get("object"), record.get("symbol"))
+            if identity in seen_functions:
+                errors.append(
+                    f"{dataset_id}:{lineno}: duplicate function {identity!r}"
+                )
+            seen_functions.add(identity)
+            sort_key = (
+                record.get("symbol", ""),
+                record.get("object", ""),
+                record.get("address", 0),
+            )
+            if previous_sort_key is not None and sort_key <= previous_sort_key:
+                errors.append(
+                    f"{dataset_id}:{lineno}: JSONL records are not strictly sorted by (symbol, object, address)"
+                )
+            previous_sort_key = sort_key
+            source = record.get("source")
+            if isinstance(source, dict) and str(source.get("file", "")).startswith("/"):
+                errors.append(
+                    f"{dataset_id}:{lineno}: source file must be relative, got {source.get('file')!r}"
+                )
+
+        if records and not any(record.get("binding") == "global" for record in records):
+            errors.append(f"{dataset_id}: no global functions found")
+
+        try:
+            info = inspect_fpk(fpk_path)
+        except FpkError as exc:
+            errors.append(f"{dataset_id}: invalid FunctionDB FPK: {exc}")
+            continue
+        expected_fpk_meta = {
+            "fpk_bytes": info.file_bytes,
+            "fpk_sha256": info.file_sha256,
+            "fpk_payload_sha256": info.payload_sha256,
+            "fpk_records": info.record_count,
+            "fpk_kind": info.kind,
+            "fpk_codec": info.codec,
+        }
+        for field, expected in expected_fpk_meta.items():
+            if dataset.get(field) != expected:
+                errors.append(
+                    f"catalog/functions.toml: {dataset_id}: {field} is "
+                    f"{dataset.get(field)!r}, expected {expected!r}"
+                )
+        try:
+            decoded = read_zlib_row_records(fpk_path.read_bytes())
+        except (FpkError, UnicodeDecodeError) as exc:
+            errors.append(f"{dataset_id}: cannot decode FunctionDB FPK: {exc}")
+            continue
+        expected_records = sorted(
+            (
+                f"{record.get('symbol')}|"
+                + json.dumps(record, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+                for record in records
+            ),
+            key=lambda item: item.split("|", 1)[0],
+        )
+        if decoded != expected_records:
+            errors.append(
+                f"{dataset_id}: FPK records do not match functions.jsonl "
+                f"({len(decoded)} decoded vs {len(expected_records)} expected)"
+            )
+        if len(decoded) != len(lines):
+            errors.append(f"{dataset_id}: FPK record count does not match JSONL")
+
+    for build_id in sorted(set(builds) - seen_ids):
+        errors.append(
+            f"catalog/functions.toml: missing dataset for [[function_build]] {build_id}"
+        )
+
+    try:
+        expected = build_function_catalog(root, sources, provenance_records)
+    except (OSError, ValueError, FpkError) as exc:
+        errors.append(f"cannot rebuild catalog/functions.toml: {exc}")
+    else:
+        if document != expected:
+            errors.append(
+                "catalog/functions.toml is out of date with FunctionDB outputs; "
+                "run `python3 tools/generate_catalog.py`"
+            )
+    return datasets
+
+
 def _validate_release_license_texts(
     root: Path,
     provenance_records: dict[str, dict],
@@ -460,6 +698,9 @@ def validate_repository(root: Path, release: bool = False) -> list[str]:
             )
 
     _validate_sources(root, provenance_records, datasets, errors)
+    function_datasets = _validate_functions(
+        root, provenance_records, licenses, errors
+    )
 
     if release:
         blocked: list[str] = []
@@ -481,7 +722,7 @@ def validate_repository(root: Path, release: bool = False) -> list[str]:
                 f"e.g. {sample}"
             )
         _validate_release_license_texts(
-            root, provenance_records, licenses, datasets, errors
+            root, provenance_records, licenses, datasets + function_datasets, errors
         )
     return errors
 
@@ -509,9 +750,14 @@ def main() -> int:
         return 1
 
     manifest = load_toml(args.root / "catalog" / "manifest.toml")
+    functions = load_toml(args.root / "catalog" / "functions.toml")
     print(
         f"ok: {len(manifest['dataset'])} datasets, "
         f"{sum(len(d['table']) for d in manifest['dataset'])} tables validated"
+    )
+    print(
+        f"ok: {len(functions['dataset'])} FunctionDB datasets, "
+        f"{sum(d['jsonl_records'] for d in functions['dataset'])} JSONL records validated"
     )
     if args.release:
         print("ok: all datasets cleared for redistribution")

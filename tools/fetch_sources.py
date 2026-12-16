@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Fetch and verify the pinned upstream FID inputs in catalog/sources.toml.
+"""Fetch and verify the pinned upstream inputs in catalog/sources.toml.
 
-The fetched files are written to <dest> as <stem>.fidbf, which is what
-Fission's pack_fid expects. Network failures are retried; every file is checked
-against its pinned size and SHA-256 before being written.
+FID database inputs are written to <dest> as <stem>.fidbf, which is what
+Fission's pack_fid expects. Source archives for native FunctionDB builds are
+written to <dest> by their original archive filename. Network failures are
+retried; every file is checked against its pinned size and SHA-256 before being
+written.
 
 Usage:
   python3 tools/fetch_sources.py --dest DIR
@@ -15,6 +17,7 @@ import argparse
 import concurrent.futures
 import hashlib
 import os
+import shutil
 import sys
 import time
 import urllib.error
@@ -151,6 +154,41 @@ def fetch_archive(source: dict, inputs: list[dict], dest: Path, cache_dir: Path)
             print(f"extracted {item['path']}")
 
 
+def fetch_source_archive(source: dict, dest: Path, cache_dir: Path) -> None:
+    archive_name = source["archive_url"].rsplit("/", 1)[-1]
+    cached = cache_dir / archive_name
+    if cached.is_file():
+        try:
+            verify_file(
+                cached,
+                source["archive_bytes"],
+                source["archive_sha256"],
+                archive_name,
+            )
+        except ValueError:
+            cached.unlink()
+    if not cached.is_file():
+        print(f"downloading {archive_name} ({source['archive_bytes']} bytes)")
+        download(source["archive_url"], cached)
+        verify_file(
+            cached,
+            source["archive_bytes"],
+            source["archive_sha256"],
+            archive_name,
+        )
+    else:
+        print(f"cached {archive_name}")
+    target = dest / archive_name
+    shutil.copyfile(cached, target)
+    verify_file(
+        target,
+        source["archive_bytes"],
+        source["archive_sha256"],
+        archive_name,
+    )
+    print(f"fetched {archive_name}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -194,6 +232,8 @@ def main() -> int:
             fetch_raw(source, inputs, dest)
         elif source["kind"] == "release-zip":
             fetch_archive(source, inputs, dest, cache_dir)
+        elif source["kind"] == "source-archive":
+            fetch_source_archive(source, dest, cache_dir)
         else:
             raise ValueError(f"unknown source kind {source['kind']!r}")
 
@@ -203,7 +243,11 @@ def main() -> int:
     missing = sorted(wanted - fetched)
     if missing:
         raise RuntimeError(f"missing fetched inputs: {missing}")
-    print(f"ok: {expected} inputs fetched and verified in {dest}")
+    archives = [source for source in document["source"] if source["kind"] == "source-archive"]
+    print(
+        f"ok: {expected} inputs and {len(archives)} source archive(s) "
+        f"fetched and verified in {dest}"
+    )
     return 0
 
 

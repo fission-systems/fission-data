@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import struct
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -178,3 +179,34 @@ def inspect_fpk_bytes(data: bytes) -> FpkInfo:
 
 def inspect_fpk(path: Path) -> FpkInfo:
     return inspect_fpk_bytes(path.read_bytes())
+
+
+def read_zlib_row_records(data: bytes) -> list[str]:
+    """Decode a zlib+row FPK1 pack and return its records in payload order."""
+    info = inspect_fpk_bytes(data)
+    if info.codec & 0xFF != COMPRESS_ZLIB:
+        raise FpkError(f"cannot decode codec {info.codec & 0xFF}; only zlib is supported")
+    if info.codec & 0xFF00 != LAYOUT_ROW:
+        raise FpkError(f"cannot decode layout {info.codec & 0xFF00}; only row is supported")
+    records: list[str] = []
+    pos = info.index_offset
+    end = info.index_offset + info.index_len
+    while pos < end:
+        key_len = _u32(data, pos)
+        pos += 4 + key_len
+        offset, comp_len, raw_len = struct.unpack_from("<QII", data, pos)
+        pos += 16
+        try:
+            raw = zlib.decompress(data[offset : offset + comp_len])
+        except zlib.error as exc:
+            raise FpkError(f"block at {offset} failed to decompress: {exc}") from exc
+        if len(raw) != raw_len:
+            raise FpkError(
+                f"block at {offset} decoded to {len(raw)} bytes, header says {raw_len}"
+            )
+        records.extend(raw.decode("utf-8").splitlines())
+    if len(records) != info.record_count:
+        raise FpkError(
+            f"decoded {len(records)} records, header says {info.record_count}"
+        )
+    return records

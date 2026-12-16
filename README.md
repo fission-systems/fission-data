@@ -5,14 +5,16 @@ reverse engineering.**
 
 `fission-data` holds resources for [Fission](https://github.com/fission-systems/Fission)
 that are **not** compiled into `fission_cli`
-([ADR 0022](https://github.com/fission-systems/Fission/blob/main/docs/adr/0022-one-binary-embedded-resources.md)).
-Today that is the Function ID (FID) database corpus: 57 databases as 228 packed
-tables, 65 MB. They name library functions in **statically linked** binaries and
-do not match dynamically linked ones.
+([ADR 0022](https://github.com/fission-systems/Fission/blob/main/docs/adr/0022-one-binary-embedded-resources.md)),
+and native analysis knowledge. It currently contains:
 
-The repository is evolving from a FID distribution repository into an
-independent, versioned knowledge repository for binary analysis. See
-[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and
+- the Function ID (FID) database corpus: 57 databases as 228 packed tables,
+  65 MB, naming library functions in **statically linked** binaries;
+- the first native **FunctionDB** datasets built from zlib 1.3.1 with a pinned
+  Linux x86_64 GCC 13.3.0 toolchain at `O0`, `O2` and `Os`.
+
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
+[`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) and
 [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 ## Install
@@ -46,15 +48,19 @@ explicit `--resource-root` still takes precedence.
 signatures/fid/<stem>.{fn,lib,rel,dom}.fpk   packed FID tables (fission-signatures FPK format)
 SHA256SUMS.fid                               per-file digests of the above
 source/fid/                                  Ghidra's notes and common-symbol lists
-catalog/manifest.toml                        generated dataset/table inventory with hashes
+databases/functions/<library>/<version>/<target>/<opt>/functions.{jsonl,fpk}
+                                             native FunctionDB records and FPK tables
+catalog/manifest.toml                        generated FID dataset/table inventory with hashes
+catalog/functions.toml                       generated FunctionDB dataset inventory with hashes
 catalog/provenance.toml                      upstream, status and provenance per dataset family
 catalog/licenses.toml                        license records referenced by provenance
-catalog/sources.toml                         pinned upstream inputs and packer toolchain
+catalog/sources.toml                         pinned upstream inputs and build toolchains
 licenses/                                    upstream license texts
-schemas/                                     public JSON Schemas for the catalog data models
-tools/                                       catalog generator, validator, source fetcher, rebuilder
+schemas/                                     public JSON Schemas for catalog and FunctionDB records
+tools/                                       catalog generator, validator, source fetcher, rebuilders
+scripts/functiondb-build.sh                  builds FunctionDB in the pinned container
 tests/                                       validator tests
-docs/                                        architecture, data policy, reproducibility, roadmap
+docs/                                        architecture, FunctionDB, data policy, reproducibility, roadmap
 ```
 
 Each `.fpk` carries a SHA-256 of its payload in its header. Fission's test
@@ -66,7 +72,7 @@ suite verifies every installed pack against it (`FpkReader::verify_digests`).
 Requires Python 3.11+ (standard library only; no third-party packages).
 
 ```sh
-python3 tools/validate.py              # checksums, FPK digests, catalog and input pins
+python3 tools/validate.py              # FID + FunctionDB catalogs, FPK digests, input pins, schemas
 python3 tools/validate.py --release    # also enforces policy and license texts in NOTICE
 python3 tools/schema_check.py          # catalog TOML vs public JSON Schemas
 python3 -m unittest discover -s tests -v
@@ -90,8 +96,18 @@ python3 tools/rebuild.py --inputs upstream/inputs \
   --packer upstream/Fission/target/debug/pack_fid --out upstream/output
 ```
 
-See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md) for the full steps.
-`.github/workflows/reproducibility.yml` runs this automatically.
+Native FunctionDB datasets are rebuilt from the pinned zlib source archive in
+the pinned `gcc:13.3.0` container:
+
+```sh
+python3 tools/fetch_sources.py --dest upstream/inputs
+scripts/functiondb-build.sh
+python3 tools/generate_catalog.py
+```
+
+See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md) and
+[`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) for the full steps.
+`.github/workflows/reproducibility.yml` runs both rebuilds automatically.
 
 ## Releases
 
@@ -111,7 +127,8 @@ See [NOTICE](NOTICE), [`catalog/provenance.toml`](catalog/provenance.toml) and
 [`catalog/licenses.toml`](catalog/licenses.toml). The repository's own text and
 scripts are Apache-2.0 ([LICENSE](LICENSE)). The data keeps its upstream
 licenses: 10 MSVC databases are Apache-2.0 from Ghidra 12.0.4, and 47 community
-databases are MIT from the pin-pointed Threatrack FIDB repository. All 57
+databases are MIT from the pin-pointed Threatrack FIDB repository. Native
+FunctionDB datasets are derived from zlib 1.3.1 under the Zlib license. All
 datasets are `verified` and cleared by the release policy. Full license texts
 are reproduced in `NOTICE` and included in release archives. The license
 records capture upstream declarations and byte-exact rebuilds, not an

@@ -21,6 +21,7 @@ Current status:
 |---|---:|---|---|---|
 | `vs2012_*`, `vs2015_*`, `vs2017_*`, `vs2019_*`, `vsOlder_*` | 10 | `ghidra-msvc` (`verified`) | `Apache-2.0` | allowed |
 | `gcc-*`, `libc-*`, `el6.*`, `el7.*`, `qt5-el7-*`, `sigmoid-openssl-*`, `libsodium-*`, `SDL-el-*`, `teskalabs-*` | 47 | `threatrack-fidb-repo` (`verified`) | `MIT` | allowed |
+| FunctionDB `zlib` 1.3.1 (`O0`, `O2`, `Os`) | 3 datasets | `zlib-1.3.1` (`verified`) | `Zlib` | allowed |
 
 The 10 MSVC databases are the `.fidbf` files shipped in the Ghidra 12.0.4
 release archive (Apache-2.0). The 47 community databases match the Threatrack
@@ -38,7 +39,10 @@ shipped dataset lacks verified provenance or a resolved license, or if the full
 text of a used license is missing from `NOTICE`. Fission's resource installer
 accepts only `signatures/*`, `SHA256SUMS.*` and `NOTICE`, so `NOTICE` carries
 the full Apache-2.0 and MIT texts and remains the license-bearing archive
-member. `NOASSERTION` remains defined for future unresolved datasets.
+member. Native FunctionDB datasets are built from the pinned zlib 1.3.1 source archive
+in the digest-pinned `gcc:13.3.0` container, with full build flags and outputs
+recorded in `catalog/sources.toml` and `catalog/functions.toml`.
+`NOASSERTION` remains defined for future unresolved datasets.
 
 ## Reproducibility
 

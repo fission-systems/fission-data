@@ -16,7 +16,9 @@
         "fission_commit",
         "fission_crate",
         "packer_binary",
-        "rust_version"
+        "rust_version",
+        "function_toolchain_image",
+        "function_toolchain_platform"
       ],
       "properties": {
         "fission_repository": { "type": "string", "format": "uri" },
@@ -26,7 +28,12 @@
         },
         "fission_crate": { "type": "string", "minLength": 1 },
         "packer_binary": { "type": "string", "minLength": 1 },
-        "rust_version": { "type": "string", "minLength": 1 }
+        "rust_version": { "type": "string", "minLength": 1 },
+        "function_toolchain_image": {
+          "type": "string",
+          "pattern": ".*@sha256:[0-9a-f]{64}$"
+        },
+        "function_toolchain_platform": { "enum": ["linux/amd64"] }
       }
     },
     "source": {
@@ -35,7 +42,8 @@
       "items": {
         "oneOf": [
           { "$ref": "#/$defs/rawFiles" },
-          { "$ref": "#/$defs/releaseZip" }
+          { "$ref": "#/$defs/releaseZip" },
+          { "$ref": "#/$defs/sourceArchive" }
         ]
       }
     },
@@ -43,6 +51,10 @@
       "type": "array",
       "minItems": 1,
       "items": { "$ref": "#/$defs/input" }
+    },
+    "function_build": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/functionBuild" }
     }
   },
   "$defs": {
@@ -97,6 +109,32 @@
         "archive_root": { "type": "string", "minLength": 1 }
       }
     },
+    "sourceArchive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "kind",
+        "repository",
+        "revision",
+        "commit",
+        "archive_url",
+        "archive_sha256",
+        "archive_bytes",
+        "archive_root"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9._-]+$" },
+        "kind": { "const": "source-archive" },
+        "repository": { "type": "string", "format": "uri" },
+        "revision": { "type": "string" },
+        "commit": { "$ref": "#/$defs/commit" },
+        "archive_url": { "type": "string", "format": "uri" },
+        "archive_sha256": { "$ref": "#/$defs/sha256" },
+        "archive_bytes": { "type": "integer", "minimum": 1 },
+        "archive_root": { "type": "string", "minLength": 1 }
+      }
+    },
     "input": {
       "type": "object",
       "additionalProperties": false,
@@ -110,6 +148,54 @@
         },
         "bytes": { "type": "integer", "minimum": 1 },
         "sha256": { "$ref": "#/$defs/sha256" }
+      }
+    },
+    "functionBuild": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "source",
+        "library",
+        "library_version",
+        "platform",
+        "compiler",
+        "compiler_version",
+        "optimization",
+        "flags",
+        "toolchain_image",
+        "jsonl",
+        "fpk"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^functions/[a-z0-9._-]+/[^/]+/[^/]+/[^/]+$"
+        },
+        "source": { "type": "string" },
+        "library": { "type": "string", "minLength": 1 },
+        "library_version": { "type": "string", "minLength": 1 },
+        "platform": { "enum": ["linux-x86_64"] },
+        "compiler": { "type": "string", "minLength": 1 },
+        "compiler_version": { "type": "string", "minLength": 1 },
+        "optimization": { "enum": ["O0", "O1", "O2", "O3", "Os", "Oz"] },
+        "flags": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "toolchain_image": {
+          "type": "string",
+          "pattern": ".*@sha256:[0-9a-f]{64}$"
+        },
+        "jsonl": {
+          "type": "string",
+          "pattern": "^databases/functions/.+/functions\\.jsonl$"
+        },
+        "fpk": {
+          "type": "string",
+          "pattern": "^databases/functions/.+/functions\\.fpk$"
+        }
       }
     }
   }

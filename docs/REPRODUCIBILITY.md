@@ -50,6 +50,19 @@ python3 tools/validate.py --release
 The rebuild was verified to reproduce all 228 committed FPK tables
 byte-identically.
 
+## Native FunctionDB rebuild
+
+FunctionDB starts from a pinned source archive, not a prebuilt database:
+`catalog/sources.toml` pins the zlib 1.3.1 tarball (SHA-256, bytes) and the
+`gcc:13.3.0` container image digest. `scripts/functiondb-build.sh` runs
+`tools/build_functiondb.py` inside that container, compiles the library at
+`O0`/`O2`/`Os`, extracts ELF symbols/code/relocations and DWARF source lines,
+and writes deterministic JSONL and FPK1 (kind `20`, zlib+row) outputs.
+`tools/generate_catalog.py` then regenerates `catalog/functions.toml`, and
+`tools/validate.py` checks schema, hashes, record ordering and FPK/JSONL
+equivalence. The reproducibility workflow rebuilds these files in the same
+container and fails if `git diff` shows any change.
+
 ## Boundary of the guarantee
 
 The pipeline starts from the upstream `.fidb`/`.fidbf` artifacts. It does not

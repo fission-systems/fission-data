@@ -27,13 +27,17 @@ Fission's `scripts/install-resources.*` and `resources.lock`.
 ## Current contents
 
 - `signatures/fid/` — 57 Function ID (FID) databases as 228 FPK tables
+- `databases/functions/` — native FunctionDB datasets: zlib 1.3.1 at `O0`/`O2`/`Os`,
+  as canonical JSONL records and derived FPK tables (header kind `20`)
 - `source/fid/` — Ghidra notes and common-symbol lists
-- `catalog/` — machine-readable manifest, provenance, license, and pinned-input records
+- `catalog/` — machine-readable manifest/functions, provenance, license, and
+  pinned source/build records
 - `licenses/` — upstream license texts
-- `schemas/` — public data-model schemas
-- `tools/` — dependency-free generator, validator, source fetcher, and rebuilder
+- `schemas/` — public data-model schemas for catalogs and FunctionDB records
+- `tools/` — dependency-free generator, validator, source fetcher, and rebuilders
+- `scripts/functiondb-build.sh` — builds FunctionDB in the pinned container
 - `tests/` — validation unit tests
-- `docs/` — data policy, reproducibility status and roadmap
+- `docs/` — architecture, FunctionDB, data policy, reproducibility and roadmap
 
 ## Target knowledge databases
 
@@ -43,7 +47,7 @@ only when their inputs and evaluation are reproducible:
 
 | Database | Contents | Phase |
 |---|---|---|
-| FunctionDB | Standard-library function signatures and identities | P0/P1 |
+| FunctionDB | Standard-library function signatures and identities | P1 (started: zlib 1.3.1) |
 | TypeDB | Structs, enums, function prototypes | P1 |
 | ProvenanceDB | Source, license, build environment and digests | P0 |
 | ABIDB | Calling conventions, registers, argument passing | P1/P2 |
@@ -74,16 +78,18 @@ New areas are added only when they contain real data or code; avoid empty
 placeholder trees.
 
 ```text
-catalog/        manifest, provenance, licenses, pinned inputs/toolchain
-licenses/       upstream license texts
-schemas/        public data-model schemas
-source/fid/     kept upstream notes
-signatures/fid/ current FID FPK tables (Fission-compatible path)
-tools/          catalog generator and validator
-tests/          validator tests
-docs/           architecture, policy, reproducibility, roadmap
+catalog/             manifest, functions, provenance, licenses, pinned sources/toolchains
+licenses/            upstream license texts
+databases/functions/ native FunctionDB JSONL sources and FPK tables
+schemas/             public data-model schemas
+source/fid/          kept upstream notes
+signatures/fid/      current FID FPK tables (Fission-compatible path)
+scripts/             reproducible container build entry points
+tools/               catalog generator, validator, source fetcher and rebuilders
+tests/               validator tests
+docs/                architecture, FunctionDB, policy, reproducibility, roadmap
 ```
 
-Future directories such as `databases/`, `pipelines/`, `toolchains/`,
-`fixtures/` and `benchmarks/` (for data-quality measurements, not FreshBench
-evaluation) are introduced with their first real content.
+Future directories such as `pipelines/`, `toolchains/`, `fixtures/` and
+`benchmarks/` (for data-quality measurements, not FreshBench evaluation) are
+introduced with their first real content.

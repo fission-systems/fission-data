@@ -25,7 +25,18 @@ a pinned Linux x86_64 GCC toolchain.
 - raw code SHA-256;
 - normalized code SHA-256, with bytes covered by `.rela.text` relocations
   zeroed so link-time offsets do not change the hash;
-- relocation count inside the function bytes.
+- relocation count and relocation descriptors (`offset`, `type`, `width`)
+  relative to the function start, which Fission's consumer uses to normalize
+  linked copies of the function bytes before hashing.
+
+`functions.stats.json` beside each JSONL records the collection scope:
+objects total/with functions, text bytes, covered bytes, function-symbol
+breakdown, emitted global/local/weak counts, skipped non-text/zero-size/unnamed
+symbols, relocations total/in functions, per-object counts and the omission
+list. `schemas/function-stats.schema.json` defines it and validation checks the
+invariants (`function_symbols_total == named + unnamed`,
+`named == emitted + skipped_non_text + skipped_zero_size`, aggregate sums equal
+`by_object` sums, and binding/relocation totals match the JSONL).
 
 `databases/functions/.../functions.fpk` is a deterministic FPK1 zlib+row table
 with header kind `20`. Each FPK record is `symbol|<compact JSON>` and matches
@@ -53,6 +64,16 @@ it to a fixed container path, compiles `libz.a`, parses ELF symbols/sections/
 relocations, resolves DWARF lines, and writes the JSONL and FPK outputs. The
 reproducibility workflow reruns this build and fails on any byte difference.
 
+## Fission consumption
+
+Fission loads `databases/functions/**/*.fpk` from the resource root,
+workspace, or ambient bundle. `identify` reports FunctionDB matches; `FactStore`
+ingests FunctionDB names (`StrongFunctionDb`) so `decomp` automatically
+restores function names even in stripped binaries when function sizes are
+available. On the pinned zlib binaries: identify name recall is 100% for
+`O0`/`O2`/`Os`, and decompiler naming restores every unique-name match with
+zero wrong names (details in [`FISSION_INTEGRATION.md`](FISSION_INTEGRATION.md)).
+
 ## Validation and quality checks
 
 `tools/validate.py` enforces:
@@ -62,9 +83,15 @@ reproducibility workflow reruns this build and fails on any byte difference.
 - canonical compact sorted-key JSON and deterministic record ordering;
 - unique `(object, symbol)` identities, positive sizes, relative source paths,
   and at least one global function per dataset;
+- extraction statistics schema, invariants and consistency with JSONL records;
 - JSONL byte length, SHA-256 and record count matching `catalog/functions.toml`;
 - FPK structure/digests and byte-for-byte equality of decoded FPK records with
   the JSONL source records.
+
+`tests/test_elf_extractor.py` additionally covers synthetic ELF64 objects:
+symbol filtering, skip reasons, relocation masking widths, omission stats,
+unsupported ELF class/endianness/machine, missing sections and DWARF path
+resolution.
 
 These checks are independent of FreshBench evaluation corpora. Accuracy
 benchmarks against ground-truth binaries remain a separate future step.

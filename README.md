@@ -11,7 +11,10 @@ and native analysis knowledge. It currently contains:
 - the Function ID (FID) database corpus: 57 databases as 228 packed tables,
   65 MB, naming library functions in **statically linked** binaries;
 - the first native **FunctionDB** datasets built from zlib 1.3.1 with a pinned
-  Linux x86_64 GCC 13.3.0 toolchain at `O0`, `O2` and `Os`.
+  Linux x86_64 GCC 13.3.0 toolchain at `O0`, `O2` and `Os`, consumed by
+  Fission's `identify` and `decomp` paths (100% identify recall on stripped
+  O0/O2/Os binaries and automatic decompiler naming with zero wrong names;
+  see [`docs/FISSION_INTEGRATION.md`](docs/FISSION_INTEGRATION.md)).
 
 See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
 [`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) and
@@ -120,6 +123,13 @@ carries the full Apache-2.0 and MIT license texts in `NOTICE` while keeping the
 member allowlist accepted by Fission's installer. Fission pins the version and
 digest in its `resources.lock`. Updating the data means a new tag here, then a
 lock bump there.
+
+Pushing a tag `functiondb-<n>` runs `.github/workflows/functiondb-release.yml`,
+which depends on the same reproducibility gate and builds a separate
+deterministic archive `fission-functiondb-<n>.tar.gz` containing FunctionDB
+JSONL/FPK/stats files, catalogs, schemas, license texts and `NOTICE`, plus its
+`.sha256`. Fission runtime consumption of this archive is still pending; see
+[`docs/FISSION_INTEGRATION.md`](docs/FISSION_INTEGRATION.md).
 
 ## Provenance and licenses
 

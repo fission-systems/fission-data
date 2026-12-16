@@ -119,6 +119,12 @@ def build_function_catalog(
         if not fpk_path.is_file():
             raise ValueError(f"missing FunctionDB FPK {spec['fpk']}")
         jsonl_records, jsonl_bytes, jsonl_sha256 = _jsonl_stats(jsonl_path)
+        stats_path = jsonl_path.with_name("functions.stats.json")
+        if not stats_path.is_file():
+            raise ValueError(
+                f"missing FunctionDB stats {stats_path.relative_to(root).as_posix()}"
+            )
+        stats_data = stats_path.read_bytes()
         info = inspect_fpk(fpk_path)
         datasets.append(
             {
@@ -138,6 +144,9 @@ def build_function_catalog(
                 "jsonl_bytes": jsonl_bytes,
                 "jsonl_sha256": jsonl_sha256,
                 "jsonl_records": jsonl_records,
+                "stats_path": stats_path.relative_to(root).as_posix(),
+                "stats_bytes": len(stats_data),
+                "stats_sha256": hashlib.sha256(stats_data).hexdigest(),
                 "fpk_path": spec["fpk"],
                 "fpk_bytes": info.file_bytes,
                 "fpk_sha256": info.file_sha256,
@@ -181,6 +190,9 @@ def render_function_catalog(document: dict) -> str:
                 f"jsonl_bytes = {dataset['jsonl_bytes']}",
                 f"jsonl_sha256 = {_quote(dataset['jsonl_sha256'])}",
                 f"jsonl_records = {dataset['jsonl_records']}",
+                f"stats_path = {_quote(dataset['stats_path'])}",
+                f"stats_bytes = {dataset['stats_bytes']}",
+                f"stats_sha256 = {_quote(dataset['stats_sha256'])}",
                 f"fpk_path = {_quote(dataset['fpk_path'])}",
                 f"fpk_bytes = {dataset['fpk_bytes']}",
                 f"fpk_sha256 = {_quote(dataset['fpk_sha256'])}",

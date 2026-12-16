@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fission-systems/fission-data/schemas/function-stats.schema.json",
+  "title": "fission-data FunctionDB extraction statistics",
+  "description": "Per-dataset collection-scope statistics written beside functions.jsonl as functions.stats.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "dataset",
+    "objects_total",
+    "objects_with_functions",
+    "text_bytes",
+    "covered_bytes",
+    "function_symbols_total",
+    "named_function_symbols",
+    "unnamed_function_symbols",
+    "functions_emitted",
+    "functions_global",
+    "functions_local",
+    "functions_weak",
+    "skipped_non_text",
+    "skipped_zero_size",
+    "relocations_total",
+    "relocations_in_functions",
+    "omissions",
+    "by_object"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "dataset": {
+      "type": "string",
+      "pattern": "^functions/[a-z0-9._-]+/[^/]+/[^/]+/[^/]+$"
+    },
+    "objects_total": { "type": "integer", "minimum": 1 },
+    "objects_with_functions": { "type": "integer", "minimum": 0 },
+    "text_bytes": { "type": "integer", "minimum": 1 },
+    "covered_bytes": { "type": "integer", "minimum": 1 },
+    "function_symbols_total": { "type": "integer", "minimum": 1 },
+    "named_function_symbols": { "type": "integer", "minimum": 1 },
+    "unnamed_function_symbols": { "type": "integer", "minimum": 0 },
+    "functions_emitted": { "type": "integer", "minimum": 1 },
+    "functions_global": { "type": "integer", "minimum": 0 },
+    "functions_local": { "type": "integer", "minimum": 0 },
+    "functions_weak": { "type": "integer", "minimum": 0 },
+    "skipped_non_text": { "type": "integer", "minimum": 0 },
+    "skipped_zero_size": { "type": "integer", "minimum": 0 },
+    "relocations_total": { "type": "integer", "minimum": 0 },
+    "relocations_in_functions": { "type": "integer", "minimum": 0 },
+    "omissions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["object", "symbol", "reason"],
+        "properties": {
+          "object": { "type": "string", "minLength": 1 },
+          "symbol": { "type": "string" },
+          "reason": { "enum": ["unnamed", "non_text", "zero_size"] }
+        }
+      }
+    },
+    "by_object": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "object",
+          "text_bytes",
+          "covered_bytes",
+          "function_symbols_total",
+          "functions_emitted",
+          "skipped_non_text",
+          "skipped_zero_size",
+          "relocations_total",
+          "relocations_in_functions"
+        ],
+        "properties": {
+          "object": { "type": "string", "minLength": 1 },
+          "text_bytes": { "type": "integer", "minimum": 0 },
+          "covered_bytes": { "type": "integer", "minimum": 0 },
+          "function_symbols_total": { "type": "integer", "minimum": 0 },
+          "functions_emitted": { "type": "integer", "minimum": 0 },
+          "skipped_non_text": { "type": "integer", "minimum": 0 },
+          "skipped_zero_size": { "type": "integer", "minimum": 0 },
+          "relocations_total": { "type": "integer", "minimum": 0 },
+          "relocations_in_functions": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

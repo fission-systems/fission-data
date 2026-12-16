@@ -19,7 +19,8 @@
     "source",
     "code_sha256",
     "normalized_code_sha256",
-    "relocation_count"
+    "relocation_count",
+    "relocations"
   ],
   "properties": {
     "schema_version": { "const": 1 },
@@ -80,6 +81,19 @@
     },
     "code_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "normalized_code_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-    "relocation_count": { "type": "integer", "minimum": 0 }
+    "relocation_count": { "type": "integer", "minimum": 0 },
+    "relocations": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["offset", "type", "width"],
+        "properties": {
+          "offset": { "type": "integer", "minimum": 0 },
+          "type": { "type": "integer", "minimum": 0 },
+          "width": { "enum": [1, 2, 4, 8] }
+        }
+      }
+    }
   }
 }

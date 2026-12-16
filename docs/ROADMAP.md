@@ -34,10 +34,13 @@ collection.
 - [x] Add synthetic ELF extractor tests for unsupported objects, skip reasons,
       relocation masking and source resolution
 - [x] Publish FunctionDB as an independent `functiondb-*` release archive
-- [ ] Connect FunctionDB to a Fission runtime consumer and measure its
-      effectiveness (see `docs/FISSION_INTEGRATION.md`)
-- [ ] Build an independent FunctionDB accuracy benchmark against ground-truth
-      binaries (separate from FreshBench)
+- [x] Connect FunctionDB to a Fission runtime consumer and measure its
+      effectiveness (see `docs/FISSION_INTEGRATION.md`: zlib O2 linked binary
+      130/130 name and address recall, 0 wrong names)
+- [x] Build an independent FunctionDB accuracy benchmark against ground-truth
+      binaries (separate from FreshBench; unstripped same-build scope first)
+- [ ] Pin FunctionDB archive in Fission installation/distribution flow and
+      evaluate stripped binaries and other build variants
 - [ ] Expand FunctionDB to more libraries and architectures (glibc, musl,
       LLVM libc, Rust std, Go runtime)
 - [ ] Define TypeDB records for structs, enums and function prototypes

@@ -25,7 +25,9 @@ a pinned Linux x86_64 GCC toolchain.
 - raw code SHA-256;
 - normalized code SHA-256, with bytes covered by `.rela.text` relocations
   zeroed so link-time offsets do not change the hash;
-- relocation count inside the function bytes.
+- relocation count and relocation descriptors (`offset`, `type`, `width`)
+  relative to the function start, which Fission's consumer uses to normalize
+  linked copies of the function bytes before hashing.
 
 `functions.stats.json` beside each JSONL records the collection scope:
 objects total/with functions, text bytes, covered bytes, function-symbol

@@ -351,12 +351,20 @@ def parse_elf_with_stats(data: bytes, object_name: str) -> tuple[list[dict], dic
             if start <= reloc["offset"] < end
         ]
         normalized = bytearray(code)
-        for reloc in in_func:
+        function_relocations = []
+        for reloc in sorted(in_func, key=lambda item: item["offset"]):
             width = RELOC_WIDTH.get(reloc["type"], 4)
             rel_start = reloc["offset"] - start
             rel_end = min(rel_start + width, len(normalized))
             for position in range(rel_start, rel_end):
                 normalized[position] = 0
+            function_relocations.append(
+                {
+                    "offset": rel_start,
+                    "type": reloc["type"],
+                    "width": width,
+                }
+            )
         binding = BINDING_NAMES.get(symbol["bind"], f"unknown-{symbol['bind']}")
         functions.append(
             {
@@ -367,6 +375,7 @@ def parse_elf_with_stats(data: bytes, object_name: str) -> tuple[list[dict], dic
                 "code_sha256": hashlib.sha256(bytes(code)).hexdigest(),
                 "normalized_code_sha256": hashlib.sha256(bytes(normalized)).hexdigest(),
                 "relocation_count": len(in_func),
+                "relocations": function_relocations,
             }
         )
         stats["functions_emitted"] += 1
@@ -457,6 +466,7 @@ def build_record(
         "code_sha256": function["code_sha256"],
         "normalized_code_sha256": function["normalized_code_sha256"],
         "relocation_count": function["relocation_count"],
+        "relocations": function["relocations"],
     }
 
 

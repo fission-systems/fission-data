@@ -573,6 +573,31 @@ def _validate_functions(
                 errors.append(
                     f"{dataset_id}:{lineno}: source file must be relative, got {source.get('file')!r}"
                 )
+            relocations = record.get("relocations")
+            if isinstance(relocations, list):
+                if len(relocations) != record.get("relocation_count"):
+                    errors.append(
+                        f"{dataset_id}:{lineno}: relocation_count does not match relocations length"
+                    )
+                offsets = [
+                    item.get("offset")
+                    for item in relocations
+                    if isinstance(item, dict)
+                ]
+                if offsets != sorted(offsets) or len(set(offsets)) != len(offsets):
+                    errors.append(
+                        f"{dataset_id}:{lineno}: relocations must have strictly increasing offsets"
+                    )
+                size = record.get("size", 0)
+                for item in relocations:
+                    if not isinstance(item, dict):
+                        continue
+                    offset = item.get("offset", 0)
+                    width = item.get("width", 0)
+                    if offset < 0 or offset + width > size:
+                        errors.append(
+                            f"{dataset_id}:{lineno}: relocation at {offset}+{width} exceeds function size {size}"
+                        )
 
         if records and not any(record.get("binding") == "global" for record in records):
             errors.append(f"{dataset_id}: no global functions found")

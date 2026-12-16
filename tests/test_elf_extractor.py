@@ -195,6 +195,12 @@ class ElfExtractorTests(unittest.TestCase):
         self.assertEqual(functions[0]["relocation_count"], 1)
         self.assertEqual(functions[1]["relocation_count"], 1)
         self.assertEqual(
+            functions[0]["relocations"], [{"offset": 2, "type": 4, "width": 4}]
+        )
+        self.assertEqual(
+            functions[1]["relocations"], [{"offset": 2, "type": 2, "width": 4}]
+        )
+        self.assertEqual(
             functions[0]["code_sha256"], hashlib.sha256(text[0:8]).hexdigest()
         )
         normalized = bytearray(text[0:8])

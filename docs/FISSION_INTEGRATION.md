@@ -2,13 +2,51 @@
 
 ## Current state
 
-Fission currently consumes only the FID resource pinned in its
-`resources.lock`. The native FunctionDB datasets produced here are validated and
-distributed as a separate `functiondb-*` release archive, but there is not yet
-a Fission runtime consumer for FPK header kind `20`.
+The first consumer path is implemented in Fission:
 
-This is the main gap between data production and data consumption. Until the
-integration below exists, FunctionDB's practical effectiveness is unmeasured.
+- `PathConfig::detect` resolves `functions_dir` from an explicit resource root
+  (`<root>/databases/functions`), workspace `databases/functions`, or an
+  ambient bundle root, and discovers `*.fpk` recursively. `resources status`
+  reports `functions_dir` and `functions_present`.
+- `fission_signatures::functiondb::FunctionDatabase` opens FPK1 kind `20`
+  tables, validates `symbol|<json>` records and indexes code hashes,
+  normalized hashes, sizes and symbols. `identify_bytes` tries the raw code
+  SHA-256 first and then applies each same-size record's relocation mask
+  (offset/width list from the JSONL record) before comparing the normalized
+  SHA-256.
+- `fission_decompiler::functiondb::FunctionDbIdentifier` loads every
+  discovered table and matches loaded binaries' functions by address and
+  symbol size.
+- `fission_cli identify` reports FunctionDB matches additively:
+  `functiondb_considered`, `functiondb_matched`, `functiondb_matches`,
+  `functiondb_databases`, `functiondb_functions`, plus
+  `functiondb_matched`/`functiondb_matches` on `--function`.
+
+Packaging remains separate: FunctionDB is released as its own archive and is
+not yet pinned in Fission's `resources.lock` by the existing FID installer.
+
+## Measured effectiveness
+
+`benchmarks/functiondb_effectiveness.py` builds a zlib 1.3.1 `O2` binary from
+the pinned source archive in the pinned GCC container, then runs the Fission
+CLI with this repository as `--resource-root`.
+
+Result (unstripped x86_64 ELF, same pinned GCC 13.3.0 build):
+
+| Metric | Value |
+|---|---:|
+| Zlib `O2` ground-truth names / addresses in binary | 130 / 130 |
+| FunctionDB databases loaded (O0/O2/Os) | 3 (419 functions) |
+| FunctionDB name recall | 100% (130/130) |
+| FunctionDB address recall | 100% (130/130) |
+| Wrong-name addresses | 0 |
+| Ambiguous addresses (identical code / aliases) | 14 |
+| Match records (O2 / Os) | 146 / 15 |
+| FID baseline on same binary | 2 matched of 288 considered |
+
+Scope notes: binaries compiled with a different compiler/version/optimisation
+or stripped of symbol sizes are not yet evaluated. The benchmark is separate
+from FreshBench evaluation data.
 
 ## Consumer contract
 

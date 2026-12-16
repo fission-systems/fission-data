@@ -1,0 +1,30 @@
+# License records referenced by catalog/provenance.toml.
+# SPDX identifiers are used where a license is known; NOASSERTION marks a
+# dataset whose redistribution terms have not been confirmed.
+
+schema_version = 1
+
+[[license]]
+id = "Apache-2.0"
+spdx = "Apache-2.0"
+name = "Apache License 2.0"
+url = "https://www.apache.org/licenses/LICENSE-2.0"
+status = "verified"
+notes = """
+Covers the repository's own text and tools, and the Function ID databases
+Ghidra distributes. See LICENSE and NOTICE.
+"""
+
+[[license]]
+id = "NOASSERTION"
+spdx = "NOASSERTION"
+name = "Unresolved / not asserted"
+status = "unverified"
+notes = """
+No license has been asserted for these datasets. The upstream dataset
+repository identifies MIT as its license, but the databases were generated
+from third-party packages whose own licenses vary (glibc, GCC, OpenSSL, Qt,
+and others), and no independent license review has been performed. Release
+gates reject datasets in this state until their provenance and license are
+resolved or they are removed from the release set.
+"""

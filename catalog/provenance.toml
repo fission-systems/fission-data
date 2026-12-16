@@ -1,0 +1,65 @@
+# Provenance records for the datasets in catalog/manifest.toml.
+#
+# status:
+#   verified    Upstream, license, and build basis are confirmed.
+#   identified  Upstream repository is identified, but the redistribution
+#               license of the generated data has not been confirmed.
+#   unknown     Upstream has not been identified.
+#
+# Each dataset is matched to one provenance record by its stem prefix.
+# `matches` entries are literal prefixes.
+
+schema_version = 1
+
+[[provenance]]
+id = "ghidra-msvc"
+title = "MSVC Function ID databases shipped with Ghidra"
+status = "verified"
+license = "Apache-2.0"
+upstream = "https://github.com/NationalSecurityAgency/ghidra"
+upstream_version = "Ghidra 12.0.4"
+generator = "Ghidra Function ID database builder (Populate FidDb from programs)"
+source_files = [
+  "source/fid/building_fid.txt",
+  "source/fid/common_symbols_win32.txt",
+  "source/fid/common_symbols_win64.txt",
+  "source/fid/common_symbols_gcc_x86.txt",
+  "source/fid/common_symbols_gcc_x64.txt",
+]
+matches = ["vs2012_", "vs2015_", "vs2017_", "vs2019_", "vsOlder_"]
+notes = """
+Shipped with Ghidra under Apache-2.0 and converted record for record to FPK by
+Fission's pack_fid. building_fid.txt documents the common-symbol workflow used
+to build the Windows databases. The original .fidb inputs and the exact Ghidra
+build are not pinned by digest in this repository yet.
+"""
+
+[[provenance]]
+id = "threatrack-fidb-repo"
+title = "Community Ghidra FID databases (Threatrack FIDB repository)"
+status = "identified"
+license = "NOASSERTION"
+upstream = "https://github.com/threatrack/ghidra-fidb-repo"
+upstream_version = "unpinned (master)"
+generator = "https://github.com/threatrack/ghidra-fid-generator"
+source_files = []
+matches = [
+  "SDL-el-",
+  "el6.",
+  "el7.",
+  "gcc-",
+  "libc-",
+  "libsodium-",
+  "qt5-el7-",
+  "sigmoid-openssl-",
+  "teskalabs-",
+]
+notes = """
+Every legacy community database in signatures/fid/ has a same-named .fidb in
+the Threatrack ghidra-fidb-repo. That repository and its generator carry an MIT
+license, but the databases were generated from static libraries from CentOS,
+Ubuntu/Debian, libsodium, OpenSSL, Qt, SDL, and other upstream packages, so the
+license of the generated records has not been independently confirmed. They
+were previously redistributed from the Fission repository. The exact upstream
+commit and the raw .fidb inputs are not pinned here yet.
+"""

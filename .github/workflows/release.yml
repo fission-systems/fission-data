@@ -12,6 +12,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Validate catalog and checksums (redistribution policy)
+        run: python3 tools/validate.py --release
       - name: Verify per-file digests
         run: cd signatures/fid && sha256sum --check --strict ../../SHA256SUMS.fid
       - name: Build deterministic archive

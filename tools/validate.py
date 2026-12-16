@@ -4,10 +4,10 @@
 Usage:
   python3 tools/validate.py [--root DIR] [--release]
 
---release additionally enforces the redistribution policy: every dataset must
-have verified provenance and a resolved license. The legacy community FID
-datasets are intentionally still failing this gate until their provenance and
-license are confirmed or they are removed from the release set.
+--release additionally enforces the redistribution policy: every shipped
+dataset must have verified provenance and a resolved license, and the full
+license text for every shipped license must be included in NOTICE (the only
+license-bearing archive member accepted by Fission's resource installer).
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from catalog import (  # noqa: E402
     load_toml,
 )
 from fpk import FpkError, inspect_fpk  # noqa: E402
+from schema_check import validate_document  # noqa: E402
 
 PROVENANCE_STATUSES = {"verified", "identified", "unknown"}
 LICENSE_STATUSES = {"verified", "unverified"}
@@ -61,11 +62,20 @@ def _parse_sums(path: Path, errors: list[str]) -> dict[str, str]:
     return sums
 
 
+def _check_schema(root: Path, document_path: str, errors: list[str]) -> None:
+    try:
+        for error in validate_document(root, document_path):
+            errors.append(f"{document_path}: schema: {error}")
+    except (OSError, ValueError) as exc:
+        errors.append(f"{document_path}: schema validation failed: {exc}")
+
+
 def _validate_licenses(root: Path, errors: list[str]) -> dict[str, dict]:
     path = root / "catalog" / "licenses.toml"
     if not path.exists():
         errors.append("missing catalog/licenses.toml")
         return {}
+    _check_schema(root, "catalog/licenses.toml", errors)
     document = load_toml(path)
     if document.get("schema_version") != SCHEMA_VERSION:
         errors.append("catalog/licenses.toml: unsupported schema_version")
@@ -103,6 +113,7 @@ def _validate_provenance(
     if not path.exists():
         errors.append("missing catalog/provenance.toml")
         return {}
+    _check_schema(root, "catalog/provenance.toml", errors)
     document = load_toml(path)
     if document.get("schema_version") != SCHEMA_VERSION:
         errors.append("catalog/provenance.toml: unsupported schema_version")
@@ -272,6 +283,7 @@ def _validate_sources(
     if not path.exists():
         errors.append("missing catalog/sources.toml")
         return
+    _check_schema(root, "catalog/sources.toml", errors)
     document = load_toml(path)
     if document.get("schema_version") != SCHEMA_VERSION:
         errors.append("catalog/sources.toml: unsupported schema_version")
@@ -382,6 +394,45 @@ def _validate_sources(
         )
 
 
+def _validate_release_license_texts(
+    root: Path,
+    provenance_records: dict[str, dict],
+    licenses: dict[str, dict],
+    datasets: list[dict],
+    errors: list[str],
+) -> None:
+    notice_path = root / "NOTICE"
+    if not notice_path.is_file():
+        errors.append("release policy: missing NOTICE (license-bearing archive member)")
+        return
+    notice = notice_path.read_text(encoding="utf-8")
+    used_licenses = sorted(
+        {
+            provenance_records.get(dataset.get("provenance"), {}).get("license")
+            for dataset in datasets
+            if provenance_records.get(dataset.get("provenance"), {}).get("license")
+        }
+    )
+    for license_id in used_licenses:
+        record = licenses.get(license_id, {})
+        text_rel = record.get("text")
+        if not text_rel:
+            errors.append(
+                f"release policy: license {license_id} has no text path for archive distribution"
+            )
+            continue
+        text_path = root / text_rel
+        if not text_path.is_file():
+            continue
+        text = text_path.read_text(encoding="utf-8").strip()
+        if text not in notice:
+            errors.append(
+                f"release policy: full text of license {license_id} ({text_rel}) "
+                "is not included in NOTICE, which is the only license-bearing "
+                "archive member accepted by Fission's installer"
+            )
+
+
 def validate_repository(root: Path, release: bool = False) -> list[str]:
     errors: list[str] = []
     licenses = _validate_licenses(root, errors)
@@ -393,6 +444,7 @@ def validate_repository(root: Path, release: bool = False) -> list[str]:
         errors.append("missing catalog/manifest.toml")
         datasets: list[dict] = []
     else:
+        _check_schema(root, "catalog/manifest.toml", errors)
         manifest = load_toml(manifest_path)
         datasets = _validate_manifest(
             root, manifest, provenance_records, licenses, errors
@@ -428,6 +480,9 @@ def validate_repository(root: Path, release: bool = False) -> list[str]:
                 f"redistribution (verified provenance and license required); "
                 f"e.g. {sample}"
             )
+        _validate_release_license_texts(
+            root, provenance_records, licenses, datasets, errors
+        )
     return errors
 
 

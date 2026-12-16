@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 from fpk import FpkError, inspect_fpk_bytes  # noqa: E402
+from schema_check import SCHEMA_TARGETS, validate_document  # noqa: E402
 from validate import validate_repository  # noqa: E402
 
 
@@ -53,8 +54,10 @@ class RepositoryValidationTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         root = Path(tmp.name)
         shutil.copytree(ROOT / "catalog", root / "catalog")
+        shutil.copytree(ROOT / "schemas", root / "schemas")
         shutil.copytree(ROOT / "licenses", root / "licenses")
         shutil.copy2(ROOT / "LICENSE", root / "LICENSE")
+        shutil.copy2(ROOT / "NOTICE", root / "NOTICE")
         shutil.copy2(ROOT / "SHA256SUMS.fid", root / "SHA256SUMS.fid")
         (root / "source").symlink_to(ROOT / "source", target_is_directory=True)
         (root / "signatures").symlink_to(
@@ -103,6 +106,40 @@ class RepositoryValidationTests(unittest.TestCase):
         errors = validate_repository(root)
         self.assertTrue(
             any("no pinned input for dataset" in error for error in errors),
+            errors,
+        )
+
+    def test_catalog_matches_json_schemas(self) -> None:
+        for document_path in SCHEMA_TARGETS:
+            self.assertEqual(validate_document(ROOT, document_path), [], document_path)
+
+    def test_schema_drift_is_rejected(self) -> None:
+        tmp, root = self._temp_root()
+        self.addCleanup(tmp.cleanup)
+        licenses = root / "catalog" / "licenses.toml"
+        text = licenses.read_text(encoding="utf-8")
+        licenses.write_text(
+            text.replace("schema_version = 1", "schema_version = 1\nbogus = true", 1),
+            encoding="utf-8",
+        )
+        errors = validate_repository(root)
+        self.assertTrue(
+            any("schema:" in error and "bogus" in error for error in errors),
+            errors,
+        )
+
+    def test_release_requires_license_texts_in_notice(self) -> None:
+        tmp, root = self._temp_root()
+        self.addCleanup(tmp.cleanup)
+        notice = root / "NOTICE"
+        text = notice.read_text(encoding="utf-8")
+        mit = (ROOT / "licenses" / "threatrack-fidb-repo.LICENSE").read_text(
+            encoding="utf-8"
+        )
+        notice.write_text(text.replace(mit.strip(), "MIT license text removed"), encoding="utf-8")
+        errors = validate_repository(root, release=True)
+        self.assertTrue(
+            any("full text of license MIT" in error for error in errors),
             errors,
         )
 

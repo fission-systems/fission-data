@@ -21,9 +21,13 @@ The full FID corpus is rebuilt from pinned upstream inputs:
 5. `tools/validate.py --release` validates checksums, FPK structure and
    digests, catalog consistency, pinned inputs and the redistribution policy.
 
-`.github/workflows/reproducibility.yml` runs these steps on push, pull request,
-manual dispatch and a weekly schedule. `release.yml` builds the deterministic
-release archive only after validation passes.
+`.github/workflows/reproducibility.yml` runs these steps on branch push, pull
+request, manual dispatch and a weekly schedule, and is also a reusable workflow.
+`release.yml` calls it as a dependency of the release job, so the deterministic
+archive can only be built and published after the same commit's byte-for-byte
+rebuild succeeds. `validate.py --release` also requires the full Apache-2.0
+and MIT license texts to be present in `NOTICE`, the only license-bearing
+archive member accepted by Fission's installer.
 
 Local reproduction (requires Python 3.11+, git, Rust via rustup, and network):
 

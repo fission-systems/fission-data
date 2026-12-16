@@ -27,13 +27,18 @@ release archive (Apache-2.0). The 47 community databases match the Threatrack
 `ghidra-fidb-repo` at commit `aaa36e3331d4b34a99741dcc8daec80d8e3acdeb`, whose
 `LICENSE` declares MIT (text kept at `licenses/threatrack-fidb-repo.LICENSE`).
 They were generated from third-party packages (glibc, GCC, OpenSSL, Qt and
-others); upstream distributes the generated database files under MIT. Every
-raw input is pinned in `catalog/sources.toml` and rebuilding from those inputs
-reproduces the committed FPK tables byte for byte.
+others); upstream distributes the generated database files under MIT. This
+status records the upstream declaration and byte-exact rebuild, not an
+independent legal audit of the original library rights. Every raw input is
+pinned in `catalog/sources.toml` and rebuilding from those inputs reproduces
+the committed FPK tables byte for byte.
 
 The release workflow runs `python3 tools/validate.py --release` and fails if any
-shipped dataset lacks verified provenance or a resolved license. `NOASSERTION`
-remains defined for future unresolved datasets.
+shipped dataset lacks verified provenance or a resolved license, or if the full
+text of a used license is missing from `NOTICE`. Fission's resource installer
+accepts only `signatures/*`, `SHA256SUMS.*` and `NOTICE`, so `NOTICE` carries
+the full Apache-2.0 and MIT texts and remains the license-bearing archive
+member. `NOASSERTION` remains defined for future unresolved datasets.
 
 ## Reproducibility
 
@@ -55,9 +60,12 @@ upstream Ghidra databases from their original static-library packages.
   belong here; resources embedded in `fission_cli` are not moved without an
   explicit decision in Fission.
 - Release archive members stay limited to `signatures/*`, `SHA256SUMS.*` and
-  `NOTICE` until Fission's installer is taught to accept more.
+  `NOTICE` until Fission's installer is taught to accept more. Full license
+  texts therefore live in `NOTICE`.
 - Catalog and schema files describe the data and may change independently of
   the runtime archive.
+- The release job depends on the reproducibility workflow for the same commit,
+  so a tag cannot publish without a byte-for-byte rebuild passing first.
 
 ## Contribution requirements
 

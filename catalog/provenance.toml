@@ -62,5 +62,7 @@ at licenses/threatrack-fidb-repo.LICENSE). The exact upstream .fidb inputs are
 pinned by size and SHA-256 in catalog/sources.toml, and rebuilding them with
 Fission pack_fid reproduces the committed FPK tables byte for byte. The
 databases were generated from third-party static-library packages; upstream
-distributes the generated database files under MIT.
+distributes the generated database files under MIT. This records the upstream
+license declaration and byte-exact rebuild, not an independent legal audit of
+the original library rights.
 """

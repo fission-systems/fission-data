@@ -44,6 +44,14 @@ in the digest-pinned `gcc:13.3.0` container, with full build flags and outputs
 recorded in `catalog/sources.toml` and `catalog/functions.toml`.
 `NOASSERTION` remains defined for future unresolved datasets.
 
+## Maintenance status
+
+Provenance records carry `maintenance = "frozen"` for the legacy FID corpus
+and `maintenance = "active"` for native FunctionDB. Frozen data remains
+available and reproducible, but receives no new datasets; new work goes to
+FunctionDB. See [`STATUS.md`](STATUS.md) for the distinction between
+implemented, merged, released and installed-by-default states.
+
 ## Reproducibility
 
 A reproducible dataset records:

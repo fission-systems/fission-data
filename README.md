@@ -16,7 +16,10 @@ and native analysis knowledge. It currently contains:
   O0/O2/Os binaries and automatic decompiler naming with zero wrong names;
   see [`docs/FISSION_INTEGRATION.md`](docs/FISSION_INTEGRATION.md)).
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
+The legacy FID corpus is **frozen** as a compatibility resource: existing
+data and `fid-1` stay available, but new data goes to native FunctionDB. See
+[`docs/STATUS.md`](docs/STATUS.md) for implemented/merged/released/installed
+status, [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
 [`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) and
 [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
@@ -125,10 +128,16 @@ digest in its `resources.lock`. Updating the data means a new tag here, then a
 lock bump there.
 
 Pushing a tag `functiondb-<n>` runs `.github/workflows/functiondb-release.yml`,
-which depends on the same reproducibility gate and builds a separate
-deterministic archive `fission-functiondb-<n>.tar.gz` containing FunctionDB
-JSONL/FPK/stats files, catalogs, schemas, license texts and `NOTICE`, plus its
-`.sha256`. Fission runtime consumption of this archive is still pending; see
+which depends on the same reproducibility gate and builds two deterministic
+archives plus their `.sha256` files:
+
+- `fission-functiondb-<n>.tar.gz`: installer-compatible bundle with
+  `signatures/functions/`, `SHA256SUMS.functions` and `NOTICE`;
+- `fission-functiondb-<n>-metadata.tar.gz`: JSONL sources, catalogs, schemas,
+  license texts and docs for other consumers.
+
+No `functiondb-*` release has been cut yet; see
+[`docs/STATUS.md`](docs/STATUS.md) and
 [`docs/FISSION_INTEGRATION.md`](docs/FISSION_INTEGRATION.md).
 
 ## Provenance and licenses

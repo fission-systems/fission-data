@@ -32,6 +32,10 @@
       "properties": {
         "id": { "type": "string", "pattern": "^[a-z0-9._-]+$" },
         "title": { "type": "string", "minLength": 1 },
+        "maintenance": {
+          "enum": ["active", "frozen"],
+          "description": "active datasets keep growing; frozen legacy datasets are preserved but get no new data."
+        },
         "status": {
           "enum": ["verified", "identified", "unknown"],
           "description": "verified: upstream, license, and build basis confirmed; identified: upstream repository located but license of generated data unresolved; unknown: upstream not identified."

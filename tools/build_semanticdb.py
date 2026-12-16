@@ -16,6 +16,8 @@ are derived here and never authored. See docs/SEMANTICDB.md.
 
 Usage:
   python3 tools/build_semanticdb.py build [--root DIR]
+  python3 tools/build_semanticdb.py cite --inputs upstream/inputs --source zlib-1.3.1 \\
+      [--documentation] FILE START END
 """
 
 from __future__ import annotations
@@ -46,6 +48,7 @@ from semanticdb import (  # noqa: E402
     check_fact,
     fact_id,
     fact_sha256,
+    line_range_sha256,
     semantic_id,
 )
 from typedb import canonical_json  # noqa: E402
@@ -349,6 +352,34 @@ def _cmd_build(args: argparse.Namespace) -> int:
     return status
 
 
+def _cmd_cite(args: argparse.Namespace) -> int:
+    root = args.root.resolve()
+    sources = load_toml(root / "catalog" / "sources.toml")
+    source = next((item for item in sources.get("source", []) if item["id"] == args.source), None)
+    if source is None:
+        print(f"error: unknown source {args.source!r}", file=sys.stderr)
+        return 1
+    try:
+        files = load_pinned_sources(args.inputs.resolve(), source)
+        data = files[args.file]
+        digest = line_range_sha256(data, args.start, args.end)
+    except KeyError:
+        print(f"error: {args.file} is not in the {args.source} archive", file=sys.stderr)
+        return 1
+    except (OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+    lines = data.split(b"\n")
+    for number in range(args.start, args.end + 1):
+        print(f"{number:6d}  {lines[number - 1].decode('utf-8', 'replace')}", file=sys.stderr)
+    kind = "documentation" if args.documentation else "source"
+    print(
+        f'{{ kind = "{kind}", source = "{args.source}", file = "{args.file}", '
+        f'line_start = {args.start}, line_end = {args.end}, sha256 = "{digest}" }}'
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
@@ -356,6 +387,15 @@ def main(argv: list[str] | None = None) -> int:
     build = commands.add_parser("build", help="build every [[semantic_build]] dataset")
     build.add_argument("--root", type=Path, default=argparse.SUPPRESS)
     build.set_defaults(func=_cmd_build)
+    cite = commands.add_parser("cite", help="print an evidence entry for a pinned source line range")
+    cite.add_argument("--root", type=Path, default=argparse.SUPPRESS)
+    cite.add_argument("--inputs", type=Path, required=True)
+    cite.add_argument("--source", required=True)
+    cite.add_argument("--documentation", action="store_true")
+    cite.add_argument("file")
+    cite.add_argument("start", type=int)
+    cite.add_argument("end", type=int)
+    cite.set_defaults(func=_cmd_cite)
     args = parser.parse_args(argv)
     return args.func(args)
 

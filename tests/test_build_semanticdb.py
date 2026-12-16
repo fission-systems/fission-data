@@ -274,6 +274,32 @@ class ValidatorTests(unittest.TestCase):
         self._repin(sha, size)
         self.assertTrue(any("Z_DEFLATED" in e for e in self.errors(self.inputs)))
 
+    def test_cite_prints_evidence_line(self) -> None:
+        from semanticdb import line_range_sha256
+
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = build_semanticdb.main([
+                "cite", "--root", str(self.root), "--inputs", str(self.inputs),
+                "--source", "zlib-1.3.1", "zutil.c", "2", "4",
+            ])
+        self.assertEqual(status, 0)
+        sha = line_range_sha256(ZUTIL_C, 2, 4)
+        self.assertEqual(
+            out.getvalue(),
+            '{ kind = "source", source = "zlib-1.3.1", file = "zutil.c", '
+            f'line_start = 2, line_end = 4, sha256 = "{sha}" }}\n',
+        )
+        self.assertIn("return ZLIB_VERSION;", err.getvalue())
+
+    def test_cite_rejects_bad_range(self) -> None:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            status = build_semanticdb.main([
+                "cite", "--root", str(self.root), "--inputs", str(self.inputs),
+                "--source", "zlib-1.3.1", "zutil.c", "3", "99",
+            ])
+        self.assertEqual(status, 1)
+
     def _repin(self, sha: str, size: int) -> None:
         path = self.root / "catalog" / "sources.toml"
         text = path.read_text()

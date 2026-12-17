@@ -57,7 +57,28 @@ table metadata. Validation covers:
 
 Function declarations use signatures collected across all three variants (with
 consistency checks) so a prototype omitted by one optimization build cannot
-drift `fndef`/`fninst` identities.
+drift `fndef`/`fninst` identities. Parameter names are excluded from the
+declaration identity preimage; they are display metadata only.
+
+## Generation assembler and composite alias resolution
+
+`tools/build_generation.py` assembles the O0/O2/Os shards into one logical
+generation without merging FPK2 files:
+
+- `datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0/generation.json` records
+  shard manifest hashes, counts, conflicts (empty), entity/alias index digests
+  and output file digests.
+- `generation-entities.jsonl` contains reconciled logical entities. Shared
+  entities (library, compiler descriptor, function definitions/instances,
+  symbols, structural types, semantic records, pattern rules) are grouped by
+  entity ID, verified for identical shard-independent semantic content, and
+  merge evidence/trust/fact trust across shards; differences are reported as
+  conflicts and fail assembly. Build-scoped entities must be unique per shard.
+- `generation-aliases.jsonl` indexes legacy aliases by the composite key
+  `(dataset_id, legacy_id)`. `resolve_legacy_alias(generation, legacy_id,
+  dataset_id=...)` requires an explicit dataset scope; shared legacy IDs map to
+  distinct build-scoped targets per variant and are never resolved globally by
+  legacy ID alone.
 
 ## Commands
 
@@ -65,7 +86,9 @@ drift `fndef`/`fninst` identities.
 python3 tools/build_zlib_v2.py --opt O2
 python3 tools/build_zlib_v2.py --opt O0
 python3 tools/build_zlib_v2.py --opt Os
+python3 tools/build_generation.py
 python3 -m unittest discover -s tests -p 'test_phase1_zlib.py' -v
+python3 -m unittest discover -s tests -p 'test_kb_generation.py' -v
 ```
 
 The captured real fixture artifacts under `fixtures/phase1/` can be recreated

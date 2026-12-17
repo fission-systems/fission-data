@@ -398,6 +398,62 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
                     layouts[0]["payload"]["structural_sha256"],
                 )
 
+    def test_pairwise_cross_build_identity_invariants(self):
+        """Functions present in only two variants must also keep stable ids."""
+
+        per_variant = {}
+        for opt in VARIANTS:
+            rows = self.datasets[opt]["rows"]
+            per_variant[opt] = {
+                "implementations": {
+                    r["legacy_ids"][0]: r
+                    for r in rows[20]
+                    if r["record_kind"] == "implementation"
+                },
+                "instances": {
+                    r["entity_id"]: r
+                    for r in rows[20]
+                    if r["record_kind"] == "instance"
+                },
+                "symbols": {r["entity_id"] for r in rows[23]},
+            }
+        all_three = set.intersection(
+            *(set(per_variant[opt]["implementations"]) for opt in VARIANTS)
+        )
+        saw_two_variant_only = False
+        for left_index in range(len(VARIANTS)):
+            for right_index in range(left_index + 1, len(VARIANTS)):
+                left, right = VARIANTS[left_index], VARIANTS[right_index]
+                shared = set(per_variant[left]["implementations"]) & set(
+                    per_variant[right]["implementations"]
+                )
+                for function_id in shared:
+                    left_impl = per_variant[left]["implementations"][function_id]
+                    right_impl = per_variant[right]["implementations"][function_id]
+                    self.assertEqual(
+                        left_impl["payload"]["instance_ref"],
+                        right_impl["payload"]["instance_ref"],
+                    )
+                    self.assertEqual(
+                        left_impl["payload"]["symbol_ref"],
+                        right_impl["payload"]["symbol_ref"],
+                    )
+                    instance_ref = left_impl["payload"]["instance_ref"]
+                    self.assertEqual(
+                        per_variant[left]["instances"][instance_ref]["payload"]["definition_ref"],
+                        per_variant[right]["instances"][instance_ref]["payload"]["definition_ref"],
+                    )
+                    self.assertNotEqual(left_impl["entity_id"], right_impl["entity_id"])
+                    self.assertNotEqual(
+                        left_impl["applicability"]["build_refs"],
+                        right_impl["applicability"]["build_refs"],
+                    )
+                    self.assertIn(left_impl["payload"]["symbol_ref"], per_variant[left]["symbols"])
+                    self.assertIn(right_impl["payload"]["symbol_ref"], per_variant[right]["symbols"])
+                if shared - all_three:
+                    saw_two_variant_only = True
+        self.assertTrue(saw_two_variant_only, "expected functions present in only two variants")
+
     def test_typed_reference_closure_rejects_mistyped_or_inconsistent_refs(self):
         dataset = self.datasets["O2"]
         envelope_records = dataset["envelope_records"]

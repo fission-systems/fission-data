@@ -351,11 +351,14 @@ class Builder:
                     {"name": name, "type": canonical_type}
                     for name, canonical_type in canonical_params
                 ]
+            # Parameter names are display/metadata only and are not part of the
+            # declaration identity; renames must not change fndef/fninst IDs.
+            identity_params = [{"type": parameter["type"]} for parameter in params]
             declaration = {
                 "kind": "function",
                 "scope": declaration_scope,
                 "name": symbol,
-                "params": params,
+                "params": identity_params,
                 "return_type": return_type,
                 "variadic": variadic,
                 "generic_params": [],

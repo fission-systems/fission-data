@@ -2,11 +2,12 @@
 
 use std::collections::BTreeSet;
 
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::error::{Error, Result};
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TargetContext {
     pub architecture: String,
     pub os: String,
@@ -147,7 +148,7 @@ impl TargetContext {
 }
 
 /// Explicit consumer resolution context used to select trust scopes.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct ConsumerContext {
     pub languages: BTreeSet<String>,
     pub targets: Vec<TargetContext>,

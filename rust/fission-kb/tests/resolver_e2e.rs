@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use fission_kb::canonical::sha256_hex;
 use fission_kb::resolver::{FunctionFingerprint, KnowledgeResolver};
 use fission_kb::target::{ConsumerContext, TargetContext};
 use serde_json::Value;
@@ -245,4 +246,135 @@ fn aggregate_resolution_lists_structs_without_prototypes() {
     assert_eq!(layout.size, Some(112));
     assert!(layout.is_analysis_usable());
     assert!(layout.fields.iter().any(|field| field["name"] == "next_in"));
+}
+
+#[test]
+fn resolved_function_and_types_preserve_claim_and_evidence_provenance() {
+    let resolver = KnowledgeResolver::open(&version_root()).unwrap();
+    let root = repository_root();
+    let generation_root = version_root();
+    let manifest_text = std::fs::read_to_string(generation_root.join("generation.json")).unwrap();
+    let manifest: Value = serde_json::from_str(&manifest_text).unwrap();
+    let entities = read_jsonl(&generation_root.join("generation-entities.jsonl"));
+    let entity_by_id = |id: &str| {
+        entities
+            .iter()
+            .find(|entity| entity["entity_id"] == id)
+            .unwrap_or_else(|| panic!("entity {id} present"))
+    };
+
+    let functions = read_jsonl(
+        &root.join("databases/functions/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2/functions.jsonl"),
+    );
+    let row = functions
+        .iter()
+        .find(|row| row["symbol"] == "_tr_align")
+        .unwrap();
+    let context = ConsumerContext::new("c", target_from_v1(row));
+    let fingerprint = FunctionFingerprint {
+        code_sha256: row["code_sha256"].as_str().map(str::to_owned),
+        normalized_code_sha256: row["normalized_code_sha256"].as_str().map(str::to_owned),
+        size: row["size"].as_u64(),
+        symbol: None,
+    };
+    let matches = resolver.identify_function(&fingerprint, &context).unwrap();
+    let o2 = matches
+        .iter()
+        .find(|candidate| candidate.dataset_id.ends_with("/O2"))
+        .expect("O2 _tr_align");
+    let provenance = &o2.provenance;
+    assert_eq!(provenance.generation_id, manifest["generation_id"]);
+    assert_eq!(
+        provenance.generation_manifest_sha256,
+        sha256_hex(manifest_text.as_bytes())
+    );
+    assert_eq!(provenance.entity_id, o2.entity_id);
+    assert_eq!(provenance.sharing.as_deref(), Some("build_scoped"));
+    assert_eq!(provenance.target_context, context.targets);
+    assert_eq!(provenance.trust, o2.trust);
+    assert_eq!(provenance.trust.verification, "tested");
+    assert_eq!(provenance.trust.consumer_policy, "strong_hint");
+    assert!(!provenance.evidence_refs.is_empty());
+    assert!(!provenance.attestation_refs.is_empty());
+    assert_eq!(provenance.claims.len(), 1);
+    let source = entity_by_id(&o2.entity_id);
+    let claim = &provenance.claims[0];
+    assert_eq!(claim.dataset_id, source["dataset_id"]);
+    assert_eq!(claim.record_id, source["record_id"]);
+    assert_eq!(
+        claim.claim_sha256,
+        source["claim_sha256"].as_str().map(str::to_owned)
+    );
+    assert_eq!(
+        claim.record_sha256,
+        source["record_sha256"].as_str().map(str::to_owned)
+    );
+    assert_eq!(
+        claim.shard_manifest_sha256.as_deref(),
+        manifest["shards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|shard| shard["dataset_id"] == source["dataset_id"])
+            .and_then(|shard| shard["manifest_sha256"].as_str())
+    );
+
+    let types =
+        read_jsonl(&root.join("databases/types/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2/types.jsonl"));
+    let struct_row = types
+        .iter()
+        .find(|row| row["kind"] == "struct" && row["qualified_name"] == "z_stream_s")
+        .unwrap();
+    let context = ConsumerContext::new("c", target_from_v1(struct_row));
+    let resolution = resolver
+        .resolve_type("z_stream_s", &context)
+        .unwrap()
+        .expect("z_stream_s resolves");
+    let structural = &resolution.provenance;
+    assert_eq!(structural.entity_id, resolution.structural_entity_id);
+    assert_eq!(structural.sharing.as_deref(), Some("shared"));
+    assert_eq!(structural.target_context, context.targets);
+    assert!(!structural.evidence_refs.is_empty());
+    assert!(!structural.attestation_refs.is_empty());
+    let source = entity_by_id(&resolution.structural_entity_id);
+    let projected_claims = source["projection"]["claims"].as_array().unwrap();
+    assert_eq!(structural.claims.len(), projected_claims.len());
+    assert_eq!(structural.claims.len(), 3);
+    for projected in projected_claims {
+        let matched = structural
+            .claims
+            .iter()
+            .find(|claim| claim.dataset_id == projected["dataset_id"])
+            .expect("projected claim has provenance");
+        assert_eq!(matched.record_id, projected["record_id"]);
+        assert_eq!(
+            matched.claim_sha256.as_deref(),
+            projected["claim_sha256"].as_str()
+        );
+        assert_eq!(
+            matched.record_sha256.as_deref(),
+            projected["record_sha256"].as_str()
+        );
+        assert!(matched.shard_manifest_sha256.is_some());
+    }
+
+    let o2_layout = resolution
+        .layouts
+        .iter()
+        .find(|layout| layout.dataset_id.ends_with("/O2"))
+        .expect("O2 z_stream_s layout");
+    let layout_provenance = &o2_layout.provenance;
+    assert_eq!(layout_provenance.entity_id, o2_layout.entity_id);
+    assert_eq!(layout_provenance.sharing.as_deref(), Some("build_scoped"));
+    assert_eq!(layout_provenance.trust, o2_layout.trust);
+    assert_eq!(layout_provenance.claims.len(), 1);
+    let layout_source = entity_by_id(&o2_layout.entity_id);
+    assert_eq!(
+        layout_provenance.claims[0].claim_sha256.as_deref(),
+        layout_source["claim_sha256"].as_str()
+    );
+    assert_eq!(
+        layout_provenance.claims[0].record_sha256.as_deref(),
+        layout_source["record_sha256"].as_str()
+    );
 }

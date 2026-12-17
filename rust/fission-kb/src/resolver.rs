@@ -13,6 +13,7 @@ use std::path::Path;
 use crate::canonical::sha256_hex;
 use crate::error::{Error, Result};
 use crate::generation::VerifiedGeneration;
+use crate::provenance::{KnowledgeClaimProvenance, KnowledgeProvenance};
 use crate::target::{parse_targets, ConsumerContext};
 use crate::trust::{resolve_trust, TrustDecision};
 
@@ -26,7 +27,7 @@ pub struct FunctionFingerprint {
 }
 
 /// One resolved FunctionDB implementation candidate.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FunctionMatch {
     pub entity_id: String,
     pub dataset_id: String,
@@ -39,6 +40,7 @@ pub struct FunctionMatch {
     pub size: Option<u64>,
     pub build_refs: Vec<String>,
     pub trust: TrustDecision,
+    pub provenance: KnowledgeProvenance,
 }
 
 impl FunctionMatch {
@@ -49,7 +51,7 @@ impl FunctionMatch {
 }
 
 /// One resolved layout claim for a structural type.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ResolvedLayout {
     pub entity_id: String,
     pub dataset_id: String,
@@ -67,6 +69,7 @@ pub struct ResolvedLayout {
     pub layout_sha256: Option<String>,
     pub structural_sha256: Option<String>,
     pub trust: TrustDecision,
+    pub provenance: KnowledgeProvenance,
 }
 
 impl ResolvedLayout {
@@ -77,13 +80,14 @@ impl ResolvedLayout {
 }
 
 /// Resolved structural type entity plus applicable build-scoped layouts.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TypeResolution {
     pub structural_entity_id: String,
     pub kind: String,
     pub qualified_name: String,
     pub names: Vec<String>,
     pub layouts: Vec<ResolvedLayout>,
+    pub provenance: KnowledgeProvenance,
 }
 
 /// Verified generation wrapper exposing Fission knowledge queries.
@@ -322,6 +326,126 @@ impl KnowledgeResolver {
         string_field(payload, "canonical_name").or_else(|| string_field(payload, "mangled"))
     }
 
+    fn knowledge_provenance(
+        &self,
+        entity: &Value,
+        context: &ConsumerContext,
+        trust: &TrustDecision,
+    ) -> Result<KnowledgeProvenance> {
+        let generation = self.generation.generation();
+        let manifest = generation.manifest();
+        let entity_id = string_field(entity, "entity_id")
+            .ok_or_else(|| Error::Generation("entity missing entity_id".into()))?;
+        let record_id = string_field(entity, "record_id").unwrap_or_else(|| entity_id.clone());
+        let sharing = string_field(entity, "sharing");
+        let is_shared = sharing.as_deref() == Some("shared");
+        let raw_claims: Vec<&Value> = if is_shared {
+            entity
+                .get("projection")
+                .and_then(|projection| projection.get("claims"))
+                .and_then(Value::as_array)
+                .map(|claims| claims.iter().collect())
+                .unwrap_or_default()
+        } else {
+            entity
+                .get("members")
+                .and_then(Value::as_array)
+                .map(|members| members.iter().collect())
+                .unwrap_or_default()
+        };
+        let mut claims = Vec::new();
+        for raw in raw_claims {
+            let dataset_id = string_field(raw, "dataset_id")
+                .or_else(|| string_field(entity, "dataset_id"))
+                .or_else(|| string_array(entity, "dataset_ids").into_iter().next())
+                .unwrap_or_else(|| "<unknown>".into());
+            let record_id = string_field(raw, "record_id").unwrap_or_else(|| record_id.clone());
+            let claim_sha256 =
+                string_field(raw, "claim_sha256").or_else(|| string_field(entity, "claim_sha256"));
+            let record_sha256 = string_field(raw, "record_sha256")
+                .or_else(|| string_field(entity, "record_sha256"));
+            let attestation_refs = string_array(raw, "attestation_refs");
+            let shard_manifest_sha256 = self
+                .generation
+                .shard(&dataset_id)
+                .map(|shard| shard.manifest_sha256().to_owned());
+            claims.push(KnowledgeClaimProvenance {
+                dataset_id,
+                record_id,
+                claim_sha256,
+                record_sha256,
+                attestation_refs: if attestation_refs.is_empty() {
+                    string_array(entity, "attestation_refs")
+                } else {
+                    attestation_refs
+                },
+                shard_manifest_sha256,
+            });
+        }
+        if claims.is_empty() {
+            let dataset_id = string_field(entity, "dataset_id")
+                .or_else(|| string_array(entity, "dataset_ids").into_iter().next())
+                .unwrap_or_else(|| "<unknown>".into());
+            claims.push(KnowledgeClaimProvenance {
+                shard_manifest_sha256: self
+                    .generation
+                    .shard(&dataset_id)
+                    .map(|shard| shard.manifest_sha256().to_owned()),
+                dataset_id,
+                record_id: record_id.clone(),
+                claim_sha256: string_field(entity, "claim_sha256"),
+                record_sha256: string_field(entity, "record_sha256"),
+                attestation_refs: string_array(entity, "attestation_refs"),
+            });
+        }
+        claims.sort_by(|left, right| {
+            left.dataset_id
+                .cmp(&right.dataset_id)
+                .then(left.record_id.cmp(&right.record_id))
+        });
+        let mut dataset_ids = string_array(entity, "dataset_ids");
+        if dataset_ids.is_empty() {
+            dataset_ids = claims
+                .iter()
+                .map(|claim| claim.dataset_id.clone())
+                .collect();
+        }
+        dataset_ids.sort();
+        dataset_ids.dedup();
+        let mut build_refs = entity
+            .get("applicability")
+            .map(|applicability| string_array(applicability, "build_refs"))
+            .unwrap_or_default();
+        if build_refs.is_empty() {
+            if let Some(scopes) = entity.get("applicability_scopes").and_then(Value::as_array) {
+                for scope in scopes {
+                    build_refs.extend(string_array(scope, "build_refs"));
+                }
+            }
+        }
+        build_refs.sort();
+        build_refs.dedup();
+        Ok(KnowledgeProvenance {
+            generation_id: manifest.generation_id.clone(),
+            generation_manifest_sha256: generation.manifest_sha256().to_owned(),
+            entity_id,
+            record_id,
+            domain: string_field(entity, "domain"),
+            record_kind: string_field(entity, "record_kind"),
+            schema: string_field(entity, "schema"),
+            sharing,
+            claims,
+            dataset_ids,
+            build_refs,
+            target_context: context.targets.clone(),
+            evidence_refs: string_array(entity, "evidence_refs"),
+            attestation_refs: string_array(entity, "attestation_refs"),
+            trust: trust.clone(),
+            language: string_field(entity, "language"),
+            library_ref: string_field(entity, "library_ref"),
+        })
+    }
+
     fn function_match_for_entity(
         &self,
         entity: &Value,
@@ -354,6 +478,7 @@ impl KnowledgeResolver {
             .unwrap_or_default();
         let trust_context = with_candidate_build_refs(entity, context);
         let trust = resolve_trust(entity, &trust_context)?;
+        let provenance = self.knowledge_provenance(entity, context, &trust)?;
         Ok(Some(FunctionMatch {
             entity_id: string_field(entity, "entity_id")
                 .ok_or_else(|| Error::Generation("entity missing entity_id".into()))?,
@@ -367,6 +492,7 @@ impl KnowledgeResolver {
             size: payload.get("size").and_then(Value::as_u64),
             build_refs,
             trust,
+            provenance,
         }))
     }
 
@@ -537,6 +663,9 @@ impl KnowledgeResolver {
             .ok_or_else(|| Error::Generation("structural type missing payload".into()))?;
         let kind = string_field(payload, "kind").unwrap_or_default();
         let qualified_name = string_field(payload, "qualified_name").unwrap_or_default();
+        let structural_trust = resolve_trust(structural, context)?;
+        let structural_provenance =
+            self.knowledge_provenance(structural, context, &structural_trust)?;
         let mut layouts = Vec::new();
         let layout_ids = self
             .index
@@ -568,6 +697,7 @@ impl KnowledgeResolver {
                 .unwrap_or_default();
             let trust_context = with_candidate_build_refs(entity, context);
             let trust = resolve_trust(entity, &trust_context)?;
+            let provenance = self.knowledge_provenance(entity, context, &trust)?;
             let layout = layout_payload.get("layout").cloned();
             layouts.push(ResolvedLayout {
                 entity_id: entity_id.clone(),
@@ -595,6 +725,7 @@ impl KnowledgeResolver {
                 layout_sha256: string_field(layout_payload, "layout_sha256"),
                 structural_sha256: string_field(layout_payload, "structural_sha256"),
                 trust,
+                provenance,
             });
         }
         layouts.sort_by(|left, right| left.entity_id.cmp(&right.entity_id));
@@ -604,6 +735,7 @@ impl KnowledgeResolver {
             qualified_name,
             names,
             layouts,
+            provenance: structural_provenance,
         }))
     }
 

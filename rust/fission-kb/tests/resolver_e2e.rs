@@ -378,3 +378,91 @@ fn resolved_function_and_types_preserve_claim_and_evidence_provenance() {
         layout_source["record_sha256"].as_str()
     );
 }
+
+fn copy_tree(source: &std::path::Path, destination: &std::path::Path) {
+    std::fs::create_dir_all(destination).unwrap();
+    for entry in std::fs::read_dir(source).unwrap() {
+        let entry = entry.unwrap();
+        let target = destination.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn empty_shared_claim_attestation_is_not_backfilled_from_entity() {
+    let root = repository_root();
+    let source = version_root();
+    let temporary = std::env::temp_dir().join(format!(
+        "fission-kb-shared-claim-attestation-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&temporary);
+    copy_tree(&source, &temporary);
+
+    let entities_path = temporary.join("generation-entities.jsonl");
+    let mut entities = read_jsonl(&entities_path);
+    let structural = entities
+        .iter_mut()
+        .find(|entity| {
+            entity["domain"] == "type"
+                && entity["record_kind"] == "structural"
+                && entity["payload"]["qualified_name"] == "z_stream_s"
+        })
+        .expect("z_stream_s structural entity");
+    let claims = structural["projection"]["claims"]
+        .as_array_mut()
+        .expect("projection claims");
+    let cleared_dataset = claims[0]["dataset_id"].as_str().unwrap().to_owned();
+    claims[0]["attestation_refs"] = Value::Array(Vec::new());
+    assert!(structural["attestation_refs"].as_array().unwrap().len() > 1);
+
+    let canonical_lines = entities
+        .iter()
+        .map(|entity| fission_kb::canonical::canonical_json(entity).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let entity_bytes = format!("{canonical_lines}\n");
+    std::fs::write(&entities_path, &entity_bytes).unwrap();
+    let manifest_path = temporary.join("generation.json");
+    let mut manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+    manifest["files"]["entities"]["sha256"] = Value::String(sha256_hex(entity_bytes.as_bytes()));
+    manifest["entity_index_sha256"] =
+        Value::String(fission_kb::canonical::jcs_sha256(&Value::Array(entities.clone())).unwrap());
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&manifest).unwrap(),
+    )
+    .unwrap();
+
+    let resolver = KnowledgeResolver::open(&temporary).unwrap();
+    let types =
+        read_jsonl(&root.join("databases/types/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2/types.jsonl"));
+    let struct_row = types
+        .iter()
+        .find(|row| row["kind"] == "struct" && row["qualified_name"] == "z_stream_s")
+        .unwrap();
+    let context = ConsumerContext::new("c", target_from_v1(struct_row));
+    let resolution = resolver
+        .resolve_type("z_stream_s", &context)
+        .unwrap()
+        .expect("z_stream_s resolves");
+    let cleared = resolution
+        .provenance
+        .claims
+        .iter()
+        .find(|claim| claim.dataset_id == cleared_dataset)
+        .expect("cleared claim present");
+    assert!(cleared.attestation_refs.is_empty());
+    assert!(resolution
+        .provenance
+        .claims
+        .iter()
+        .filter(|claim| claim.dataset_id != cleared_dataset)
+        .all(|claim| !claim.attestation_refs.is_empty()));
+    let _ = std::fs::remove_dir_all(&temporary);
+}

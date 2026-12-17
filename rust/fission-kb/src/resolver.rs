@@ -364,6 +364,9 @@ impl KnowledgeResolver {
                 string_field(raw, "claim_sha256").or_else(|| string_field(entity, "claim_sha256"));
             let record_sha256 = string_field(raw, "record_sha256")
                 .or_else(|| string_field(entity, "record_sha256"));
+            // Attestations bind to the original shard claim only. An empty
+            // member claim attestation list is preserved as empty; never
+            // borrow the merged entity's attestations from other claims.
             let attestation_refs = string_array(raw, "attestation_refs");
             let shard_manifest_sha256 = self
                 .generation
@@ -374,11 +377,7 @@ impl KnowledgeResolver {
                 record_id,
                 claim_sha256,
                 record_sha256,
-                attestation_refs: if attestation_refs.is_empty() {
-                    string_array(entity, "attestation_refs")
-                } else {
-                    attestation_refs
-                },
+                attestation_refs,
                 shard_manifest_sha256,
             });
         }

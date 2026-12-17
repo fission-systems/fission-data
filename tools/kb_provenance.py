@@ -122,6 +122,69 @@ def _normalize_name(name: str) -> str:
     return " ".join(name.casefold().split())
 
 
+SOURCE_VERIFIED_EVIDENCE_KINDS = {"source", "source-archive", "toolchain", "license"}
+AI_AUTHORS = {"ai-assisted", "ai_assisted", "ai"}
+
+
+def derive_origin(
+    record: Mapping[str, Any],
+    evidence_records: Iterable[Mapping[str, Any]],
+) -> str:
+    """Derive origin from referenced verified evidence, never from stored trust."""
+
+    by_id = {}
+    for evidence in evidence_records:
+        evidence_id = evidence.get("id")
+        if not isinstance(evidence_id, str):
+            raise ProvenanceError("evidence record missing id while deriving origin")
+        by_id[evidence_id] = evidence
+    refs = record.get("evidence_refs")
+    if not isinstance(refs, list):
+        raise ProvenanceError("record evidence_refs must be a list")
+    kinds = set()
+    for ref in refs:
+        if not isinstance(ref, str) or ref not in by_id:
+            raise ProvenanceError(f"record references unknown evidence {ref!r} while deriving origin")
+        kind = by_id[ref].get("kind")
+        if not isinstance(kind, str) or not kind:
+            raise ProvenanceError("evidence record missing kind while deriving origin")
+        kinds.add(kind)
+    if kinds & SOURCE_VERIFIED_EVIDENCE_KINDS:
+        return "source_verified"
+    if kinds:
+        return "identified"
+    return "unknown"
+
+
+def derive_derivation(record: Mapping[str, Any]) -> str:
+    """Derive derivation from record domain/kind/author content, not stored trust."""
+
+    if record.get("domain") == "runtime" and record.get("record_kind") == "observation":
+        return "measured"
+    if record.get("domain") == "semantic":
+        facts = record.get("payload", {}).get("facts", [])
+        if isinstance(facts, list):
+            for fact in facts:
+                if not isinstance(fact, Mapping):
+                    continue
+                author = fact.get("author", {})
+                if isinstance(author, Mapping) and author.get("kind") in AI_AUTHORS:
+                    return "ai_assisted"
+        return "manual"
+    return "deterministic_generated"
+
+
+def verify_record_provenance(
+    record: Mapping[str, Any],
+    evidence_records: Iterable[Mapping[str, Any]],
+) -> tuple[str, str]:
+    evidence_list = list(evidence_records)
+    return (
+        derive_origin(record, evidence_list),
+        derive_derivation(record),
+    )
+
+
 def verify_attestations(
     attestations: Iterable[Mapping[str, Any]],
     *,

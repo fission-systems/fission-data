@@ -40,6 +40,13 @@ pub struct FunctionMatch {
     pub trust: TrustDecision,
 }
 
+impl FunctionMatch {
+    #[must_use]
+    pub fn is_analysis_usable(&self) -> bool {
+        self.trust.is_analysis_usable()
+    }
+}
+
 /// One resolved layout claim for a structural type.
 #[derive(Debug, Clone, Serialize)]
 pub struct ResolvedLayout {
@@ -59,6 +66,13 @@ pub struct ResolvedLayout {
     pub layout_sha256: Option<String>,
     pub structural_sha256: Option<String>,
     pub trust: TrustDecision,
+}
+
+impl ResolvedLayout {
+    #[must_use]
+    pub fn is_analysis_usable(&self) -> bool {
+        self.trust.is_analysis_usable()
+    }
 }
 
 /// Resolved structural type entity plus applicable build-scoped layouts.

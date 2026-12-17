@@ -79,6 +79,13 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.datasets = {opt: load_variant(opt) for opt in VARIANTS}
+        for dataset in cls.datasets.values():
+            dataset["evidence_rows"] = [
+                row for row in dataset["rows"][26] if row["id"].startswith("evidence:")
+            ]
+            dataset["attestation_rows"] = [
+                row for row in dataset["rows"][26] if row["id"].startswith("attestation:")
+            ]
 
     def test_manifest_hashes_and_all_nine_domains(self):
         for opt, dataset in self.datasets.items():
@@ -111,7 +118,9 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
         authority_registry = load_authority_registry()
         for opt, dataset in self.datasets.items():
             evidence_ids = set()
-            evidence_records = []
+            attestation_ids = set()
+            evidence_records = list(dataset["evidence_rows"])
+            attestation_records = list(dataset["attestation_rows"])
             envelope_records = []
             for kind, name in JSONL_BY_KIND.items():
                 with self.subTest(opt=opt, kind=kind, name=name):
@@ -125,9 +134,15 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
                     decoded = [parse_canonical_json(row) for _, row in reader.iter_rows()]
                     self.assertEqual(decoded, dataset["rows"][kind])
                     if kind == 26:
-                        for evidence in decoded:
-                            evidence_ids.add(verify_evidence(evidence))
-                            evidence_records.append(evidence)
+                        for row in decoded:
+                            if row["id"].startswith("evidence:"):
+                                evidence_ids.add(verify_evidence(row))
+                            elif row["id"].startswith("attestation:"):
+                                attestation_ids.add(row["id"])
+                            else:
+                                raise AssertionError(f"unknown provenance record {row['id']}")
+                        self.assertEqual(len(evidence_records), len(dataset["evidence_rows"]))
+                        self.assertGreater(len(attestation_records), 0)
                     else:
                         for record in decoded:
                             validate_record(record)
@@ -136,7 +151,7 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
             validate_reference_closure(
                 envelope_records,
                 evidence_ids=evidence_ids,
-                attestation_ids=(),
+                attestation_ids=attestation_ids,
             )
             compat_bytes = (dataset["directory"] / "compatibility.fpk").read_bytes()
             compat_reader = validate_fpk2_semantics(
@@ -150,7 +165,7 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
                 validate_record_against_provenance(
                     record,
                     evidence_records=evidence_records,
-                    attestations=[],
+                    attestations=attestation_records,
                     authority_registry=authority_registry,
                     rulesets=RULESETS,
                 )
@@ -176,6 +191,9 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
                 self.assertEqual(len(semantic), 94)
                 facts = [fact for record in semantic for fact in record["payload"]["facts"]]
                 self.assertEqual(len(facts), 146)
+                implementations = [r for r in functions if r["record_kind"] == "implementation"]
+                self.assertTrue(all(r["trust"]["scopes"][0]["verification"] == "tested" for r in implementations))
+                self.assertTrue(all(r["trust"]["scopes"][0]["consumer_policy"] == "strong_hint" for r in implementations))
                 for record in semantic:
                     self.assertEqual(record["trust"]["scopes"][0]["verification"], "unverified")
                     self.assertEqual(record["trust"]["scopes"][0]["consumer_policy"], "blocked")
@@ -458,8 +476,9 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
         dataset = self.datasets["O2"]
         envelope_records = dataset["envelope_records"]
         evidence_ids = dataset["evidence_ids"]
+        attestation_ids = {row["id"] for row in dataset["attestation_rows"]}
         validate_reference_closure(
-            envelope_records, evidence_ids=evidence_ids, attestation_ids=()
+            envelope_records, evidence_ids=evidence_ids, attestation_ids=attestation_ids
         )
         symbol_record = copy.deepcopy(dataset["rows"][23][0])
         type_entity = dataset["rows"][21][0]["entity_id"]
@@ -469,7 +488,9 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
             for r in envelope_records
         ]
         with self.assertRaises(ReferenceError):
-            validate_reference_closure(mutated, evidence_ids=evidence_ids, attestation_ids=())
+            validate_reference_closure(
+                mutated, evidence_ids=evidence_ids, attestation_ids=attestation_ids
+            )
 
         impl_record = next(
             copy.deepcopy(r) for r in dataset["rows"][20] if r["record_kind"] == "implementation"
@@ -483,7 +504,9 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
             for r in envelope_records
         ]
         with self.assertRaises(ReferenceError):
-            validate_reference_closure(mutated, evidence_ids=evidence_ids, attestation_ids=())
+            validate_reference_closure(
+                mutated, evidence_ids=evidence_ids, attestation_ids=attestation_ids
+            )
 
         bad_refs_record = copy.deepcopy(dataset["rows"][23][0])
         bad_refs_record["payload"]["references"] = bad_refs_record["payload"]["references"][:-1]
@@ -492,7 +515,9 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
             for r in envelope_records
         ]
         with self.assertRaises(ReferenceError):
-            validate_reference_closure(mutated, evidence_ids=evidence_ids, attestation_ids=())
+            validate_reference_closure(
+                mutated, evidence_ids=evidence_ids, attestation_ids=attestation_ids
+            )
 
     def test_legacy_alias_validator_rejects_inconsistent_mappings(self):
         dataset = self.datasets["O2"]
@@ -568,8 +593,8 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
         )
         validate_record_against_provenance(
             record,
-            evidence_records=dataset["rows"][26],
-            attestations=[],
+            evidence_records=dataset["evidence_rows"],
+            attestations=dataset["attestation_rows"],
             authority_registry=load_authority_registry(),
             rulesets=RULESETS,
         )
@@ -580,8 +605,8 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
         with self.assertRaises(EnvelopeError):
             validate_record_against_provenance(
                 record,
-                evidence_records=dataset["rows"][26],
-                attestations=[],
+                evidence_records=dataset["evidence_rows"],
+                attestations=dataset["attestation_rows"],
                 authority_registry=load_authority_registry(),
                 rulesets=RULESETS,
             )

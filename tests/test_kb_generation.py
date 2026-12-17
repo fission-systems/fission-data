@@ -228,7 +228,8 @@ class GenerationAssemblerTests(unittest.TestCase):
         self.assertEqual(len(library["members"]), 3)
         self.assertEqual(len({member["claim_sha256"] for member in library["members"]}), 3)
         self.assertEqual(len({member["record_sha256"] for member in library["members"]}), 3)
-        self.assertEqual(library["trust"]["scopes"][0]["consumer_policy"], "blocked")
+        self.assertEqual(library["trust"]["scopes"][0]["verification"], "tested")
+        self.assertEqual(library["trust"]["scopes"][0]["consumer_policy"], "strong_hint")
         self.assertNotIn("dataset_id", library)
         self.assertNotIn("claim_sha256", library)
 

@@ -70,9 +70,10 @@ fn function_identification_recovers_all_real_zlib_o2_functions() {
         assert!(o2_match.instance_ref.is_some());
         assert!(o2_match.definition_ref.is_some());
         assert!(!o2_match.build_refs.is_empty());
-        // No untrusted knowledge may be applied by a consumer.
-        assert_eq!(o2_match.trust.verification, "unverified");
-        assert_eq!(o2_match.trust.consumer_policy, "blocked");
+        // Deterministic FunctionDB knowledge is tested but still only a strong hint.
+        assert_eq!(o2_match.trust.verification, "tested");
+        assert_eq!(o2_match.trust.consumer_policy, "strong_hint");
+        assert!(o2_match.is_analysis_usable());
         // A mismatched size must not match.
         let wrong_size = FunctionFingerprint {
             code_sha256: fingerprint.code_sha256.clone(),
@@ -132,7 +133,9 @@ fn type_and_prototype_recovery_matches_real_zlib_o2_dwarf_data() {
         assert_eq!(resolved["size"], expected["size"]);
     }
     assert!(resolution.layouts.iter().all(|layout| {
-        layout.trust.verification == "unverified" && layout.trust.consumer_policy == "blocked"
+        layout.trust.verification == "tested"
+            && layout.trust.consumer_policy == "strong_hint"
+            && layout.is_analysis_usable()
     }));
 
     // Resolve a real prototype signature by its symbol name.
@@ -162,7 +165,8 @@ fn type_and_prototype_recovery_matches_real_zlib_o2_dwarf_data() {
         proto_layout.return_type_canonical.as_deref(),
         prototype_row["return_type_canonical"].as_str()
     );
-    assert_eq!(proto_layout.trust.consumer_policy, "blocked");
+    assert_eq!(proto_layout.trust.verification, "tested");
+    assert_eq!(proto_layout.trust.consumer_policy, "strong_hint");
 
     // Unknown type names and unknown symbols return None.
     assert!(resolver

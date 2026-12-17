@@ -13,7 +13,8 @@ produced by `fission-data`:
   checked against physical shard claims) (`src/generation.rs`);
 - KnowledgeResolver API (`src/resolver.rs`): real function identification by
   code hash/fingerprint and type/prototype layout recovery with target
-  applicability filtering and per-candidate trust policy decisions;
+  applicability filtering and per-candidate trust policy decisions
+  (`TrustDecision::is_analysis_usable` gates analysis use);
 - Target Context validation/matching and fail-closed trust
   projection/policy resolution with shared Python/Rust golden vectors
   (`src/target.rs`, `src/trust.rs`, `tests/golden/fkb_trust_vectors.json`);

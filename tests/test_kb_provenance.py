@@ -275,10 +275,10 @@ class ProvenanceBoundaryTests(unittest.TestCase):
         original["scope"]["languages"].append("cpp")
         self.assertEqual(list(verified.attestations[0]["scope"]["languages"]), ["c"])
 
-    def test_empty_default_authority_registry_grants_nothing(self):
-        from kb_authority import load_authority_registry
-
-        registry = load_authority_registry()
+    def test_empty_authority_registry_grants_nothing(self):
+        registry = AuthorityRegistry.from_document(
+            {"schema_version": 1, "registry_version": "empty", "authorities": []}
+        )
         self.assertEqual(dict(registry.authorities), {})
         with self.assertRaises(ProvenanceError):
             self.verify([self.attestation("review")], authority_registry=registry)

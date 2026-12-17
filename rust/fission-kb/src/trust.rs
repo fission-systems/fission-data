@@ -88,6 +88,16 @@ pub struct TrustDecision {
 }
 
 impl TrustDecision {
+    /// Whether the consumer policy permits applying this knowledge in analysis.
+    /// `blocked` and `display_only` are not analysis-usable.
+    #[must_use]
+    pub fn is_analysis_usable(&self) -> bool {
+        matches!(
+            self.consumer_policy.as_str(),
+            "hint" | "strong_hint" | "authoritative"
+        )
+    }
+
     fn blocked(reason: &str) -> Self {
         Self {
             verification: "unverified".into(),

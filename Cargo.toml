@@ -1,0 +1,5 @@
+# Repository Cargo workspace root: exposes `fission-kb` as a standard Cargo
+# package at the repository root for git/path consumers such as Fission.
+[workspace]
+resolver = "2"
+members = ["rust/fission-kb"]

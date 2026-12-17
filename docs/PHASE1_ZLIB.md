@@ -1,70 +1,91 @@
-# Phase 1 zlib vertical slice
+# Phase 1 zlib vertical slices (O0 / O2 / Os)
 
-Status: implemented initial O2 slice under
-`datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2/`.
+Status: implemented real zlib 1.3.1 cross-build slices under
+`datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0/{O0,O2,Os}/`.
 
-The slice builds all nine FKB v2 domains from existing real zlib 1.3.1 O2
-FunctionDB/TypeDB/SemanticDB records plus pinned catalog/provenance metadata
-and real captured fixture artifacts:
+Each variant directory contains all nine FKB v2 domains (`functions`, `types`,
+`semantics`, `symbols`, `libraries`, `compilers`, `provenance`, `runtime`,
+`patterns`) plus a dataset-scoped `compatibility` table (kind 29). Data is built
+from existing real zlib 1.3.1 FunctionDB/TypeDB/SemanticDB records for that
+variant, pinned catalog/provenance metadata, and real captured fixture artifacts.
 
 | Domain | Kind | Source |
 |---|---:|---|
-| FunctionDB | 20 | Existing O2 FunctionDB records migrated to 130 `fndef` / 130 `fninst` / 130 `fnimpl` envelope v2 records |
-| TypeDB | 21 | Existing O2 TypeDB DWARF records split into 178 platform/build-independent structural records and 178 build/target-scoped layout records |
-| SemanticDB | 22 | Existing 94 API records and 146 facts migrated as unverified/blocked (no review is fabricated) |
-| SymbolDB | 23 | Existing ELF symbols reconciled into 130 C symbol records with definition/instance relations |
+| FunctionDB | 20 | Existing variant FunctionDB records migrated to `fndef` / `fninst` / `fnimpl` envelope v2 records |
+| TypeDB | 21 | Existing variant TypeDB DWARF records split into build-independent structural records and build/target-scoped layout records |
+| SemanticDB | 22 | Existing 94 API records and 146 facts migrated with fact-level claim hashes and unverified/blocked trust; no review is fabricated |
+| SymbolDB | 23 | Existing ELF symbols reconciled into C symbol records with definition/instance relations |
 | LibraryDB | 24 | zlib 1.3.1 package, license, object components and 94 public API symbols |
-| CompilerDB | 25 | GCC 13.3.0 descriptor plus two distinct build specs: library O2 build (`-g -O2 -fno-ident`) and runtime fixture build (`-O2 -fno-ident` for zlib/fixture) |
+| CompilerDB | 25 | GCC 13.3.0 descriptor plus two distinct variant build specs: library build and runtime-fixture build |
 | ProvenanceDB | 26 | Content-addressed source archive, toolchain, license, semantic citations, runtime observation and pattern fixture evidence |
-| RuntimeDB | 27 | One plan and one `measured` observation from `fixtures/phase1/zlib_fixture.c` linked against pinned zlib in the gcc:13.3.0 container, bound to the runtime-fixture CompilerDB build record (`crc32`, `compress2`, `uncompress`) |
-| PatternDB | 28 | Positive/negative function-start byte pattern validation from a real gcc:13.3.0-compiled standalone fixture object; no arbitrary zlib entity target is claimed |
-| Compatibility | 29 | Dataset-scoped legacy alias table (`compatibility.{jsonl,fpk}`): `function:` -> `fnimpl:` and `type:` -> `typelayout:` with record-level `legacy_ids`; validated for exact bidirectional equality, dataset alignment, namespace prefix and target-domain/kind |
+| RuntimeDB | 27 | One captured execution observation per variant from `fixtures/phase1/zlib_fixture.c` linked against pinned zlib built at the variant optimization, bound to that variant's runtime-fixture CompilerDB build |
+| PatternDB | 28 | Positive/negative function-start byte pattern validation from a real gcc:13.3.0-compiled standalone fixture object; no canonical KB entity target is claimed |
+| Compatibility | 29 | Dataset-scoped legacy alias table (`compatibility.{jsonl,fpk}`): `function:` -> `fnimpl:` and `type:` -> `typelayout:` with record-level `legacy_ids`, validated for exact bidirectional equality, dataset alignment, namespace prefix and target domain/kind |
 
-Each domain has canonical JSONL and a matching FPK2 table. `dataset.json`
-records kind, record counts and JSONL/FPK SHA-256 digests. All envelope records
-pass `kb_envelope.validate_record`; all tables pass FPK2 structural and
-semantic cardinality/key validation; typed references (domain + record kind)
-match `payload.references` exactly and close over entity, evidence and
-attestation IDs; deterministic rebuild is checked in
-`tests/test_phase1_zlib.py`.
+Record counts by variant: O0 = 152 functions / 202 structural+layout type pairs
+/ 152 symbols; O2 = 130 / 178 / 130; Os = 137 / 185 / 137. SemanticDB has 94
+records and 146 facts in every variant; CompilerDB has 3 records (descriptor,
+library build, runtime-fixture build); RuntimeDB has 2 records (plan +
+`measured` observation); LibraryDB and PatternDB each have 1 record.
 
-SemanticDB facts are migrated with independent v2 fact-level `claim_sha256`
-and `trust` objects (146 distinct fact claims; all remain unverified/blocked).
-Each fact claim binds its parent semantic `subject_ref` and the parent record
-applicability into the hash preimage, and `validate_record_against_provenance`
-independently recomputes record/fact trust from verified attestations and
-conflicts to detect tampered or omitted trust outcomes.
-Runtime observations use `derivation = measured`. Pattern rules declare no
-canonical KB entity target when their positive/negative fixtures are standalone
-compilation fixtures.
+## Integrity and cross-build identity
 
-Build/reproduce:
+Every variant has canonical JSONL and matching FPK2 tables; `dataset.json`
+records kind, record counts and JSONL/FPK SHA-256 digests plus compatibility
+table metadata. Validation covers:
+
+- envelope v2 profile/hash validation and typed reference closure (domain +
+  record kind checks and exact `payload.references` equality);
+- FPK2 structural validation, semantic cardinality/key validation and reader
+  round-trip;
+- independent record/fact trust recomputation from verified attestations;
+- fact claim hashes bound to parent `subject_ref` and applicability;
+- exact bidirectional legacy alias validation;
+- deterministic byte-identical rebuild of every variant.
+
+`tests/test_phase1_zlib.py` also verifies the cross-build identity invariants:
+
+| Identity | Optimization change |
+|---|---|
+| `fndef` / `fninst` | stable for shared functions |
+| `symbol` | stable for the same logical symbol and scope |
+| `typedef` / type structural record | stable for shared types |
+| `build` | changes per variant |
+| `fnimpl` | changes per variant implementation |
+| `typelayout` | changes because the ID contract is build-scoped |
+| `layout_sha256` | unchanged when the actual ABI layout is identical |
+
+Function declarations use signatures collected across all three variants (with
+consistency checks) so a prototype omitted by one optimization build cannot
+drift `fndef`/`fninst` identities.
+
+## Commands
 
 ```sh
-python3 tools/build_zlib_v2.py
+python3 tools/build_zlib_v2.py --opt O2
+python3 tools/build_zlib_v2.py --opt O0
+python3 tools/build_zlib_v2.py --opt Os
 python3 -m unittest discover -s tests -p 'test_phase1_zlib.py' -v
 ```
 
 The captured real fixture artifacts under `fixtures/phase1/` can be recreated
-in the pinned container with `scripts/phase1-capture-fixtures.sh`. Raw
-observation and pattern fixture files are preserved as immutable evidence; the
-builder derives normalized records deterministically from them.
+in the pinned container with `scripts/phase1-capture-fixtures.sh`, which
+verifies the pinned source archive digest and builds/runs the zlib fixture for
+all three optimization variants. Raw observation and pattern fixture files are
+preserved as immutable evidence; builders derive normalized records
+deterministically from them.
 
-Initial limitations (tracked for later Phase 1/1.x work):
+## Remaining limitations
 
-- Only the O2 variant is included in this first vertical slice; the builder is
-  structured to extend to O0/Os and additional libraries.
 - Trust for generated and migrated records is materialized as
   `source_verified` + generated/measured derivation + `unverified` + `blocked`
   until registered authority attestations/reviews exist; no semantic review is
   fabricated.
-- The deterministic rebuild test re-packages committed v1 datasets and
-  preserved raw fixtures; it does not re-run a full GCC build/extraction from
-  the source archive. `scripts/phase1-capture-fixtures.sh` verifies the pinned
-  source archive digest and re-captures the real fixtures in the pinned
-  container.
-- The TypeDB structural declaration identity uses the existing real
-  structural hash plus qualified name because a full language-pack type AST
-  importer is not yet implemented.
-- Fission Rust consumer and 1M-row performance benchmarks remain separate
-  follow-ups.
+- The deterministic rebuild test re-packages committed v1 datasets and preserved
+  raw fixtures; it does not re-run a full GCC build/extraction from the source
+  archive. The capture script re-runs only the fixture programs/object capture.
+- Full language-pack type ASTs and v2 layout-hash recomputation are still
+  planned; TypeDB structural identity currently uses the existing real v1
+  structural hash plus qualified name.
+- Fission Rust consumer, FKB performance benchmarks and cross-language Rust
+  golden-vector tests remain follow-ups.

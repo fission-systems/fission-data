@@ -89,6 +89,104 @@ pub struct TypeResolution {
 /// Verified generation wrapper exposing Fission knowledge queries.
 pub struct KnowledgeResolver {
     generation: VerifiedGeneration,
+    index: ResolverIndex,
+}
+
+/// Entity-id indexes built once when the resolver opens a generation, so
+/// per-function queries do not scan every entity in the generation.
+struct ResolverIndex {
+    function_impls: Vec<String>,
+    function_impls_by_size: BTreeMap<u64, Vec<String>>,
+    structural_by_name: BTreeMap<String, Vec<String>>,
+    aggregate_structural_ids: Vec<String>,
+    layouts_by_type_ref: BTreeMap<String, Vec<String>>,
+}
+
+impl ResolverIndex {
+    fn build(generation: &VerifiedGeneration) -> Self {
+        let mut index = Self {
+            function_impls: Vec::new(),
+            function_impls_by_size: BTreeMap::new(),
+            structural_by_name: BTreeMap::new(),
+            aggregate_structural_ids: Vec::new(),
+            layouts_by_type_ref: BTreeMap::new(),
+        };
+        for (entity_id, entity) in generation.generation().entities() {
+            let domain = entity.get("domain").and_then(Value::as_str);
+            let record_kind = entity.get("record_kind").and_then(Value::as_str);
+            match (domain, record_kind) {
+                (Some("function"), Some("implementation")) => {
+                    index.function_impls.push(entity_id.clone());
+                    if let Some(size) = entity
+                        .get("payload")
+                        .and_then(|payload| payload.get("size"))
+                        .and_then(Value::as_u64)
+                    {
+                        index
+                            .function_impls_by_size
+                            .entry(size)
+                            .or_default()
+                            .push(entity_id.clone());
+                    }
+                }
+                (Some("type"), Some("structural")) => {
+                    let Some(payload) = entity.get("payload") else {
+                        continue;
+                    };
+                    let kind = string_field(payload, "kind").unwrap_or_default();
+                    let qualified_name =
+                        string_field(payload, "qualified_name").unwrap_or_default();
+                    let mut names = string_array(payload, "names");
+                    if !qualified_name.is_empty() {
+                        names.push(qualified_name);
+                    }
+                    names.sort();
+                    names.dedup();
+                    for name in names {
+                        index
+                            .structural_by_name
+                            .entry(name)
+                            .or_default()
+                            .push(entity_id.clone());
+                    }
+                    if matches!(kind.as_str(), "struct" | "union") {
+                        index.aggregate_structural_ids.push(entity_id.clone());
+                    }
+                }
+                (Some("type"), Some("layout")) => {
+                    let Some(payload) = entity.get("payload") else {
+                        continue;
+                    };
+                    let Some(type_ref) = string_field(payload, "type_ref") else {
+                        continue;
+                    };
+                    index
+                        .layouts_by_type_ref
+                        .entry(type_ref)
+                        .or_default()
+                        .push(entity_id.clone());
+                }
+                _ => {}
+            }
+        }
+        // Entity iteration is sorted by entity id, so existing vectors are
+        // already deterministic; dedup defensively for repeated name fields.
+        index.function_impls.sort();
+        index.function_impls.dedup();
+        for ids in index.function_impls_by_size.values_mut() {
+            ids.sort();
+            ids.dedup();
+        }
+        for ids in index.structural_by_name.values_mut() {
+            ids.sort();
+            ids.dedup();
+        }
+        for ids in index.layouts_by_type_ref.values_mut() {
+            ids.sort();
+            ids.dedup();
+        }
+        index
+    }
 }
 
 fn scope_matches_targets(applicability: &Value, context: &ConsumerContext) -> Result<bool> {
@@ -209,7 +307,8 @@ impl KnowledgeResolver {
     /// Load and verify a generation plus all of its physical shards.
     pub fn open(directory: &Path) -> Result<Self> {
         let generation = VerifiedGeneration::load(directory)?;
-        Ok(Self { generation })
+        let index = ResolverIndex::build(&generation);
+        Ok(Self { generation, index })
     }
 
     #[must_use]
@@ -286,13 +385,20 @@ impl KnowledgeResolver {
                 "function fingerprint needs at least one hash or symbol".into(),
             ));
         }
+        let candidate_ids: &[String] = match fingerprint.size {
+            Some(size) => self
+                .index
+                .function_impls_by_size
+                .get(&size)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]),
+            None => &self.index.function_impls,
+        };
         let mut matches = Vec::new();
-        for (_, entity) in self.generation.generation().entities() {
-            if entity.get("domain").and_then(Value::as_str) != Some("function")
-                || entity.get("record_kind").and_then(Value::as_str) != Some("implementation")
-            {
+        for entity_id in candidate_ids {
+            let Some(entity) = self.generation.generation().entity(entity_id) else {
                 continue;
-            }
+            };
             let Some(payload) = entity.get("payload") else {
                 continue;
             };
@@ -354,13 +460,17 @@ impl KnowledgeResolver {
         let size = u64::try_from(bytes.len())
             .map_err(|_| Error::Generation("function byte length does not fit u64".into()))?;
         let raw_sha = sha256_hex(bytes);
+        let candidate_ids = self
+            .index
+            .function_impls_by_size
+            .get(&size)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
         let mut matches = Vec::new();
-        for (_, entity) in self.generation.generation().entities() {
-            if entity.get("domain").and_then(Value::as_str) != Some("function")
-                || entity.get("record_kind").and_then(Value::as_str) != Some("implementation")
-            {
+        for entity_id in candidate_ids {
+            let Some(entity) = self.generation.generation().entity(entity_id) else {
                 continue;
-            }
+            };
             let Some(payload) = entity.get("payload") else {
                 continue;
             };
@@ -396,26 +506,22 @@ impl KnowledgeResolver {
         name: &str,
         context: &ConsumerContext,
     ) -> Result<Option<TypeResolution>> {
-        let mut structural_entities: BTreeMap<String, (Value, Vec<String>)> = BTreeMap::new();
-        for (entity_id, entity) in self.generation.generation().entities() {
-            if entity.get("domain").and_then(Value::as_str) != Some("type")
-                || entity.get("record_kind").and_then(Value::as_str) != Some("structural")
-            {
-                continue;
-            }
-            let Some(payload) = entity.get("payload") else {
-                continue;
-            };
-            let qualified_name = string_field(payload, "qualified_name").unwrap_or_default();
-            let names = string_array(payload, "names");
-            if qualified_name == name || names.iter().any(|item| item == name) {
-                structural_entities.insert(entity_id.clone(), (entity.clone(), names));
-            }
-        }
-        let Some((structural_id, (structural, names))) = structural_entities.into_iter().next()
+        let Some(structural_id) = self
+            .index
+            .structural_by_name
+            .get(name)
+            .and_then(|ids| ids.first())
+            .cloned()
         else {
             return Ok(None);
         };
+        let Some(structural) = self.generation.generation().entity(&structural_id).cloned() else {
+            return Ok(None);
+        };
+        let names = structural
+            .get("payload")
+            .map(|payload| string_array(payload, "names"))
+            .unwrap_or_default();
         self.resolve_structural_type(&structural_id, &structural, names, context)
     }
 
@@ -432,12 +538,16 @@ impl KnowledgeResolver {
         let kind = string_field(payload, "kind").unwrap_or_default();
         let qualified_name = string_field(payload, "qualified_name").unwrap_or_default();
         let mut layouts = Vec::new();
-        for (entity_id, entity) in self.generation.generation().entities() {
-            if entity.get("domain").and_then(Value::as_str) != Some("type")
-                || entity.get("record_kind").and_then(Value::as_str) != Some("layout")
-            {
+        let layout_ids = self
+            .index
+            .layouts_by_type_ref
+            .get(structural_id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        for entity_id in layout_ids {
+            let Some(entity) = self.generation.generation().entity(entity_id) else {
                 continue;
-            }
+            };
             let Some(layout_payload) = entity.get("payload") else {
                 continue;
             };
@@ -499,31 +609,18 @@ impl KnowledgeResolver {
 
     /// Resolve all struct/union aggregate types with target-applicable layouts.
     pub fn resolve_aggregates(&self, context: &ConsumerContext) -> Result<Vec<TypeResolution>> {
-        let structural_entities = self
-            .generation
-            .generation()
-            .entities()
-            .filter(|(_, entity)| {
-                entity.get("domain").and_then(Value::as_str) == Some("type")
-                    && entity.get("record_kind").and_then(Value::as_str) == Some("structural")
-            })
-            .filter_map(|(entity_id, entity)| {
-                let payload = entity.get("payload")?;
-                let kind = string_field(payload, "kind")?;
-                if !matches!(kind.as_str(), "struct" | "union") {
-                    return None;
-                }
-                Some((
-                    entity_id.clone(),
-                    entity.clone(),
-                    string_array(payload, "names"),
-                ))
-            })
-            .collect::<Vec<_>>();
         let mut resolutions = Vec::new();
-        for (structural_id, structural, names) in structural_entities {
+        for structural_id in &self.index.aggregate_structural_ids {
+            let Some(structural) = self.generation.generation().entity(structural_id).cloned()
+            else {
+                continue;
+            };
+            let names = structural
+                .get("payload")
+                .map(|payload| string_array(payload, "names"))
+                .unwrap_or_default();
             if let Some(resolution) =
-                self.resolve_structural_type(&structural_id, &structural, names, context)?
+                self.resolve_structural_type(structural_id, &structural, names, context)?
             {
                 if !resolution.layouts.is_empty() {
                     resolutions.push(resolution);

@@ -1,0 +1,17 @@
+# Provenance authority registry (Phase 0 bootstrap).
+#
+# Attestation integrity is verified separately from approval authority. An
+# attestation author must reference a registered authority whose actor kind,
+# roles and approval scope cover the attestation. This file starts empty because
+# real reviewers/tools must be registered explicitly; an empty registry grants
+# no approval authority.
+#
+# [[authority]]
+# id = "reviewer:<stable-id>"
+# name = "Registered Reviewer Name"
+# kind = "human"                 # "human" | "tool"
+# roles = ["review"]             # subset of ["review", "test", "proof"]
+# scope = { languages = ["c"] }  # optional approval scope; omitted = universal
+schema_version = 1
+registry_version = "1.0.0"
+authorities = []

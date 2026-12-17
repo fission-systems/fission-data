@@ -1,0 +1,93 @@
+{
+  "profile": "fission-fkb-json/1",
+  "description": "Normative golden vectors for the FKB canonical JSON profile (RFC 8785 JCS subset).",
+  "vectors": [
+    {
+      "name": "key-order",
+      "value": {
+        "b": 1,
+        "a": [
+          true,
+          2
+        ]
+      },
+      "canonical": "{\"a\":[true,2],\"b\":1}",
+      "canonical_utf8_hex": "7b2261223a5b747275652c325d2c2262223a317d",
+      "sha256": "c0684ae02779ebe592df672802ce1fb9cf0bfdaa18a166e36e0f6c200bc64c84"
+    },
+    {
+      "name": "utf16-key-order",
+      "value": {
+        "ﬀ": 1,
+        "😀": 2,
+        "a": 3
+      },
+      "canonical": "{\"a\":3,\"😀\":2,\"ﬀ\":1}",
+      "canonical_utf8_hex": "7b2261223a332c22f09f9880223a322c22efac80223a317d",
+      "sha256": "2924042c1acbb12144da1035b58136d5670287c74bd75b42327eb1689ee08bb8"
+    },
+    {
+      "name": "string-escaping",
+      "value": {
+        "s": "quote\" backslash\\ line\n tab\t slash/ é"
+      },
+      "canonical": "{\"s\":\"quote\\\" backslash\\\\ line\\n tab\\t slash/ é\"}",
+      "canonical_utf8_hex": "7b2273223a2271756f74655c22206261636b736c6173685c5c206c696e655c6e207461625c7420736c6173682f20c3a9227d",
+      "sha256": "64fe8271f87d28fb5f8324d625f6556932f0977df45e5a6a75f23e3215323099"
+    },
+    {
+      "name": "nested-values",
+      "value": {
+        "z": null,
+        "b": false,
+        "a": -17,
+        "c": []
+      },
+      "canonical": "{\"a\":-17,\"b\":false,\"c\":[],\"z\":null}",
+      "canonical_utf8_hex": "7b2261223a2d31372c2262223a66616c73652c2263223a5b5d2c227a223a6e756c6c7d",
+      "sha256": "8040b540ff61ed16e628033b1898b750abf02b6218a53ecd6f1b618b550c2628"
+    },
+    {
+      "name": "array-order-preserved",
+      "value": [
+        3,
+        1,
+        2
+      ],
+      "canonical": "[3,1,2]",
+      "canonical_utf8_hex": "5b332c312c325d",
+      "sha256": "51bda7ab4e44726cde71fcb6e4b515357059bb6b6dd5146d1fc50f73f11678c6"
+    },
+    {
+      "name": "non-bmp-literal",
+      "value": {
+        "name": "emoji 😀"
+      },
+      "canonical": "{\"name\":\"emoji 😀\"}",
+      "canonical_utf8_hex": "7b226e616d65223a22656d6f6a6920f09f9880227d",
+      "sha256": "6943941692788e669fd7b938a0af441d156ecb5ddd13f36c235bf4c3bb001aa5"
+    }
+  ],
+  "rejected": [
+    {
+      "name": "float-integral",
+      "value": 1.0,
+      "reason": "floating point numbers are not permitted"
+    },
+    {
+      "name": "float-fractional",
+      "value": 1.5,
+      "reason": "floating point numbers are not permitted"
+    },
+    {
+      "name": "int-above-safe-range",
+      "value": 9007199254740992,
+      "reason": "integer above 2**53-1"
+    },
+    {
+      "name": "int-below-safe-range",
+      "value": -9007199254740992,
+      "reason": "integer below -(2**53-1)"
+    }
+  ]
+}

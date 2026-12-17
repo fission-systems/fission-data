@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fission-systems/fission-data/schemas/common/target-context.schema.json",
+  "title": "FKB v2 target context",
+  "description": "One complete target tuple. Independent OS/architecture/ABI arrays are not accepted in v2 applicability.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "architecture",
+    "os",
+    "binary_format",
+    "endianness",
+    "pointer_width",
+    "data_model",
+    "abi_ref"
+  ],
+  "properties": {
+    "architecture": { "enum": ["x86_64", "aarch64", "arm", "riscv64", "x86"] },
+    "os": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+    "binary_format": { "enum": ["elf", "pe", "macho"] },
+    "endianness": { "enum": ["little", "big"] },
+    "pointer_width": { "enum": [16, 32, 64] },
+    "data_model": { "enum": ["LP64", "ILP32", "LLP64", "LP32"] },
+    "abi_ref": { "type": "string", "pattern": "^abi:[a-z0-9][a-z0-9._-]*$" }
+  }
+}

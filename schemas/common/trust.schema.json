@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fission-systems/fission-data/schemas/common/trust.schema.json",
+  "title": "FKB v2 materialized trust",
+  "description": "Derived trust with disjoint scoped verification and consumer policy outcomes. Never authored.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["origin", "derivation", "scopes"],
+  "properties": {
+    "origin": { "enum": ["unknown", "identified", "source_verified"] },
+    "derivation": { "enum": ["manual", "deterministic_generated", "ai_assisted", "measured"] },
+    "scopes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scope_id", "verification", "consumer_policy", "attestation_refs", "conflict_refs"],
+        "properties": {
+          "scope_id": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+          "languages": { "type": "array", "minItems": 1, "items": { "enum": ["c", "cpp", "rust", "go", "multi"] } },
+          "targets": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "$ref": "#/$defs/target" }
+          },
+          "build_refs": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+          "conditions": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+          "verification": { "enum": ["unverified", "reviewed", "tested", "proven", "conflicting"] },
+          "consumer_policy": { "enum": ["blocked", "display_only", "hint", "strong_hint", "authoritative"] },
+          "attestation_refs": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+          "conflict_refs": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["architecture", "os", "binary_format", "endianness", "pointer_width", "data_model", "abi_ref"],
+      "properties": {
+        "architecture": { "enum": ["x86_64", "aarch64", "arm", "riscv64", "x86"] },
+        "os": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+        "binary_format": { "enum": ["elf", "pe", "macho"] },
+        "endianness": { "enum": ["little", "big"] },
+        "pointer_width": { "enum": [16, 32, 64] },
+        "data_model": { "enum": ["LP64", "ILP32", "LLP64", "LP32"] },
+        "abi_ref": { "type": "string", "pattern": "^abi:[a-z0-9][a-z0-9._-]*$" }
+      }
+    }
+  }
+}

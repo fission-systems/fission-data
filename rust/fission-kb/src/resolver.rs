@@ -10,6 +10,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+use crate::canonical::sha256_hex;
 use crate::error::{Error, Result};
 use crate::generation::VerifiedGeneration;
 use crate::target::{parse_targets, ConsumerContext};
@@ -186,6 +187,24 @@ fn value_array(value: &Value, field: &str) -> Vec<Value> {
         .unwrap_or_default()
 }
 
+fn normalized_function_sha256(bytes: &[u8], payload: &Value) -> Option<String> {
+    let relocations = payload.get("relocations")?.as_array()?;
+    let mut normalized = bytes.to_vec();
+    for relocation in relocations {
+        let offset = usize::try_from(relocation.get("offset")?.as_u64()?).ok()?;
+        let width = usize::try_from(relocation.get("width")?.as_u64()?).ok()?;
+        if width == 0 {
+            return None;
+        }
+        let end = offset.checked_add(width)?;
+        if end > normalized.len() {
+            return None;
+        }
+        normalized[offset..end].fill(0);
+    }
+    Some(sha256_hex(&normalized))
+}
+
 impl KnowledgeResolver {
     /// Load and verify a generation plus all of its physical shards.
     pub fn open(directory: &Path) -> Result<Self> {
@@ -202,6 +221,54 @@ impl KnowledgeResolver {
         let entity = self.generation.generation().entity(symbol_ref)?;
         let payload = entity.get("payload")?;
         string_field(payload, "canonical_name").or_else(|| string_field(payload, "mangled"))
+    }
+
+    fn function_match_for_entity(
+        &self,
+        entity: &Value,
+        payload: &Value,
+        context: &ConsumerContext,
+    ) -> Result<Option<FunctionMatch>> {
+        if !entity_matches_targets(entity, context)? {
+            return Ok(None);
+        }
+        let code_sha = string_field(payload, "code_sha256");
+        let normalized_sha = string_field(payload, "normalized_code_sha256");
+        let symbol_ref = string_field(payload, "symbol_ref");
+        let symbol_name = symbol_ref.as_deref().and_then(|id| self.symbol_name(id));
+        let instance_ref = string_field(payload, "instance_ref");
+        let definition_ref = instance_ref.as_deref().and_then(|instance_id| {
+            self.generation
+                .generation()
+                .entity(instance_id)
+                .and_then(|instance| instance.get("payload"))
+                .and_then(|instance_payload| string_field(instance_payload, "definition_ref"))
+        });
+        let dataset_ids = string_array(entity, "dataset_ids");
+        let dataset_id = dataset_ids
+            .first()
+            .cloned()
+            .unwrap_or_else(|| "<unknown>".into());
+        let build_refs = entity
+            .get("applicability")
+            .map(|applicability| string_array(applicability, "build_refs"))
+            .unwrap_or_default();
+        let trust_context = with_candidate_build_refs(entity, context);
+        let trust = resolve_trust(entity, &trust_context)?;
+        Ok(Some(FunctionMatch {
+            entity_id: string_field(entity, "entity_id")
+                .ok_or_else(|| Error::Generation("entity missing entity_id".into()))?,
+            dataset_id,
+            symbol_name,
+            symbol_ref,
+            instance_ref,
+            definition_ref,
+            code_sha256: code_sha,
+            normalized_code_sha256: normalized_sha,
+            size: payload.get("size").and_then(Value::as_u64),
+            build_refs,
+            trust,
+        }))
     }
 
     /// Identify function implementation candidates by code/normalized hash,
@@ -251,9 +318,6 @@ impl KnowledgeResolver {
             if has_hash && !(raw_matches && normalized_matches) {
                 continue;
             }
-            if !entity_matches_targets(entity, context)? {
-                continue;
-            }
             let symbol_ref = string_field(payload, "symbol_ref");
             let symbol_name = symbol_ref.as_deref().and_then(|id| self.symbol_name(id));
             if let Some(symbol) = fingerprint.symbol.as_deref() {
@@ -267,39 +331,59 @@ impl KnowledgeResolver {
             {
                 continue;
             }
-            let instance_ref = string_field(payload, "instance_ref");
-            let definition_ref = instance_ref.as_deref().and_then(|instance_id| {
-                self.generation
-                    .generation()
-                    .entity(instance_id)
-                    .and_then(|instance| instance.get("payload"))
-                    .and_then(|instance_payload| string_field(instance_payload, "definition_ref"))
-            });
-            let dataset_ids = string_array(entity, "dataset_ids");
-            let dataset_id = dataset_ids
-                .first()
-                .cloned()
-                .unwrap_or_else(|| "<unknown>".into());
-            let build_refs = entity
-                .get("applicability")
-                .map(|applicability| string_array(applicability, "build_refs"))
-                .unwrap_or_default();
-            let trust_context = with_candidate_build_refs(entity, context);
-            let trust = resolve_trust(entity, &trust_context)?;
-            matches.push(FunctionMatch {
-                entity_id: string_field(entity, "entity_id")
-                    .ok_or_else(|| Error::Generation("entity missing entity_id".into()))?,
-                dataset_id,
-                symbol_name,
-                symbol_ref,
-                instance_ref,
-                definition_ref,
-                code_sha256: code_sha,
-                normalized_code_sha256: normalized_sha,
-                size: payload.get("size").and_then(Value::as_u64),
-                build_refs,
-                trust,
-            });
+            if let Some(candidate) = self.function_match_for_entity(entity, payload, context)? {
+                matches.push(candidate);
+            }
+        }
+        matches.sort_by(|left, right| left.entity_id.cmp(&right.entity_id));
+        Ok(matches)
+    }
+
+    /// Identify function implementation candidates directly from function bytes.
+    ///
+    /// The raw SHA-256 is compared against each candidate's `code_sha256`.
+    /// If that does not match (for example because a linker resolved
+    /// relocations in the bytes), the candidate's own relocation descriptors
+    /// are used to zero those byte ranges before comparing the normalized
+    /// SHA-256 with `normalized_code_sha256`.
+    pub fn identify_function_bytes(
+        &self,
+        bytes: &[u8],
+        context: &ConsumerContext,
+    ) -> Result<Vec<FunctionMatch>> {
+        let size = u64::try_from(bytes.len())
+            .map_err(|_| Error::Generation("function byte length does not fit u64".into()))?;
+        let raw_sha = sha256_hex(bytes);
+        let mut matches = Vec::new();
+        for (_, entity) in self.generation.generation().entities() {
+            if entity.get("domain").and_then(Value::as_str) != Some("function")
+                || entity.get("record_kind").and_then(Value::as_str) != Some("implementation")
+            {
+                continue;
+            }
+            let Some(payload) = entity.get("payload") else {
+                continue;
+            };
+            if payload.get("size").and_then(Value::as_u64) != Some(size) {
+                continue;
+            }
+            let code_sha = string_field(payload, "code_sha256");
+            let raw_matches = code_sha.as_deref() == Some(raw_sha.as_str());
+            let normalized_matches = if raw_matches {
+                false
+            } else {
+                match string_field(payload, "normalized_code_sha256") {
+                    Some(expected) => normalized_function_sha256(bytes, payload)
+                        .is_some_and(|normalized| normalized == expected),
+                    None => false,
+                }
+            };
+            if !(raw_matches || normalized_matches) {
+                continue;
+            }
+            if let Some(candidate) = self.function_match_for_entity(entity, payload, context)? {
+                matches.push(candidate);
+            }
         }
         matches.sort_by(|left, right| left.entity_id.cmp(&right.entity_id));
         Ok(matches)
@@ -332,6 +416,16 @@ impl KnowledgeResolver {
         else {
             return Ok(None);
         };
+        self.resolve_structural_type(&structural_id, &structural, names, context)
+    }
+
+    fn resolve_structural_type(
+        &self,
+        structural_id: &str,
+        structural: &Value,
+        names: Vec<String>,
+        context: &ConsumerContext,
+    ) -> Result<Option<TypeResolution>> {
         let payload = structural
             .get("payload")
             .ok_or_else(|| Error::Generation("structural type missing payload".into()))?;
@@ -347,7 +441,7 @@ impl KnowledgeResolver {
             let Some(layout_payload) = entity.get("payload") else {
                 continue;
             };
-            if string_field(layout_payload, "type_ref").as_deref() != Some(structural_id.as_str()) {
+            if string_field(layout_payload, "type_ref").as_deref() != Some(structural_id) {
                 continue;
             }
             if !entity_matches_targets(entity, context)? {
@@ -395,12 +489,53 @@ impl KnowledgeResolver {
         }
         layouts.sort_by(|left, right| left.entity_id.cmp(&right.entity_id));
         Ok(Some(TypeResolution {
-            structural_entity_id: structural_id,
+            structural_entity_id: structural_id.to_owned(),
             kind,
             qualified_name,
             names,
             layouts,
         }))
+    }
+
+    /// Resolve all struct/union aggregate types with target-applicable layouts.
+    pub fn resolve_aggregates(&self, context: &ConsumerContext) -> Result<Vec<TypeResolution>> {
+        let structural_entities = self
+            .generation
+            .generation()
+            .entities()
+            .filter(|(_, entity)| {
+                entity.get("domain").and_then(Value::as_str) == Some("type")
+                    && entity.get("record_kind").and_then(Value::as_str) == Some("structural")
+            })
+            .filter_map(|(entity_id, entity)| {
+                let payload = entity.get("payload")?;
+                let kind = string_field(payload, "kind")?;
+                if !matches!(kind.as_str(), "struct" | "union") {
+                    return None;
+                }
+                Some((
+                    entity_id.clone(),
+                    entity.clone(),
+                    string_array(payload, "names"),
+                ))
+            })
+            .collect::<Vec<_>>();
+        let mut resolutions = Vec::new();
+        for (structural_id, structural, names) in structural_entities {
+            if let Some(resolution) =
+                self.resolve_structural_type(&structural_id, &structural, names, context)?
+            {
+                if !resolution.layouts.is_empty() {
+                    resolutions.push(resolution);
+                }
+            }
+        }
+        resolutions.sort_by(|left, right| {
+            left.qualified_name
+                .cmp(&right.qualified_name)
+                .then(left.structural_entity_id.cmp(&right.structural_entity_id))
+        });
+        Ok(resolutions)
     }
 
     /// Resolve a function prototype signature by symbol name.
@@ -411,5 +546,40 @@ impl KnowledgeResolver {
     ) -> Result<Option<TypeResolution>> {
         let resolution = self.resolve_type(symbol, context)?;
         Ok(resolution.filter(|value| value.kind == "prototype"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn relocation_normalization_zeroes_only_declared_ranges() {
+        let payload = json!({
+            "relocations": [
+                {"offset": 2, "type": 4, "width": 2},
+                {"offset": 6, "type": 4, "width": 2}
+            ]
+        });
+        let bytes = [1u8, 2, 3, 4, 5, 6, 7, 8];
+        let normalized = bytes
+            .iter()
+            .enumerate()
+            .map(|(index, byte)| match index {
+                2 | 3 | 6 | 7 => 0,
+                _ => *byte,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            normalized_function_sha256(&bytes, &payload).as_deref(),
+            Some(sha256_hex(&normalized).as_str())
+        );
+        // Out-of-bounds relocations fail closed instead of panicking.
+        let bad = json!({"relocations": [{"offset": 7, "width": 2}]});
+        assert!(normalized_function_sha256(&bytes, &bad).is_none());
+        let zero_width = json!({"relocations": [{"offset": 0, "width": 0}]});
+        assert!(normalized_function_sha256(&bytes, &zero_width).is_none());
+        assert!(normalized_function_sha256(&bytes, &json!({})).is_none());
     }
 }

@@ -236,34 +236,20 @@ impl KnowledgeResolver {
             }
             let code_sha = string_field(payload, "code_sha256");
             let normalized_sha = string_field(payload, "normalized_code_sha256");
-            let hash_match = match (
-                fingerprint.code_sha256.as_deref(),
-                fingerprint.normalized_code_sha256.as_deref(),
-            ) {
-                (Some(raw), Some(normalized)) => {
-                    code_sha.as_deref() == Some(raw)
-                        || normalized_sha.as_deref() == Some(normalized)
-                }
-                (Some(raw), None) => {
-                    code_sha.as_deref() == Some(raw) || normalized_sha.as_deref() == Some(raw)
-                }
-                (None, Some(normalized)) => normalized_sha.as_deref() == Some(normalized),
-                (None, None) => false,
+            // Raw and normalized hashes are independent contracts: never
+            // compare a raw hash against normalized_code_sha256 or vice versa.
+            let raw_matches = match fingerprint.code_sha256.as_deref() {
+                Some(raw) => code_sha.as_deref() == Some(raw),
+                None => true,
             };
-            if !hash_match && fingerprint.code_sha256.is_some() {
+            let normalized_matches = match fingerprint.normalized_code_sha256.as_deref() {
+                Some(normalized) => normalized_sha.as_deref() == Some(normalized),
+                None => true,
+            };
+            let has_hash =
+                fingerprint.code_sha256.is_some() || fingerprint.normalized_code_sha256.is_some();
+            if has_hash && !(raw_matches && normalized_matches) {
                 continue;
-            }
-            if fingerprint.code_sha256.is_none()
-                && fingerprint.normalized_code_sha256.is_some()
-                && !hash_match
-            {
-                continue;
-            }
-            if fingerprint.code_sha256.is_none()
-                && fingerprint.normalized_code_sha256.is_none()
-                && !hash_match
-            {
-                // Symbol-only query is allowed below.
             }
             if !entity_matches_targets(entity, context)? {
                 continue;

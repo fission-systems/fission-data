@@ -178,3 +178,40 @@ fn type_and_prototype_recovery_matches_real_zlib_o2_dwarf_data() {
         .unwrap()
         .is_none());
 }
+
+#[test]
+fn raw_and_normalized_hash_contracts_are_independent() {
+    let resolver = KnowledgeResolver::open(&version_root()).unwrap();
+    let root = repository_root();
+    let v1_functions = read_jsonl(
+        &root.join("databases/functions/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2/functions.jsonl"),
+    );
+    let Some(row) = v1_functions
+        .iter()
+        .find(|row| row["code_sha256"].as_str() != row["normalized_code_sha256"].as_str())
+    else {
+        return;
+    };
+    let context = ConsumerContext::new("c", target_from_v1(row));
+    let normalized_only = FunctionFingerprint {
+        code_sha256: None,
+        normalized_code_sha256: row["normalized_code_sha256"].as_str().map(str::to_owned),
+        size: row["size"].as_u64(),
+        symbol: None,
+    };
+    assert!(!resolver
+        .identify_function(&normalized_only, &context)
+        .unwrap()
+        .is_empty());
+    // A raw-only query must not compare its hash against the normalized field.
+    let raw_wrong_contract = FunctionFingerprint {
+        code_sha256: row["normalized_code_sha256"].as_str().map(str::to_owned),
+        normalized_code_sha256: None,
+        size: row["size"].as_u64(),
+        symbol: None,
+    };
+    assert!(resolver
+        .identify_function(&raw_wrong_contract, &context)
+        .unwrap()
+        .is_empty());
+}

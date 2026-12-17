@@ -70,7 +70,9 @@ TARGET = {
 }
 RULESETS = {
     "schema_version": "2.0.0",
-    "identity_ruleset_version": "1.0.0",
+    # 1.1.0: function declaration identity excludes parameter names and shared
+    # prototype normalization across variants is order-independent.
+    "identity_ruleset_version": "1.1.0",
     "layout_ruleset_version": "1.0.0",
     "trust_policy_version": "1.0.0",
 }
@@ -294,30 +296,40 @@ class Builder:
         function id are checked for consistency across O0/O2/Os.
         """
 
-        signatures: dict[str, set[tuple[tuple[tuple[str, str], ...], str, bool]]] = {}
+        # Identity signatures ignore parameter names; display names are chosen
+        # deterministically from the sorted set of observed variant spellings.
+        signatures: dict[
+            str,
+            dict[
+                tuple[tuple[str, ...], str, bool],
+                set[tuple[tuple[str, str], ...]],
+            ],
+        ] = {}
         for spec in self.sources["type_build"]:
             for type_row in read_jsonl(ROOT / spec["jsonl"]):
                 if type_row["kind"] != "prototype":
                     continue
-                params = tuple(
+                display_params = tuple(
                     (parameter.get("name", ""), parameter["canonical_type"])
                     for parameter in type_row.get("parameters", [])
                 )
-                signature = (
-                    params,
+                identity = (
+                    tuple(canonical_type for _, canonical_type in display_params),
                     type_row.get("return_type_canonical") or "unknown",
                     bool(type_row.get("variadic", False)),
                 )
                 for function_id in type_row.get("associated_function_ids", []):
-                    signatures.setdefault(function_id, set()).add(signature)
+                    by_identity = signatures.setdefault(function_id, {})
+                    by_identity.setdefault(identity, set()).add(display_params)
         result: dict[str, tuple[list[tuple[str, str]], str, bool]] = {}
-        for function_id, variants in signatures.items():
-            if len(variants) != 1:
+        for function_id, by_identity in signatures.items():
+            if len(by_identity) != 1:
                 raise RuntimeError(
-                    f"inconsistent prototypes across variants for {function_id}: {sorted(variants)}"
+                    f"inconsistent prototype types across variants for {function_id}: {sorted(by_identity)}"
                 )
-            params, return_type, variadic = next(iter(variants))
-            result[function_id] = (list(params), return_type, variadic)
+            identity, display_variants = next(iter(by_identity.items()))
+            display = min(display_variants, key=canonical_json)
+            result[function_id] = (list(display), identity[1], identity[2])
         return result
 
     def build_symbols_and_functions(self) -> dict[str, str]:
@@ -1054,6 +1066,7 @@ class Builder:
             "target": TARGET,
             "compiler": {"family": "gcc", "version": "13.3.0"},
             "optimization": self.opt,
+            "rulesets": RULESETS,
             "domains": manifest_domains,
             "compatibility": {
                 "kind": 29,

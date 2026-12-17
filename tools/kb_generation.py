@@ -1,11 +1,10 @@
-"""FKB generation assembler: shard loading, entity reconciliation and aliases.
+"""FKB generation assembler: validated shards, reconciliation and projections.
 
-Individual dataset variants are validated as shards. This module assembles them
-into one logical generation without physically merging JSONL/FPK2 files:
-shared entities are reconciled across shards (content equality, claim/evidence
-merging, trust merging and conflict detection); build-scoped entities must be
-unique per shard. Legacy aliases are indexed only by the composite key
-``(dataset_id, legacy_id)``.
+Pipeline: raw shard files -> validate_shard (reusing envelope, provenance,
+typed-reference, legacy-alias and FPK2 validators) -> ValidatedShard ->
+assemble_generation. Shared entities are read-only projections of validated
+shard claims (never new claims); build-scoped entities remain unique claims.
+Legacy aliases resolve only through the composite (dataset_id, legacy_id) key.
 """
 
 from __future__ import annotations
@@ -17,8 +16,21 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+from fpk2 import open_fpk2
+from kb_authority import load_authority_registry
 from kb_common import KBError, canonical_json, jcs_sha256, parse_canonical_json
-from kb_envelope import claim_preimage
+from kb_envelope import (
+    EnvelopeError,
+    _validate_trust,
+    claim_preimage,
+    validate_record,
+    validate_record_against_provenance,
+)
+from kb_extractors import extractors_for_kind
+from kb_provenance import verify_evidence
+from kb_references import validate_legacy_aliases, validate_reference_closure
+from kb_registry import load_registry, validate_fpk2_semantics
+from kb_trust import intersect_scopes, normalize_scope, scope_covers
 
 ORIGIN_RANK = {"unknown": 0, "identified": 1, "source_verified": 2}
 DERIVATION_PRECEDENCE = [
@@ -27,6 +39,7 @@ DERIVATION_PRECEDENCE = [
     "measured",
     "deterministic_generated",
 ]
+PROJECTION_SCHEMA = "fission-kb/shared-entity-projection/1"
 
 SHARED_PROFILES = {
     ("library", "package"),
@@ -65,6 +78,44 @@ class Shard:
     records: tuple[dict[str, Any], ...]
     evidence: tuple[dict[str, Any], ...]
     compatibility_rows: tuple[dict[str, Any], ...]
+    rows_by_domain: Mapping[str, tuple[dict[str, Any], ...]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class ValidatedShard:
+    """A shard after full semantic/FPK2 validation.
+
+    The assembler accepts only this type. Constructing it directly is reserved
+    for tests of assembler conflict handling; production code must call
+    ``load_shard`` or ``validate_shard``.
+    """
+
+    shard: Shard
+    validation: Mapping[str, Any]
+
+    @property
+    def dataset_id(self) -> str:
+        return self.shard.dataset_id
+
+    @property
+    def directory(self) -> Path:
+        return self.shard.directory
+
+    @property
+    def manifest(self) -> Mapping[str, Any]:
+        return self.shard.manifest
+
+    @property
+    def records(self) -> tuple[dict[str, Any], ...]:
+        return self.shard.records
+
+    @property
+    def evidence(self) -> tuple[dict[str, Any], ...]:
+        return self.shard.evidence
+
+    @property
+    def compatibility_rows(self) -> tuple[dict[str, Any], ...]:
+        return self.shard.compatibility_rows
 
 
 @dataclass
@@ -83,7 +134,7 @@ def _sha256_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def load_shard(directory: Path) -> Shard:
+def _load_raw_shard(directory: Path) -> Shard:
     directory = Path(directory)
     manifest_path = directory / "dataset.json"
     manifest_bytes = manifest_path.read_bytes()
@@ -96,6 +147,7 @@ def load_shard(directory: Path) -> Shard:
         raise GenerationError(f"{directory}: dataset manifest has no domains")
     records: list[dict[str, Any]] = []
     evidence: list[dict[str, Any]] = []
+    rows_by_domain: dict[str, tuple[dict[str, Any], ...]] = {}
     for domain, info in sorted(domains.items()):
         jsonl_path = directory / info["jsonl"]
         fpk_path = directory / info["fpk"]
@@ -108,6 +160,7 @@ def load_shard(directory: Path) -> Shard:
         if len(lines) != info.get("record_count"):
             raise GenerationError(f"{jsonl_path}: record count mismatch")
         rows = [parse_canonical_json(line) for line in lines]
+        rows_by_domain[domain] = tuple(rows)
         if domain == "provenance":
             evidence.extend(rows)
         else:
@@ -135,6 +188,139 @@ def load_shard(directory: Path) -> Shard:
         records=tuple(records),
         evidence=tuple(evidence),
         compatibility_rows=tuple(compatibility_rows),
+        rows_by_domain=rows_by_domain,
+    )
+
+
+def validate_shard(
+    shard: Shard,
+    *,
+    rulesets: Mapping[str, str] | None = None,
+    authority_registry: Any = None,
+    conflicts_by_claim: Mapping[str, Any] | None = None,
+    claim_authors: Mapping[str, Any] | None = None,
+    registry: Mapping[int, dict[str, Any]] | None = None,
+) -> ValidatedShard:
+    """Run all semantic and FPK2 validators on a raw shard."""
+
+    manifest = shard.manifest
+    effective_rulesets = rulesets if rulesets is not None else manifest.get("rulesets")
+    if not isinstance(effective_rulesets, Mapping) or not effective_rulesets:
+        raise GenerationError(
+            f"{shard.dataset_id}: shard manifest has no rulesets; cannot verify trust"
+        )
+    effective_registry = load_registry() if registry is None else registry
+    effective_authority = (
+        load_authority_registry() if authority_registry is None else authority_registry
+    )
+
+    # Provenance primitives + trust recomputation + envelope validation.
+    evidence_rows = []
+    attestation_rows = []
+    for row in shard.evidence:
+        identifier = row.get("id")
+        if not isinstance(identifier, str):
+            raise GenerationError(f"{shard.dataset_id}: provenance row without id")
+        if identifier.startswith("evidence:"):
+            verify_evidence(row)
+            evidence_rows.append(row)
+        elif identifier.startswith("attestation:"):
+            attestation_rows.append(row)
+        else:
+            raise GenerationError(
+                f"{shard.dataset_id}: unsupported provenance object {identifier!r}"
+            )
+    evidence_ids = {row["id"] for row in evidence_rows}
+    attestation_ids = {row["id"] for row in attestation_rows}
+    for record in shard.records:
+        validate_record(record)
+        validate_record_against_provenance(
+            record,
+            evidence_records=evidence_rows,
+            attestations=attestation_rows,
+            authority_registry=effective_authority,
+            rulesets=effective_rulesets,
+            conflicts_by_claim=conflicts_by_claim,
+            claim_authors=claim_authors,
+        )
+    closure_stats = validate_reference_closure(
+        shard.records,
+        evidence_ids=evidence_ids,
+        attestation_ids=attestation_ids,
+        conflict_ids=(),
+    )
+    alias_map = validate_legacy_aliases(shard.compatibility_rows, shard.records)
+
+    # FPK2 tables must decode to the exact JSONL rows, with registry semantics.
+    checked_tables = 0
+    for domain, info in sorted(manifest["domains"].items()):
+        kind = info["kind"]
+        fpk_path = shard.directory / info["fpk"]
+        fpk_bytes = fpk_path.read_bytes()
+        if _sha256_bytes(fpk_bytes) != info["fpk_sha256"]:
+            raise GenerationError(f"{fpk_path}: FPK digest mismatch")
+        reader = open_fpk2(fpk_bytes, deep=True)
+        if reader.info.kind != kind:
+            raise GenerationError(f"{fpk_path}: FPK kind {reader.info.kind} != manifest kind {kind}")
+        reader = validate_fpk2_semantics(
+            fpk_bytes, kind, extractors_for_kind(kind), registry=effective_registry
+        )
+        decoded = [parse_canonical_json(row) for _, row in reader.iter_rows()]
+        expected_rows = list(shard.rows_by_domain.get(domain, ()))
+        if decoded != expected_rows:
+            raise GenerationError(
+                f"{fpk_path}: FPK2 rows do not exactly match {info['jsonl']}"
+            )
+        checked_tables += 1
+    compatibility_info = manifest.get("compatibility")
+    if compatibility_info is not None:
+        compat_path = shard.directory / compatibility_info["fpk"]
+        compat_bytes = compat_path.read_bytes()
+        if _sha256_bytes(compat_bytes) != compatibility_info["fpk_sha256"]:
+            raise GenerationError(f"{compat_path}: compatibility FPK digest mismatch")
+        compat_reader = validate_fpk2_semantics(
+            compat_bytes, 29, extractors_for_kind(29), registry=effective_registry
+        )
+        compat_decoded = [parse_canonical_json(row) for _, row in compat_reader.iter_rows()]
+        if compat_decoded != list(shard.compatibility_rows):
+            raise GenerationError(
+                f"{compat_path}: compatibility FPK2 rows do not match JSONL"
+            )
+        checked_tables += 1
+
+    return ValidatedShard(
+        shard=shard,
+        validation={
+            "records": len(shard.records),
+            "evidence": len(evidence_rows),
+            "attestations": len(attestation_rows),
+            "references": closure_stats["references"],
+            "aliases": len(alias_map),
+            "fpk2_tables": checked_tables,
+            "rulesets": dict(effective_rulesets),
+        },
+    )
+
+
+def load_shard(
+    directory: Path,
+    *,
+    rulesets: Mapping[str, str] | None = None,
+    authority_registry: Any = None,
+    conflicts_by_claim: Mapping[str, Any] | None = None,
+    claim_authors: Mapping[str, Any] | None = None,
+    registry: Mapping[int, dict[str, Any]] | None = None,
+) -> ValidatedShard:
+    """Load raw shard files and return a fully validated shard."""
+
+    raw = _load_raw_shard(Path(directory))
+    return validate_shard(
+        raw,
+        rulesets=rulesets,
+        authority_registry=authority_registry,
+        conflicts_by_claim=conflicts_by_claim,
+        claim_authors=claim_authors,
+        registry=registry,
     )
 
 
@@ -143,16 +329,55 @@ def is_shared_profile(record: Mapping[str, Any]) -> bool:
 
 
 def shared_content(record: Mapping[str, Any]) -> dict[str, Any]:
-    """Return shard-independent semantic content for a shared entity."""
+    """Shard-independent semantic content, excluding applicability and provenance.
+
+    Applicability is deliberately excluded: the same entity may legitimately be
+    present for different target/build scopes across datasets. Per-shard
+    applicability remains bound in each shard claim hash and trust scopes.
+    """
 
     content = copy.deepcopy(claim_preimage(record))
-    content.pop("dataset_id", None)
-    content.pop("evidence_refs", None)
+    for field_name in ("dataset_id", "evidence_refs", "applicability", "legacy_ids"):
+        content.pop(field_name, None)
     return content
 
 
 def shared_content_sha256(record: Mapping[str, Any]) -> str:
     return jcs_sha256(shared_content(record))
+
+
+def _attestation_refs_from_trust(trust: Mapping[str, Any]) -> list[str]:
+    return sorted(
+        {
+            ref
+            for scope in trust.get("scopes", [])
+            for ref in scope.get("attestation_refs", [])
+        }
+    )
+
+
+def _fact_attestation_refs(record: Mapping[str, Any]) -> dict[str, list[str]]:
+    result: dict[str, list[str]] = {}
+    if record.get("domain") != "semantic":
+        return result
+    for fact in record.get("payload", {}).get("facts", []):
+        fact_id = fact.get("id", fact.get("fact_id"))
+        if not isinstance(fact_id, str):
+            continue
+        result[fact_id] = _attestation_refs_from_trust(fact.get("trust", {}))
+    return result
+
+
+def _member_entry(dataset_id: str, record: Mapping[str, Any]) -> dict[str, Any]:
+    associated_fact_refs = _fact_attestation_refs(record)
+    return {
+        "dataset_id": dataset_id,
+        "record_id": record["record_id"],
+        "claim_sha256": record["claim_sha256"],
+        "record_sha256": record["record_sha256"],
+        "attestation_refs": _attestation_refs_from_trust(record.get("trust", {})),
+        "fact_attestation_refs": associated_fact_refs,
+    }
 
 
 def _merge_scope_lists(
@@ -183,10 +408,7 @@ def _merge_scope_lists(
                             "subject": subject,
                             "scope_id": scope_id,
                             "outcomes": sorted(
-                                [
-                                    list(existing_outcome),
-                                    list(outcome),
-                                ]
+                                [list(existing_outcome), list(outcome)]
                             ),
                         }
                     )
@@ -227,7 +449,35 @@ def merge_trust(
         subject=subject,
         conflicts=conflicts,
     )
-    return {"origin": origin, "derivation": derivation, "scopes": merged_scopes}
+    merged = {"origin": origin, "derivation": derivation, "scopes": merged_scopes}
+    try:
+        _validate_trust(merged, None)
+    except EnvelopeError as exc:
+        conflicts.append(
+            {
+                "kind": "trust_projection_conflict",
+                "subject": subject,
+                "error": str(exc),
+            }
+        )
+    # Verify projection attestation refs equal the union of member scope refs.
+    member_refs = {
+        ref
+        for record in records
+        for scope in record.get("trust", {}).get("scopes", [])
+        for ref in scope.get("attestation_refs", [])
+    }
+    projected_refs = set(_attestation_refs_from_trust(merged))
+    if projected_refs != member_refs:
+        conflicts.append(
+            {
+                "kind": "trust_attestation_ref_mismatch",
+                "subject": subject,
+                "missing": sorted(member_refs - projected_refs),
+                "extra": sorted(projected_refs - member_refs),
+            }
+        )
+    return merged
 
 
 def _merge_semantic_fact_trust(
@@ -236,8 +486,6 @@ def _merge_semantic_fact_trust(
     subject: str,
     conflicts: list[dict[str, Any]],
 ) -> dict[str, Any]:
-    """Merge per-fact trust for shared semantic records, keyed by fact id."""
-
     payload = copy.deepcopy(records[0]["payload"])
     if not isinstance(payload.get("facts"), list):
         return payload
@@ -287,25 +535,31 @@ def _merge_semantic_fact_trust(
 
 
 def assemble_generation(
-    shards: Sequence[Shard],
+    shards: Sequence[ValidatedShard],
     *,
     generation_id: str,
     strict: bool = True,
 ) -> Generation:
-    """Assemble shards into a logical generation with a duplicate/conflict contract."""
+    """Assemble validated shards into a logical generation."""
 
     if not isinstance(generation_id, str) or not generation_id:
         raise GenerationError("generation_id is required")
     if not shards:
         raise GenerationError("at least one shard is required")
-    dataset_ids = [shard.dataset_id for shard in shards]
+    for shard in shards:
+        if not isinstance(shard, ValidatedShard):
+            raise GenerationError(
+                "assemble_generation requires ValidatedShard inputs; call load_shard/validate_shard first"
+            )
+    raw_shards = [validated.shard for validated in shards]
+    dataset_ids = [shard.dataset_id for shard in raw_shards]
     if len(set(dataset_ids)) != len(dataset_ids):
         raise GenerationError("duplicate dataset_id across shards")
-    shards = sorted(shards, key=lambda shard: shard.dataset_id)
+    raw_shards = sorted(raw_shards, key=lambda shard: shard.dataset_id)
 
     conflicts: list[dict[str, Any]] = []
     grouped: dict[str, list[tuple[str, Mapping[str, Any]]]] = {}
-    for shard in shards:
+    for shard in raw_shards:
         seen_in_shard: set[str] = set()
         for record in shard.records:
             entity_id = record.get("entity_id")
@@ -337,12 +591,7 @@ def assemble_generation(
         domain, record_kind = next(iter(profiles))
         shared = (domain, record_kind) in SHARED_PROFILES
         member_entries = [
-            {
-                "dataset_id": dataset_id,
-                "record_id": record["record_id"],
-                "claim_sha256": record["claim_sha256"],
-                "record_sha256": record["record_sha256"],
-            }
+            _member_entry(dataset_id, record)
             for dataset_id, record in members
         ]
         if shared:
@@ -370,6 +619,16 @@ def assemble_generation(
             entry["dataset_ids"] = sorted(member_datasets)
             entry["members"] = sorted(member_entries, key=lambda item: item["dataset_id"])
             entry["content_sha256"] = next(iter(fingerprints))
+            applicability_scopes = sorted(
+                {canonical_json(record["applicability"]) for record in member_records}
+            )
+            entry["applicability_scopes"] = [
+                json.loads(raw) for raw in applicability_scopes
+            ]
+            if len(applicability_scopes) == 1:
+                entry["applicability"] = member_records[0]["applicability"]
+            else:
+                entry.pop("applicability", None)
             entry["evidence_refs"] = sorted(
                 {
                     ref
@@ -378,12 +637,31 @@ def assemble_generation(
                 }
             )
             entry["trust"] = merged_trust
+            entry["attestation_refs"] = _attestation_refs_from_trust(merged_trust)
             if domain == "semantic":
                 entry["payload"] = _merge_semantic_fact_trust(
                     member_records,
                     subject=entity_id,
                     conflicts=conflicts,
                 )
+            # Explicit read-only projection contract: no new claim is created.
+            entry["projection"] = {
+                "schema": PROJECTION_SCHEMA,
+                "is_new_claim": False,
+                "claims": [
+                    {
+                        "dataset_id": member["dataset_id"],
+                        "record_id": member["record_id"],
+                        "claim_sha256": member["claim_sha256"],
+                        "record_sha256": member["record_sha256"],
+                        "attestation_refs": member["attestation_refs"],
+                        "fact_attestation_refs": member["fact_attestation_refs"],
+                    }
+                    for member in entry["members"]
+                ],
+                "attestation_binding": "attestations apply only to the shard claim/fact claim hash they target",
+                "scope_resolution": "resolve applicable member claim trust for the consumer context; the merged view is not itself attestable",
+            }
             entities[entity_id] = entry
             shared_count += 1
         else:
@@ -402,13 +680,14 @@ def assemble_generation(
             entry["dataset_ids"] = [dataset_id]
             entry["members"] = sorted(member_entries, key=lambda item: item["dataset_id"])
             entry["content_sha256"] = shared_content_sha256(record)
+            entry["projection"] = None
             entities[entity_id] = entry
             build_scoped_count += 1
 
     # Composite-key alias index: (dataset_id, legacy_id) -> entity_id.
     aliases: dict[tuple[str, str], str] = {}
     alias_index: dict[str, dict[str, str]] = {}
-    for shard in shards:
+    for shard in raw_shards:
         for alias in shard.compatibility_rows:
             legacy_id = alias.get("legacy_id")
             dataset_id = alias.get("dataset_id")
@@ -454,14 +733,14 @@ def assemble_generation(
         )
 
     shared_legacy_ids = sum(1 for mapping in alias_index.values() if len(mapping) > 1)
-    common_legacy_ids = sum(1 for mapping in alias_index.values() if len(mapping) == len(shards))
+    common_legacy_ids = sum(1 for mapping in alias_index.values() if len(mapping) == len(raw_shards))
     shared_multi = sum(
         1
         for entry in entities.values()
         if entry.get("sharing") == "shared" and len(entry.get("dataset_ids", [])) > 1
     )
     counts = {
-        "shards": len(shards),
+        "shards": len(raw_shards),
         "entities_total": len(entities),
         "entities_shared": shared_count,
         "entities_shared_across_shards": shared_multi,
@@ -477,6 +756,11 @@ def assemble_generation(
         {
             "dataset_id": shard.dataset_id,
             "manifest_sha256": shard.manifest_sha256,
+            "locator": {
+                "kind": "sibling_directory",
+                "path": shard.directory.name,
+            },
+            "rulesets": shard.manifest.get("rulesets"),
             "domains": {
                 domain: {
                     "kind": info["kind"],
@@ -488,7 +772,7 @@ def assemble_generation(
             },
             "compatibility": shard.manifest.get("compatibility"),
         }
-        for shard in shards
+        for shard in raw_shards
     ]
     entity_entries = [entities[entity_id] for entity_id in sorted(entities)]
     alias_entries = [
@@ -498,6 +782,7 @@ def assemble_generation(
     manifest: dict[str, Any] = {
         "schema": "fission-kb/generation/1",
         "generation_id": generation_id,
+        "projection_schema": PROJECTION_SCHEMA,
         "shards": shard_metadata,
         "counts": counts,
         "conflicts": conflicts,
@@ -569,5 +854,4 @@ def write_generation(generation: Generation, out_dir: Path) -> dict[str, Any]:
     manifest["counts"]["aliases_total"] = len(alias_entries)
     manifest_bytes = (json.dumps(manifest, indent=2, sort_keys=True) + "\n").encode("utf-8")
     (out_dir / "generation.json").write_bytes(manifest_bytes)
-    generation.manifest = manifest
     return manifest

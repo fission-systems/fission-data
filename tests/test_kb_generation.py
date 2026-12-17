@@ -12,13 +12,17 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 from kb_common import parse_canonical_json  # noqa: E402
+from kb_common import jcs_sha256  # noqa: E402
+from kb_generation import _load_raw_shard  # noqa: E402
 from kb_generation import (  # noqa: E402
     GenerationConflictError,
     GenerationError,
     Shard,
+    ValidatedShard,
     assemble_generation,
     load_shard,
     resolve_legacy_alias,
+    shared_content_sha256,
     write_generation,
 )
 
@@ -41,6 +45,149 @@ class GenerationAssemblerTests(unittest.TestCase):
             parse_canonical_json(line)
             for line in (VERSION_ROOT / "generation-aliases.jsonl").read_text(encoding="utf-8").splitlines()
         ]
+
+    def test_assembler_requires_validated_shards_and_validates_inputs(self):
+        raw = _load_raw_shard(self.shards[0].directory)
+        with self.assertRaises(GenerationError):
+            assemble_generation([raw], generation_id=GENERATION_ID)  # type: ignore[list-item]
+        with self.assertRaises(GenerationError):
+            assemble_generation(
+                [self.shards[0], Shard(**{**raw.__dict__})],
+                generation_id=GENERATION_ID,
+            )  # type: ignore[list-item]
+        validation = self.shards[0].validation
+        self.assertGreater(validation["records"], 0)
+        self.assertGreater(validation["evidence"], 0)
+        self.assertGreater(validation["fpk2_tables"], 9)
+        self.assertEqual(validation["rulesets"]["identity_ruleset_version"], "1.1.0")
+        # Tampering a raw shard record is caught by validate_shard even when
+        # file hashes/counts are otherwise structurally loaded.
+        tampered_records = [copy.deepcopy(record) for record in raw.records]
+        tampered_records[0]["payload"]["tampered"] = True
+        tampered = Shard(
+            dataset_id=raw.dataset_id,
+            directory=raw.directory,
+            manifest=raw.manifest,
+            manifest_sha256=raw.manifest_sha256,
+            records=tuple(tampered_records),
+            evidence=raw.evidence,
+            compatibility_rows=raw.compatibility_rows,
+            rows_by_domain=raw.rows_by_domain,
+        )
+        with self.assertRaises(Exception):
+            from kb_generation import validate_shard
+
+            validate_shard(tampered)
+
+    def test_shared_entity_projection_contract_and_trust_refs(self):
+        library = next(
+            entity
+            for entity in self.generation.entities.values()
+            if entity["domain"] == "library"
+        )
+        self.assertNotIn("claim_sha256", library)
+        self.assertNotIn("record_sha256", library)
+        projection = library["projection"]
+        self.assertEqual(projection["schema"], "fission-kb/shared-entity-projection/1")
+        self.assertFalse(projection["is_new_claim"])
+        self.assertEqual(len(projection["claims"]), 3)
+        self.assertEqual(
+            {claim["claim_sha256"] for claim in projection["claims"]},
+            {member["claim_sha256"] for member in library["members"]},
+        )
+        self.assertIn("attestation_binding", projection)
+        self.assertIn("scope_resolution", projection)
+        # Top-level attestation refs equal the union of merged trust scope refs.
+        scope_refs = sorted(
+            {
+                ref
+                for scope in library["trust"]["scopes"]
+                for ref in scope.get("attestation_refs", [])
+            }
+        )
+        self.assertEqual(library["attestation_refs"], scope_refs)
+        self.assertEqual(len(library["applicability_scopes"]), 1)
+        for member in library["members"]:
+            self.assertIn("attestation_refs", member)
+            self.assertIn("fact_attestation_refs", member)
+        semantic = next(
+            entity
+            for entity in self.generation.entities.values()
+            if entity["domain"] == "semantic" and entity["payload"]["facts"]
+        )
+        fact_id = semantic["payload"]["facts"][0].get("id", semantic["payload"]["facts"][0].get("fact_id"))
+        for claim in semantic["projection"]["claims"]:
+            self.assertIn(fact_id, claim["fact_attestation_refs"])
+            self.assertEqual(claim["fact_attestation_refs"][fact_id], [])
+        # Build-scoped entities stay original claims, not projections.
+        build = next(
+            entity
+            for entity in self.generation.entities.values()
+            if entity["sharing"] == "build_scoped"
+        )
+        self.assertIsNone(build["projection"])
+        self.assertIn("claim_sha256", build)
+        self.assertIn("record_sha256", build)
+
+    def test_overlapping_merged_trust_scopes_are_rejected(self):
+        bad_shard = copy.deepcopy(self.shards[0])
+        records = [copy.deepcopy(record) for record in bad_shard.records]
+        library = next(record for record in records if record["domain"] == "library")
+        scope_applicability = {"languages": ["c"]}
+        library["trust"]["scopes"] = [
+            {
+                "scope_id": jcs_sha256(scope_applicability),
+                **scope_applicability,
+                "verification": "unverified",
+                "consumer_policy": "blocked",
+                "attestation_refs": [],
+                "conflict_refs": [],
+            }
+        ]
+        raw = bad_shard.shard
+        bad = ValidatedShard(
+            shard=Shard(
+                dataset_id=raw.dataset_id,
+                directory=raw.directory,
+                manifest=raw.manifest,
+                manifest_sha256=raw.manifest_sha256,
+                records=tuple(records),
+                evidence=raw.evidence,
+                compatibility_rows=raw.compatibility_rows,
+                rows_by_domain=raw.rows_by_domain,
+            ),
+            validation={},
+        )
+        with self.assertRaises(GenerationConflictError) as caught:
+            assemble_generation(
+                [bad, self.shards[1], self.shards[2]],
+                generation_id=GENERATION_ID,
+            )
+        self.assertTrue(
+            any(conflict["kind"] == "trust_projection_conflict" for conflict in caught.exception.conflicts)
+        )
+
+    def test_semantic_fingerprint_excludes_applicability_and_shard_order_is_deterministic(self):
+        library = next(
+            record
+            for record in self.shards[0].records
+            if record["domain"] == "library"
+        )
+        changed = copy.deepcopy(library)
+        changed["applicability"]["targets"][0]["architecture"] = "aarch64"
+        self.assertEqual(shared_content_sha256(library), shared_content_sha256(changed))
+        changed["payload"]["name"] = "other"
+        self.assertNotEqual(shared_content_sha256(library), shared_content_sha256(changed))
+        reversed_generation = assemble_generation(
+            list(reversed(self.shards)), generation_id=GENERATION_ID
+        )
+        self.assertEqual(self.generation.manifest, reversed_generation.manifest)
+        self.assertEqual(self.generation.entities, reversed_generation.entities)
+        self.assertEqual(self.generation.aliases, reversed_generation.aliases)
+        # Explicit shard locators are present for non-Python consumers.
+        for shard in self.manifest["shards"]:
+            self.assertEqual(shard["locator"]["kind"], "sibling_directory")
+            self.assertIn(shard["locator"]["path"], {"O0", "O2", "Os"})
 
     def test_manifest_files_and_deterministic_generation_rebuild(self):
         self.assertEqual(self.manifest["schema"], "fission-kb/generation/1")
@@ -167,14 +314,19 @@ class GenerationAssemblerTests(unittest.TestCase):
         records = [copy.deepcopy(record) for record in bad_shard.records]
         library = next(record for record in records if record["domain"] == "library")
         library["payload"]["name"] = "zlib-conflict"
-        bad = Shard(
-            dataset_id=bad_shard.dataset_id,
-            directory=bad_shard.directory,
-            manifest=bad_shard.manifest,
-            manifest_sha256=bad_shard.manifest_sha256,
-            records=tuple(records),
-            evidence=bad_shard.evidence,
-            compatibility_rows=bad_shard.compatibility_rows,
+        raw = bad_shard.shard
+        bad = ValidatedShard(
+            shard=Shard(
+                dataset_id=raw.dataset_id,
+                directory=raw.directory,
+                manifest=raw.manifest,
+                manifest_sha256=raw.manifest_sha256,
+                records=tuple(records),
+                evidence=raw.evidence,
+                compatibility_rows=raw.compatibility_rows,
+                rows_by_domain=raw.rows_by_domain,
+            ),
+            validation={},
         )
         with self.assertRaises(GenerationConflictError) as caught:
             assemble_generation(
@@ -190,14 +342,19 @@ class GenerationAssemblerTests(unittest.TestCase):
         records = [copy.deepcopy(record) for record in bad_shard.records]
         library = next(record for record in records if record["domain"] == "library")
         library["trust"]["scopes"][0]["consumer_policy"] = "hint"
-        bad = Shard(
-            dataset_id=bad_shard.dataset_id,
-            directory=bad_shard.directory,
-            manifest=bad_shard.manifest,
-            manifest_sha256=bad_shard.manifest_sha256,
-            records=tuple(records),
-            evidence=bad_shard.evidence,
-            compatibility_rows=bad_shard.compatibility_rows,
+        raw = bad_shard.shard
+        bad = ValidatedShard(
+            shard=Shard(
+                dataset_id=raw.dataset_id,
+                directory=raw.directory,
+                manifest=raw.manifest,
+                manifest_sha256=raw.manifest_sha256,
+                records=tuple(records),
+                evidence=raw.evidence,
+                compatibility_rows=raw.compatibility_rows,
+                rows_by_domain=raw.rows_by_domain,
+            ),
+            validation={},
         )
         with self.assertRaises(GenerationConflictError) as caught:
             assemble_generation(

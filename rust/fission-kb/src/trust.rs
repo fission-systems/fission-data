@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::canonical::jcs_sha256;
@@ -78,7 +79,7 @@ pub fn validate_consumer_policy(origin: &str, verification: &str, policy: &str) 
     Ok(())
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct TrustDecision {
     pub verification: String,
     pub consumer_policy: String,

@@ -61,6 +61,7 @@ pub struct GenerationManifest {
 /// Loaded logical generation with entity index and composite alias resolver.
 pub struct GenerationReader {
     manifest: GenerationManifest,
+    manifest_sha256: String,
     entities: BTreeMap<String, Value>,
     aliases: BTreeMap<(String, String), String>,
     alias_index: BTreeMap<String, BTreeMap<String, String>>,
@@ -86,6 +87,7 @@ impl GenerationReader {
     /// Load and validate a generation directory produced by `tools/build_generation.py`.
     pub fn load(directory: &Path) -> Result<Self> {
         let manifest_bytes = std::fs::read(directory.join("generation.json"))?;
+        let manifest_sha256 = sha256_hex(&manifest_bytes);
         let manifest: GenerationManifest = serde_json::from_slice(&manifest_bytes)?;
         if manifest.schema != GENERATION_SCHEMA {
             return Err(Error::Generation(format!(
@@ -193,6 +195,7 @@ impl GenerationReader {
         }
         Ok(Self {
             manifest,
+            manifest_sha256,
             entities,
             aliases,
             alias_index,
@@ -202,6 +205,12 @@ impl GenerationReader {
     #[must_use]
     pub fn manifest(&self) -> &GenerationManifest {
         &self.manifest
+    }
+
+    /// SHA-256 digest of the generation.json manifest bytes as loaded.
+    #[must_use]
+    pub fn manifest_sha256(&self) -> &str {
+        &self.manifest_sha256
     }
 
     #[must_use]

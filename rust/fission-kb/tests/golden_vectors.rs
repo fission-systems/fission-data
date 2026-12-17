@@ -4,6 +4,7 @@ use fission_kb::canonical::{
     canonical_json, jcs_sha256, parse_canonical_json, parse_strict_json, sha256_hex,
     CANONICAL_PROFILE,
 };
+use fission_kb::trust::{max_consumer_policy, validate_consumer_policy};
 use serde_json::Value;
 
 fn repository_root() -> PathBuf {
@@ -94,4 +95,30 @@ fn utf16_key_order_differs_from_code_point_order() {
         canonical_json(&value).unwrap(),
         "{\"a\":3,\"\u{1f600}\":2,\"\u{fb00}\":1}"
     );
+}
+
+#[test]
+fn python_trust_policy_golden_vectors_match_rust_implementation() {
+    let fixture_path = repository_root().join("tests/golden/fkb_trust_vectors.json");
+    let fixture: Value = serde_json::from_slice(&std::fs::read(fixture_path).unwrap()).unwrap();
+    assert_eq!(fixture["schema"], "fission-kb/trust-golden/1");
+    let cases = fixture["cases"].as_array().unwrap();
+    assert!(cases.len() >= 10);
+    for case in cases {
+        let name = case["name"].as_str().unwrap();
+        let origin = case["origin"].as_str().unwrap();
+        let verification = case["verification"].as_str().unwrap();
+        let stored = case["stored_policy"].as_str().unwrap();
+        assert_eq!(
+            max_consumer_policy(origin, verification).unwrap(),
+            case["max_policy"].as_str().unwrap(),
+            "{name}"
+        );
+        let result = validate_consumer_policy(origin, verification, stored);
+        if case["accepted"].as_bool().unwrap() {
+            assert!(result.is_ok(), "{name} should be accepted: {result:?}");
+        } else {
+            assert!(result.is_err(), "{name} should be rejected");
+        }
+    }
 }

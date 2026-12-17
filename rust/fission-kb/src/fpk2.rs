@@ -34,6 +34,28 @@ const ROW_DIR_ENTRY_SIZE: usize = 24;
 const INDEX_HEADER_SIZE: usize = 16;
 const DEFAULT_CACHE_BUDGET: usize = 32 * 1024 * 1024;
 
+/// Absolute parser resource limits for untrusted/external FPK2 files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResourceLimits {
+    pub max_file_bytes: usize,
+    pub max_record_count: u64,
+    pub max_section_count: u32,
+    pub max_uncompressed_section_bytes: usize,
+    pub max_index_entries: u64,
+}
+
+impl Default for ResourceLimits {
+    fn default() -> Self {
+        Self {
+            max_file_bytes: 256 * 1024 * 1024,
+            max_record_count: 10_000_000,
+            max_section_count: 65_535,
+            max_uncompressed_section_bytes: 128 * 1024 * 1024,
+            max_index_entries: 16_000_000,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Fpk2Error {
     message: String,
@@ -174,6 +196,7 @@ pub struct Fpk2Reader<'a> {
     lru: VecDeque<(CacheKey, usize)>,
     cache_bytes: usize,
     cache_budget_bytes: usize,
+    limits: ResourceLimits,
     loaded_row_blocks: usize,
     loaded_indexes: usize,
 }
@@ -184,6 +207,17 @@ impl<'a> Fpk2Reader<'a> {
     }
 
     pub fn open_with_cache(data: &'a [u8], cache_budget_bytes: usize) -> Result<Self, Fpk2Error> {
+        Self::open_with_limits(data, cache_budget_bytes, ResourceLimits::default())
+    }
+
+    pub fn open_with_limits(
+        data: &'a [u8],
+        cache_budget_bytes: usize,
+        limits: ResourceLimits,
+    ) -> Result<Self, Fpk2Error> {
+        if data.len() > limits.max_file_bytes {
+            return error("FPK2 file exceeds resource limit max_file_bytes");
+        }
         if data.len() < HEADER_SIZE {
             return error("shorter than the 64-byte FPK2 header");
         }
@@ -207,7 +241,13 @@ impl<'a> Fpk2Reader<'a> {
             return error("invalid block target");
         }
         let record_count = read_u64(data, 16)?;
+        if record_count > limits.max_record_count {
+            return error("FPK2 record_count exceeds resource limit max_record_count");
+        }
         let section_count = read_u32(data, 24)?;
+        if section_count > limits.max_section_count {
+            return error("FPK2 section_count exceeds resource limit max_section_count");
+        }
         let index_count = read_u32(data, 28)?;
         let section_dir_offset = read_u64(data, 32)?;
         if section_dir_offset as usize != HEADER_SIZE {
@@ -263,6 +303,11 @@ impl<'a> Fpk2Reader<'a> {
             let offset = read_u64(data, pos + 40)? as usize;
             let stored_len = read_u64(data, pos + 48)? as usize;
             let raw_len = read_u64(data, pos + 56)? as usize;
+            if raw_len > limits.max_uncompressed_section_bytes {
+                return error(format!(
+                    "section {name:?} exceeds resource limit max_uncompressed_section_bytes"
+                ));
+            }
             let digest = &data[pos + 64..pos + 96];
             if offset % ALIGNMENT != 0 {
                 return error(format!("section {name:?} offset is not 8-byte aligned"));
@@ -416,6 +461,7 @@ impl<'a> Fpk2Reader<'a> {
             lru: VecDeque::new(),
             cache_bytes: 0,
             cache_budget_bytes,
+            limits,
             loaded_row_blocks: 0,
             loaded_indexes: 0,
         })
@@ -451,6 +497,12 @@ impl<'a> Fpk2Reader<'a> {
                 stored.to_vec()
             }
             CODEC_ZLIB => {
+                if section.raw_len > self.limits.max_uncompressed_section_bytes {
+                    return error(format!(
+                        "section {:?} exceeds resource limit max_uncompressed_section_bytes",
+                        section.name
+                    ));
+                }
                 if !within_expansion(stored.len(), section.raw_len) {
                     return error(format!(
                         "section {:?} expands beyond the format ratio",
@@ -458,7 +510,10 @@ impl<'a> Fpk2Reader<'a> {
                     ));
                 }
                 let mut decoder = ZlibDecoder::new(stored);
-                let mut decoded = Vec::with_capacity(section.raw_len);
+                let mut decoded = Vec::new();
+                decoded
+                    .try_reserve(section.raw_len.saturating_add(1))
+                    .map_err(|_| Fpk2Error::new("allocation failed while decompressing section"))?;
                 decoder
                     .by_ref()
                     .take(section.raw_len as u64 + 1)
@@ -533,10 +588,14 @@ impl<'a> Fpk2Reader<'a> {
         }
         let text = std::str::from_utf8(&raw)
             .map_err(|_| Fpk2Error::new(format!("row block {block_index} is not UTF-8")))?;
-        let rows: Vec<String> = text[..text.len() - 1]
-            .split('\n')
-            .map(str::to_owned)
-            .collect();
+        let row_count = usize::try_from(block.row_count)
+            .map_err(|_| Fpk2Error::new("row count exceeds addressable memory"))?;
+        let mut rows = Vec::new();
+        rows.try_reserve(row_count)
+            .map_err(|_| Fpk2Error::new("allocation failed while loading row block"))?;
+        for row in text[..text.len() - 1].split('\n') {
+            rows.push(row.to_owned());
+        }
         if rows.len() as u64 != block.row_count || rows.iter().any(String::is_empty) {
             return error(format!("row block {block_index} row count mismatch"));
         }
@@ -598,8 +657,18 @@ impl<'a> Fpk2Reader<'a> {
             return error(format!("index {name:?} has unknown flags"));
         }
         let unique = flags & 0x01 != 0;
+        if entry_count > self.limits.max_index_entries {
+            return error(format!(
+                "index {name:?} entry count exceeds resource limit max_index_entries"
+            ));
+        }
+        let entry_capacity = usize::try_from(entry_count)
+            .map_err(|_| Fpk2Error::new("index entry count exceeds addressable memory"))?;
         let mut cursor = INDEX_HEADER_SIZE;
-        let mut entries = Vec::with_capacity(entry_count.try_into().unwrap_or(0));
+        let mut entries = Vec::new();
+        entries
+            .try_reserve(entry_capacity)
+            .map_err(|_| Fpk2Error::new("allocation failed while loading index"))?;
         let mut previous: Option<(Vec<u8>, u64)> = None;
         let mut keys = std::collections::HashSet::new();
         for _ in 0..entry_count {

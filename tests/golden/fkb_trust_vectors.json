@@ -1,0 +1,134 @@
+{
+  "cases": [
+    {
+      "accepted": true,
+      "max_policy": "hint",
+      "name": "source-reviewed-hint",
+      "origin": "source_verified",
+      "stored_policy": "hint",
+      "verification": "reviewed"
+    },
+    {
+      "accepted": false,
+      "max_policy": "hint",
+      "name": "source-reviewed-strong-hint-rejected",
+      "origin": "source_verified",
+      "stored_policy": "strong_hint",
+      "verification": "reviewed"
+    },
+    {
+      "accepted": true,
+      "max_policy": "hint",
+      "name": "source-reviewed-blocked-tighter-accepted",
+      "origin": "source_verified",
+      "stored_policy": "blocked",
+      "verification": "reviewed"
+    },
+    {
+      "accepted": false,
+      "max_policy": "display_only",
+      "name": "identified-reviewed-hint-rejected",
+      "origin": "identified",
+      "stored_policy": "hint",
+      "verification": "reviewed"
+    },
+    {
+      "accepted": true,
+      "max_policy": "display_only",
+      "name": "identified-reviewed-display-only",
+      "origin": "identified",
+      "stored_policy": "display_only",
+      "verification": "reviewed"
+    },
+    {
+      "accepted": true,
+      "max_policy": "display_only",
+      "name": "identified-proven-display-only",
+      "origin": "identified",
+      "stored_policy": "display_only",
+      "verification": "proven"
+    },
+    {
+      "accepted": false,
+      "max_policy": "display_only",
+      "name": "identified-proven-authoritative-rejected",
+      "origin": "identified",
+      "stored_policy": "authoritative",
+      "verification": "proven"
+    },
+    {
+      "accepted": true,
+      "max_policy": "blocked",
+      "name": "unknown-proven-blocked",
+      "origin": "unknown",
+      "stored_policy": "blocked",
+      "verification": "proven"
+    },
+    {
+      "accepted": false,
+      "max_policy": "blocked",
+      "name": "unknown-proven-display-only-rejected",
+      "origin": "unknown",
+      "stored_policy": "display_only",
+      "verification": "proven"
+    },
+    {
+      "accepted": true,
+      "max_policy": "strong_hint",
+      "name": "source-tested-strong-hint",
+      "origin": "source_verified",
+      "stored_policy": "strong_hint",
+      "verification": "tested"
+    },
+    {
+      "accepted": false,
+      "max_policy": "strong_hint",
+      "name": "source-tested-authoritative-rejected",
+      "origin": "source_verified",
+      "stored_policy": "authoritative",
+      "verification": "tested"
+    },
+    {
+      "accepted": true,
+      "max_policy": "authoritative",
+      "name": "source-proven-authoritative",
+      "origin": "source_verified",
+      "stored_policy": "authoritative",
+      "verification": "proven"
+    },
+    {
+      "accepted": true,
+      "max_policy": "blocked",
+      "name": "source-unverified-blocked",
+      "origin": "source_verified",
+      "stored_policy": "blocked",
+      "verification": "unverified"
+    },
+    {
+      "accepted": false,
+      "max_policy": "blocked",
+      "name": "source-unverified-display-only-rejected",
+      "origin": "source_verified",
+      "stored_policy": "display_only",
+      "verification": "unverified"
+    },
+    {
+      "accepted": true,
+      "max_policy": "blocked",
+      "name": "source-conflicting-blocked",
+      "origin": "source_verified",
+      "stored_policy": "blocked",
+      "verification": "conflicting"
+    },
+    {
+      "accepted": false,
+      "max_policy": "blocked",
+      "name": "source-conflicting-hint-rejected",
+      "origin": "source_verified",
+      "stored_policy": "hint",
+      "verification": "conflicting"
+    }
+  ],
+  "description": "Shared Python/Rust trust policy ceiling vectors: stored consumer_policy is accepted iff it does not exceed the origin-capped verification ceiling.",
+  "schema": "fission-kb/trust-golden/1"
+}

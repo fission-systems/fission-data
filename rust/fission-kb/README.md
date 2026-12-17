@@ -7,10 +7,15 @@ produced by `fission-data`:
   lazy row-block loading and bounded LRU cache (`src/fpk2.rs`);
 - FKB canonical JSON profile `fission-fkb-json/1`, parsing and SHA-256 hashing
   (`src/canonical.rs`);
-- Generation manifest, entity/alias index reader and composite
-  `(dataset_id, legacy_id)` alias resolution (`src/generation.rs`);
-- Target Context validation/matching and trust projection/policy resolution
-  (`src/target.rs`, `src/trust.rs`).
+- Generation manifest, entity/alias index reader, composite
+  `(dataset_id, legacy_id)` alias resolution, `ShardReader` (manifest/FPK2
+  digest + JSONL equality checks) and `VerifiedGeneration` (logical index
+  checked against physical shard claims) (`src/generation.rs`);
+- Target Context validation/matching and fail-closed trust
+  projection/policy resolution with shared Python/Rust golden vectors
+  (`src/target.rs`, `src/trust.rs`, `tests/golden/fkb_trust_vectors.json`);
+- absolute FPK2 parser resource limits (`ResourceLimits`) for file size,
+  record count, section count, uncompressed section bytes and index entries.
 
 The crate is a library only; it has no Fission analysis or decompiler code.
 Integration tests consume the committed Python-produced FPK2 tables, canonical

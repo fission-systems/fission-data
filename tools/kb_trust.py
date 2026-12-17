@@ -212,6 +212,41 @@ def _valid_attestations(
     return valid
 
 
+def max_consumer_policy(origin: str, verification: str) -> str:
+    """Return the maximum consumer policy allowed by verification and origin."""
+
+    if origin not in ORIGINS:
+        raise KBError(f"unsupported origin {origin!r}")
+    if verification not in POLICY_BASE:
+        raise KBError(f"unsupported verification {verification!r}")
+    base = POLICY_BASE[verification]
+    cap = ORIGIN_CAP[origin]
+    return base if POLICY_RANK[base] <= POLICY_RANK[cap] else cap
+
+
+POLICY_BASE = {
+    "conflicting": "blocked",
+    "unverified": "blocked",
+    "reviewed": "hint",
+    "tested": "strong_hint",
+    "proven": "authoritative",
+}
+
+
+def validate_consumer_policy(origin: str, verification: str, policy: str) -> str:
+    """Fail closed when a stored policy exceeds the origin/verification ceiling."""
+
+    if policy not in POLICY_RANK:
+        raise KBError(f"unsupported consumer_policy {policy!r}")
+    ceiling = max_consumer_policy(origin, verification)
+    if POLICY_RANK[policy] > POLICY_RANK[ceiling]:
+        raise KBError(
+            f"consumer_policy {policy!r} exceeds ceiling {ceiling!r} for "
+            f"origin={origin!r} verification={verification!r}"
+        )
+    return policy
+
+
 def _policy_for(verification: str, origin: str) -> str:
     base = BASE_POLICY[verification]
     cap = ORIGIN_CAP[origin]

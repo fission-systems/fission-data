@@ -25,6 +25,59 @@ const POLICIES: &[&str] = &[
 ];
 pub const PROJECTION_SCHEMA: &str = "fission-kb/shared-entity-projection/1";
 
+fn policy_rank(policy: &str) -> u8 {
+    match policy {
+        "blocked" => 0,
+        "display_only" => 1,
+        "hint" => 2,
+        "strong_hint" => 3,
+        "authoritative" => 4,
+        _ => u8::MAX,
+    }
+}
+
+/// Maximum consumer policy permitted by verification and origin cap.
+pub fn max_consumer_policy(origin: &str, verification: &str) -> Result<&'static str> {
+    let base: &'static str = match verification {
+        "conflicting" | "unverified" => "blocked",
+        "reviewed" => "hint",
+        "tested" => "strong_hint",
+        "proven" => "authoritative",
+        _ => {
+            return Err(Error::Trust(format!(
+                "unsupported verification {verification:?}"
+            )))
+        }
+    };
+    let cap: &'static str = match origin {
+        "unknown" => "blocked",
+        "identified" => "display_only",
+        "source_verified" => "authoritative",
+        _ => return Err(Error::Trust(format!("unsupported origin {origin:?}"))),
+    };
+    Ok(if policy_rank(base) <= policy_rank(cap) {
+        base
+    } else {
+        cap
+    })
+}
+
+/// Fail closed when a stored policy exceeds its verification/origin ceiling.
+pub fn validate_consumer_policy(origin: &str, verification: &str, policy: &str) -> Result<()> {
+    if !POLICIES.contains(&policy) {
+        return Err(Error::Trust(format!(
+            "unsupported consumer_policy {policy:?}"
+        )));
+    }
+    let ceiling = max_consumer_policy(origin, verification)?;
+    if policy_rank(policy) > policy_rank(ceiling) {
+        return Err(Error::Trust(format!(
+            "consumer_policy {policy:?} exceeds ceiling {ceiling:?} for origin={origin:?} verification={verification:?}"
+        )));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrustDecision {
     pub verification: String,
@@ -210,6 +263,8 @@ fn validate_trust_object(trust: &Value, label: &str) -> Result<()> {
                 "{label}: invalid trust consumer_policy"
             )));
         }
+        validate_consumer_policy(origin, verification, consumer_policy)
+            .map_err(|error| Error::Trust(format!("{label}: {error}")))?;
         for key in ["attestation_refs", "conflict_refs"] {
             let refs = scope_object
                 .get(key)

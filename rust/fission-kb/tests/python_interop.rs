@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use fission_kb::canonical::parse_canonical_json;
-use fission_kb::fpk2::{Fpk2Reader, IndexKey};
-use fission_kb::generation::GenerationReader;
+use fission_kb::fpk2::{Fpk2Reader, IndexKey, ResourceLimits};
+use fission_kb::generation::{GenerationReader, ShardReader, VerifiedGeneration};
 use fission_kb::target::{ConsumerContext, TargetContext};
 use fission_kb::trust::resolve_trust;
 use serde_json::Value;
@@ -161,7 +161,34 @@ fn corrupt_and_truncated_fpk2_files_are_rejected() {
 #[test]
 fn generation_manifest_entities_aliases_and_trust_projections() {
     let root = version_root();
-    let generation = GenerationReader::load(&root).unwrap();
+    let generation_reader = GenerationReader::load(&root).unwrap();
+    let verified = VerifiedGeneration::load(&root).unwrap();
+    let generation = verified.generation();
+    assert_eq!(
+        verified
+            .shard("phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2")
+            .unwrap()
+            .validated_fpk2_tables(),
+        10
+    );
+    assert_eq!(
+        verified
+            .shard("phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O0")
+            .unwrap()
+            .validated_fpk2_tables(),
+        10
+    );
+    assert_eq!(
+        verified
+            .shard("phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0/Os")
+            .unwrap()
+            .validated_fpk2_tables(),
+        10
+    );
+    assert_eq!(
+        generation_reader.entities().count(),
+        generation.entities().count()
+    );
     let manifest = generation.manifest();
     assert_eq!(manifest.schema, "fission-kb/generation/1");
     assert_eq!(
@@ -202,6 +229,10 @@ fn generation_manifest_entities_aliases_and_trust_projections() {
     for dataset_id in datasets.iter().copied() {
         let target = generation.resolve_legacy_alias(legacy, dataset_id).unwrap();
         assert_eq!(target, mapping[dataset_id]);
+        assert_eq!(
+            verified.resolve_legacy_alias(legacy, dataset_id).unwrap(),
+            target
+        );
         let entity = generation.entity(target).unwrap();
         assert_eq!(entity["sharing"], "build_scoped");
         assert!(entity["projection"].is_null());
@@ -261,5 +292,82 @@ fn generation_reader_rejects_corrupt_generation_files() {
     bytes[last] ^= 0x01;
     std::fs::write(&entities_path, bytes).unwrap();
     assert!(GenerationReader::load(&temporary).is_err());
+    let _ = std::fs::remove_dir_all(&temporary);
+}
+
+#[test]
+fn fpk2_resource_limits_fail_closed() {
+    let data = std::fs::read(version_root().join("O2/functions.fpk")).unwrap();
+    assert!(Fpk2Reader::open_with_limits(&data, 1024, ResourceLimits::default()).is_ok());
+
+    let file_limit = ResourceLimits {
+        max_file_bytes: 16,
+        ..ResourceLimits::default()
+    };
+    assert!(Fpk2Reader::open_with_limits(&data, 1024, file_limit).is_err());
+
+    let record_limit = ResourceLimits {
+        max_record_count: 1,
+        ..ResourceLimits::default()
+    };
+    assert!(Fpk2Reader::open_with_limits(&data, 1024, record_limit).is_err());
+
+    let section_limit = ResourceLimits {
+        max_section_count: 1,
+        ..ResourceLimits::default()
+    };
+    assert!(Fpk2Reader::open_with_limits(&data, 1024, section_limit).is_err());
+
+    let raw_limit = ResourceLimits {
+        max_uncompressed_section_bytes: 1,
+        ..ResourceLimits::default()
+    };
+    assert!(Fpk2Reader::open_with_limits(&data, 1024, raw_limit).is_err());
+
+    let index_limit = ResourceLimits {
+        max_index_entries: 1,
+        ..ResourceLimits::default()
+    };
+    let mut reader = Fpk2Reader::open_with_limits(&data, 1024, index_limit).unwrap();
+    assert!(reader.validate_deep().is_err());
+}
+
+fn copy_tree(source: &std::path::Path, destination: &std::path::Path) {
+    std::fs::create_dir_all(destination).unwrap();
+    for entry in std::fs::read_dir(source).unwrap() {
+        let entry = entry.unwrap();
+        let target = destination.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_tree(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn verified_generation_rejects_tampered_shard_claims_and_passes_real_shards() {
+    let root = version_root();
+    let o2 = ShardReader::load(&root.join("O2")).unwrap();
+    assert_eq!(
+        o2.dataset_id(),
+        "phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2"
+    );
+    assert_eq!(o2.validated_fpk2_tables(), 10);
+    assert!(o2.record("library:native:zlib:1.3.1").is_some());
+    assert!(o2
+        .compatibility_target("function:zlib:1.3.1:linux-x86_64:adler32.o:adler32")
+        .is_some());
+
+    let temporary =
+        std::env::temp_dir().join(format!("fission-kb-rust-shard-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&temporary);
+    copy_tree(&root, &temporary);
+    let target_jsonl = temporary.join("O0/functions.jsonl");
+    let mut bytes = std::fs::read(&target_jsonl).unwrap();
+    bytes[0] = if bytes[0] == b'{' { b' ' } else { b'{' };
+    std::fs::write(&target_jsonl, bytes).unwrap();
+    assert!(ShardReader::load(&temporary.join("O0")).is_err());
+    assert!(VerifiedGeneration::load(&temporary).is_err());
     let _ = std::fs::remove_dir_all(&temporary);
 }

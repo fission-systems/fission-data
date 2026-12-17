@@ -15,6 +15,7 @@ from kb_envelope import (  # noqa: E402
     compute_claim_sha256,
     compute_record_sha256,
     validate_record,
+    validate_record_against_provenance,
 )
 from kb_identity import (  # noqa: E402
     build_id,
@@ -34,7 +35,10 @@ from kb_provenance import (  # noqa: E402
     verify_attestations,
     verify_evidence,
 )
+from kb_extractors import extractors_for_kind  # noqa: E402
+from kb_references import normalize_references, validate_reference_closure  # noqa: E402
 from kb_registry import load_registry, validate_fpk2_semantics  # noqa: E402
+from kb_semantic import fact_claim_sha256  # noqa: E402
 from kb_trust import materialize_trust  # noqa: E402
 from fpk2 import open_fpk2, pack_fpk2  # noqa: E402
 
@@ -84,6 +88,32 @@ def sha256_file(path: Path) -> str:
 def finalize_record(record, evidence_records, all_claims=None):
     """Attach verified provenance, materialized trust and both hashes."""
 
+    normalize_references(record)
+    if record["domain"] == "semantic":
+        for fact in record["payload"].get("facts", []):
+            fact_claim = fact_claim_sha256(
+                fact,
+                subject_ref=record["entity_id"],
+                applicability=record["applicability"],
+            )
+            verified_fact = verify_attestations(
+                [],
+                evidence_records=[],
+                claim_sha256s=[fact_claim],
+                rulesets=RULESETS,
+                authority_registry=AUTHORITY_REGISTRY,
+            )
+            fact["trust"] = materialize_trust(
+                {
+                    "claim_sha256": fact_claim,
+                    "origin": "source_verified",
+                    "derivation": "deterministic_generated",
+                    "applicability": {"languages": ["c"], "targets": [TARGET]},
+                },
+                verified_fact,
+                rulesets=RULESETS,
+            )
+            fact["claim_sha256"] = fact_claim
     claim_sha = compute_claim_sha256(record)
     source_evidence, test_evidence = evidence_records
     attestation = make_attestation(
@@ -412,7 +442,9 @@ def build_fixture_tables() -> dict[int, bytes]:
                             "summary": "returns a + b",
                         }
                     ],
-                    "references": [fninst_value, typedef_value],
+                    "symbol_refs": [symbol_id_value],
+                    "instance_refs": [fninst_value],
+                    "type_refs": [typedef_value],
                 },
             ),
         )
@@ -480,32 +512,24 @@ def build_fixture_tables() -> dict[int, bytes]:
         finalized.append((domain, finalized_record))
 
     # Reference closure over all entity, evidence and attestation ids.
-    entity_ids = {record["entity_id"] for _, record in finalized}
-    evidence_ids = {record["id"] for record in evidence_records}
-    attestation_ids = {record["id"] for record in attestations}
-    known = entity_ids | evidence_ids | attestation_ids
-    for _, record in finalized:
-        refs = []
-        if "library_ref" in record:
-            refs.append(record["library_ref"])
-        refs.extend(record["applicability"].get("build_refs", []))
-        refs.extend(record["payload"].get("references", []))
-        for ref in refs:
-            if ref not in known:
-                raise AssertionError(f"dangling reference {ref}")
-        for ref in record["evidence_refs"]:
-            if ref not in evidence_ids:
-                raise AssertionError(f"dangling evidence reference {ref}")
-        for ref in record["attestation_refs"]:
-            if ref not in attestation_ids:
-                raise AssertionError(f"dangling attestation reference {ref}")
-        for scope in record["trust"]["scopes"]:
-            if not set(scope["attestation_refs"]) <= attestation_ids:
-                raise AssertionError("dangling trust attestation reference")
+    validate_reference_closure(
+        [record for _, record in finalized],
+        evidence_ids=[record["id"] for record in evidence_records],
+        attestation_ids=[attestation["id"] for attestation in attestations],
+    )
 
-    # Verify provenance primitives independently.
+    # Verify provenance primitives independently and recompute every trust
+    # object from the verified attestation set.
     for evidence in evidence_records:
         verify_evidence(evidence)
+    for _, record in finalized:
+        validate_record_against_provenance(
+            record,
+            evidence_records=evidence_records,
+            attestations=attestations,
+            authority_registry=AUTHORITY_REGISTRY,
+            rulesets=RULESETS,
+        )
 
     # Create one FPK2 table per FKB domain kind 20..28.
     by_kind = {
@@ -519,7 +543,7 @@ def build_fixture_tables() -> dict[int, bytes]:
         27: [r for d, r in finalized if d == "runtime"],
         28: [r for d, r in finalized if d == "pattern"],
     }
-    extractors = build_extractors()
+    extractors = {kind: extractors_for_kind(kind) for kind in range(20, 29)}
     tables: dict[int, bytes] = {}
     for kind in range(20, 28 + 1):
         rows = sorted(by_kind[kind], key=lambda item: item.get("entity_id", item.get("id")))
@@ -547,73 +571,6 @@ def build_fixture_tables() -> dict[int, bytes]:
     return tables
 
 
-def build_extractors():
-    def load(text):
-        return json.loads(text)
-
-    def first_build(rec):
-        refs = rec.get("applicability", {}).get("build_refs", [])
-        return refs[0] if refs else None
-
-    extractors = {
-        20: {
-            "primary": lambda o, t: load(t)["entity_id"],
-            "code_sha256": lambda o, t: load(t)["payload"].get("code_sha256"),
-            "normalized_code_sha256": lambda o, t: load(t)["payload"].get("normalized_code_sha256"),
-            "size": lambda o, t: str(load(t)["payload"]["size"]) if "size" in load(t)["payload"] else None,
-            "symbol": lambda o, t: load(t)["payload"].get("symbol_ref"),
-            "build_ref": lambda o, t: first_build(load(t)),
-            "instance_ref": lambda o, t: load(t)["payload"].get("instance_ref"),
-        },
-        21: {
-            "primary": lambda o, t: load(t)["entity_id"],
-            "typelayout": lambda o, t: load(t)["payload"].get("typelayout_refs", []),
-            "name": lambda o, t: load(t)["payload"].get("names", []),
-            "symbol": lambda o, t: load(t)["payload"].get("symbol_refs", []),
-        },
-        22: {
-            "entity": lambda o, t: load(t)["entity_id"],
-            "fact": lambda o, t: [fact["id"] for fact in load(t)["payload"].get("facts", [])],
-            "predicate": lambda o, t: [fact["predicate"] for fact in load(t)["payload"].get("facts", [])],
-            "trust_scope": lambda o, t: [scope["scope_id"] for scope in load(t)["trust"]["scopes"]],
-        },
-        23: {
-            "primary": lambda o, t: load(t)["entity_id"],
-            "mangled": lambda o, t: load(t)["payload"].get("mangled"),
-            "definition": lambda o, t: load(t)["payload"].get("definition_refs", []),
-            "instance": lambda o, t: load(t)["payload"].get("instance_refs", []),
-            "scope": lambda o, t: load(t)["payload"].get("linkage_scope"),
-        },
-        24: {
-            "primary": lambda o, t: load(t)["entity_id"],
-            "name_version": lambda o, t: f'{load(t)["payload"]["name"]}:{load(t)["payload"]["version"]}',
-            "component": lambda o, t: load(t)["payload"].get("components", []),
-        },
-        25: {
-            "primary": lambda o, t: load(t)["entity_id"],
-            "compiler": lambda o, t: load(t)["payload"].get("compiler_ref"),
-            "build": lambda o, t: load(t)["entity_id"] if load(t)["record_kind"] == "build" else None,
-            "library": lambda o, t: load(t).get("library_ref") if load(t)["record_kind"] == "build" else None,
-        },
-        26: {
-            "evidence": lambda o, t: load(t)["id"] if load(t)["id"].startswith("evidence:") else None,
-            "attestation": lambda o, t: load(t)["id"] if load(t)["id"].startswith("attestation:") else None,
-            "claim_target": lambda o, t: load(t).get("target_claim_sha256"),
-        },
-        27: {
-            "primary": lambda o, t: load(t)["entity_id"],
-            "scenario": lambda o, t: load(t)["payload"].get("scenario_id"),
-            "build": lambda o, t: first_build(load(t)),
-            "contract": lambda o, t: load(t)["payload"].get("contract_id"),
-        },
-        28: {
-            "primary": lambda o, t: load(t)["entity_id"],
-            "kind": lambda o, t: load(t)["payload"].get("pattern_kind"),
-            "target": lambda o, t: load(t)["payload"].get("targets", []),
-        },
-    }
-    return extractors
-
 
 class Phase0IntegrationFixtureTests(unittest.TestCase):
     def test_nine_domain_c_fixture_end_to_end_and_deterministic_rebuild(self):
@@ -622,7 +579,7 @@ class Phase0IntegrationFixtureTests(unittest.TestCase):
         # Domain/record coverage: all nine DB kinds are represented.
         domains_seen = set()
         for kind in range(20, 29):
-            reader = validate_fpk2_semantics(tables[kind], kind, build_extractors()[kind])
+            reader = validate_fpk2_semantics(tables[kind], kind, extractors_for_kind(kind))
             self.assertEqual(reader.info.kind, kind)
             self.assertGreater(reader.info.record_count, 0)
             # Reader round-trip and point lookup through canonical primary/unique key.

@@ -1,0 +1,23 @@
+{
+  "architecture": "x86_64",
+  "compiler": {
+    "family": "gcc",
+    "flags": [
+      "-O2",
+      "-fno-ident"
+    ],
+    "version": "gcc (GCC) 13.3.0"
+  },
+  "fixture": "fixtures/phase1/pattern_fixture.c",
+  "fixture_sha256": "df59cf360bef1a96b97022bd64bc80bc9ad72d24d824c8699d090067a0dbf106",
+  "functions": {
+    "phase1_pattern_negative": {
+      "bytes_hex": "31c0c3",
+      "sha256": "251447ee91a9067dcd6ab96703133f617565974cd6c4819021760c4688c91abf"
+    },
+    "phase1_pattern_target": {
+      "bytes_hex": "8d447f07c366662e0f1f840000000000",
+      "sha256": "863c8d2c6675d990fd12e4bf3776a85e2210f17c20714ff96c92ac9d1af6d320"
+    }
+  }
+}

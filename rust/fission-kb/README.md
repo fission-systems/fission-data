@@ -1,0 +1,24 @@
+# fission-kb (Rust reference reader)
+
+Reference Rust consumer for the Fission Knowledge Base (FKB) v2 artifacts
+produced by `fission-data`:
+
+- FPK2 binary container reader, structural/deep validation, named indexes,
+  lazy row-block loading and bounded LRU cache (`src/fpk2.rs`);
+- FKB canonical JSON profile `fission-fkb-json/1`, parsing and SHA-256 hashing
+  (`src/canonical.rs`);
+- Generation manifest, entity/alias index reader and composite
+  `(dataset_id, legacy_id)` alias resolution (`src/generation.rs`);
+- Target Context validation/matching and trust projection/policy resolution
+  (`src/target.rs`, `src/trust.rs`).
+
+The crate is a library only; it has no Fission analysis or decompiler code.
+Integration tests consume the committed Python-produced FPK2 tables, canonical
+golden vectors and generation artifacts under the repository root to validate
+cross-language compatibility.
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test --locked
+```

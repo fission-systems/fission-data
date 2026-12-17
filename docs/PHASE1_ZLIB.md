@@ -57,7 +57,61 @@ table metadata. Validation covers:
 
 Function declarations use signatures collected across all three variants (with
 consistency checks) so a prototype omitted by one optimization build cannot
-drift `fndef`/`fninst` identities.
+drift `fndef`/`fninst` identities. Parameter names are excluded from the
+declaration identity preimage; they are display metadata only.
+
+## Generation assembler and composite alias resolution
+
+`tools/build_generation.py` assembles the O0/O2/Os shards into one logical
+generation without merging FPK2 files.
+
+### Validated shard input boundary
+
+`load_shard` returns a `ValidatedShard`; `assemble_generation` accepts only that
+type. Shard validation reuses all existing validators before assembly:
+
+- JSONL/FPK2/manifest SHA-256 and record counts, canonical JSON parsing;
+- envelope v2 validation and independent record/fact trust recomputation from
+  verified evidence/attestations;
+- typed reference closure and exact bidirectional legacy alias validation;
+- FPK2 structural/deep validation, kind registry/cardinality/key semantics and
+  byte-for-byte decoded-row equality with JSONL (including kind 29);
+
+Manifest `rulesets` are recorded per shard and used for trust verification.
+Shared prototype normalization and declaration identity exclude parameter names;
+the Phase 1 `identity_ruleset_version` is bumped to `1.1.0` accordingly, and
+prototype consistency compares parameter types (names are deterministic display
+metadata).
+
+### Logical generation and projections
+
+- `datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0/generation.json` records
+  shard manifest hashes, explicit `sibling_directory` shard locators, rulesets,
+  counts (including shared entities across/single shards), conflicts (empty),
+  entity/alias index digests and output file digests.
+- `generation-entities.jsonl` contains reconciled logical entities. Shared
+  entities (library, compiler descriptor, function definitions/instances,
+  symbols, structural types, semantic records, pattern rules) are **read-only
+  projections of existing validated shard claims**, never new claims:
+  - top-level shard `claim_sha256`/`record_sha256` and `dataset_id` are removed;
+  - `projection` declares `is_new_claim: false`, every member claim
+    `(dataset_id, record_id, claim_sha256, record_sha256)`, and per-member
+    record/fact attestation refs, so attestations bind only to the shard
+    claim/fact they target;
+  - `content_sha256` compares shard-independent semantic content and excludes
+    applicability/provenance, while `applicability_scopes` preserves per-shard
+    applicability (so future target/platform scopes do not falsely conflict);
+  - evidence refs are unioned; trust is merged per scope with overlap/schema
+    validation and outcome-conflict detection; top-level `attestation_refs`
+    equals the sorted union of merged trust scope refs; semantic fact trust is
+    merged per fact and fact claim hashes must agree.
+- Build-scoped entities must be unique per shard, retain their original claim
+  and record hashes, and have `projection: null`.
+- `generation-aliases.jsonl` indexes legacy aliases by the composite key
+  `(dataset_id, legacy_id)`. `resolve_legacy_alias(generation, legacy_id,
+  dataset_id=...)` requires an explicit dataset scope; shared legacy IDs map to
+  distinct build-scoped targets per variant and are never resolved globally by
+  legacy ID alone.
 
 ## Commands
 
@@ -65,7 +119,9 @@ drift `fndef`/`fninst` identities.
 python3 tools/build_zlib_v2.py --opt O2
 python3 tools/build_zlib_v2.py --opt O0
 python3 tools/build_zlib_v2.py --opt Os
+python3 tools/build_generation.py
 python3 -m unittest discover -s tests -p 'test_phase1_zlib.py' -v
+python3 -m unittest discover -s tests -p 'test_kb_generation.py' -v
 ```
 
 The captured real fixture artifacts under `fixtures/phase1/` can be recreated

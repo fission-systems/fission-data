@@ -215,3 +215,34 @@ fn raw_and_normalized_hash_contracts_are_independent() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn aggregate_resolution_lists_structs_without_prototypes() {
+    let resolver = KnowledgeResolver::open(&version_root()).unwrap();
+    let root = repository_root();
+    let v1_types =
+        read_jsonl(&root.join("databases/types/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2/types.jsonl"));
+    let row = v1_types
+        .iter()
+        .find(|row| row["kind"] == "struct" && row["qualified_name"] == "z_stream_s")
+        .expect("z_stream_s struct fixture");
+    let context = ConsumerContext::new("c", target_from_v1(row));
+    let aggregates = resolver.resolve_aggregates(&context).unwrap();
+    assert!(!aggregates.is_empty());
+    assert!(aggregates
+        .iter()
+        .all(|item| matches!(item.kind.as_str(), "struct" | "union")));
+    assert!(aggregates.iter().all(|item| !item.layouts.is_empty()));
+    let stream = aggregates
+        .iter()
+        .find(|item| item.qualified_name == "z_stream_s")
+        .expect("z_stream_s aggregate");
+    let layout = stream
+        .layouts
+        .iter()
+        .find(|layout| layout.dataset_id.ends_with("/O2"))
+        .expect("O2 z_stream_s layout");
+    assert_eq!(layout.size, Some(112));
+    assert!(layout.is_analysis_usable());
+    assert!(layout.fields.iter().any(|field| field["name"] == "next_in"));
+}

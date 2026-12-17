@@ -4,6 +4,7 @@ pub mod canonical;
 pub mod error;
 pub mod fpk2;
 pub mod generation;
+pub mod resolver;
 pub mod target;
 pub mod trust;
 

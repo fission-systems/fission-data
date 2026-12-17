@@ -399,7 +399,7 @@ def validate_record_against_provenance(
     """
 
     validate_record(record)
-    from kb_provenance import verify_attestations  # local import avoids cycle
+    from kb_provenance import verify_attestations, verify_record_provenance  # local import avoids cycle
     from kb_trust import materialize_trust
 
     claim_hashes = [record["claim_sha256"]]
@@ -451,11 +451,25 @@ def validate_record_against_provenance(
                 f"{label}: trust does not match independent recomputation from verified attestations"
             )
 
+    try:
+        derived_origin, derived_derivation = verify_record_provenance(
+            record, evidence_records
+        )
+    except KBError as exc:
+        raise EnvelopeError(f"provenance derivation failed: {exc}") from exc
     trust = record["trust"]
+    if trust["origin"] != derived_origin:
+        raise EnvelopeError(
+            f"record trust origin {trust['origin']!r} does not match derived origin {derived_origin!r}"
+        )
+    if trust["derivation"] != derived_derivation:
+        raise EnvelopeError(
+            f"record trust derivation {trust['derivation']!r} does not match derived derivation {derived_derivation!r}"
+        )
     check_trust(
         record["claim_sha256"],
-        trust["origin"],
-        trust["derivation"],
+        derived_origin,
+        derived_derivation,
         record["applicability"],
         trust,
         "record trust",
@@ -463,10 +477,18 @@ def validate_record_against_provenance(
     if record.get("domain") == "semantic" and "facts" in record["payload"]:
         for fact in record["payload"]["facts"]:
             fact_trust = fact["trust"]
+            if fact_trust["origin"] != derived_origin:
+                raise EnvelopeError(
+                    f"semantic fact {fact.get('id', fact.get('fact_id'))}: origin mismatch"
+                )
+            if fact_trust["derivation"] != derived_derivation:
+                raise EnvelopeError(
+                    f"semantic fact {fact.get('id', fact.get('fact_id'))}: derivation mismatch"
+                )
             check_trust(
                 fact["claim_sha256"],
-                fact_trust["origin"],
-                fact_trust["derivation"],
+                derived_origin,
+                derived_derivation,
                 record["applicability"],
                 fact_trust,
                 f"semantic fact {fact.get('id', fact.get('fact_id'))} trust",

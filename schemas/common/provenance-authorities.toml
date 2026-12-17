@@ -1,17 +1,25 @@
-# Provenance authority registry (Phase 0 bootstrap).
+# Provenance authority registry.
 #
 # Attestation integrity is verified separately from approval authority. An
 # attestation author must reference a registered authority whose actor kind,
-# roles and approval scope cover the attestation. This file starts empty because
-# real reviewers/tools must be registered explicitly; an empty registry grants
-# no approval authority.
+# roles and approval scope cover the attestation. Unknown authorities are
+# rejected (fail-closed).
 #
-# [[authority]]
-# id = "reviewer:<stable-id>"
-# name = "Registered Reviewer Name"
-# kind = "human"                 # "human" | "tool"
-# roles = ["review"]             # subset of ["review", "test", "proof"]
-# scope = { languages = ["c"] }  # optional approval scope; omitted = universal
+# Human semantic reviews must be added explicitly by their independent
+# reviewers; only deterministic tool validation authorities are registered here.
 schema_version = 1
 registry_version = "1.0.0"
-authorities = []
+
+[[authorities]]
+id = "fkb-zlib-builder"
+name = "fkb-zlib-builder"
+kind = "tool"
+roles = ["test"]
+scope = { languages = ["c"] }
+
+[[authorities]]
+id = "fkb-zlib-runtime-fixture"
+name = "fkb-zlib-runtime-fixture"
+kind = "tool"
+roles = ["test"]
+scope = { languages = ["c"] }

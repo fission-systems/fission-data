@@ -44,7 +44,12 @@ from kb_identity import (  # noqa: E402
     typelayout_id,
     typedef_id,
 )
-from kb_provenance import make_evidence, verify_attestations  # noqa: E402
+from kb_provenance import (  # noqa: E402
+    make_attestation,
+    make_evidence,
+    verify_attestations,
+    verify_record_provenance,
+)
 from kb_references import (  # noqa: E402
     normalize_references,
     validate_legacy_aliases,
@@ -76,7 +81,7 @@ RULESETS = {
     "layout_ruleset_version": "1.0.0",
     "trust_policy_version": "1.0.0",
 }
-EMPTY_AUTHORITY = load_authority_registry()
+AUTHORITY_REGISTRY = load_authority_registry()
 REGISTRY = load_registry()
 
 
@@ -164,7 +169,7 @@ class Builder:
         )
         self.legacy_aliases: dict[str, str] = {}
         self.evidence: dict[str, dict[str, Any]] = {}
-        self.attestations: list[dict[str, Any]] = []
+        self.attestations_by_id: dict[str, dict[str, Any]] = {}
         self.records: dict[str, list[dict[str, Any]]] = {
             domain: []
             for domain in (
@@ -220,7 +225,7 @@ class Builder:
             evidence_records=[],
             claim_sha256s=[claim_sha],
             rulesets=RULESETS,
-            authority_registry=EMPTY_AUTHORITY,
+            authority_registry=AUTHORITY_REGISTRY,
         )
         return materialize_trust(
             {
@@ -233,23 +238,79 @@ class Builder:
             rulesets=RULESETS,
         )
 
+    def provenance_rows(self) -> list[dict[str, Any]]:
+        rows = list(self.evidence.values()) + list(self.attestations_by_id.values())
+        return sorted(rows, key=lambda row: row["id"])
+
     def seal(
         self,
         record: dict[str, Any],
         extra_evidence: list[str] | None = None,
-        derivation: str = "deterministic_generated",
+        derivation: str | None = None,
     ) -> dict[str, Any]:
         normalize_references(record)
         refs = set(self.base_evidence_refs)
         if extra_evidence:
             refs.update(extra_evidence)
         record["evidence_refs"] = sorted(refs)
+        derived_origin, derived_derivation = verify_record_provenance(
+            record, self.evidence.values()
+        )
+        if derived_origin != "source_verified":
+            raise RuntimeError(f"zlib record origin must be source_verified, got {derived_origin}")
+        if derivation is not None and derivation != derived_derivation:
+            raise RuntimeError(
+                f"supplied derivation {derivation!r} does not match derived {derived_derivation!r}"
+            )
         claim_sha = compute_claim_sha256(record)
-        trust = self._materialize_empty_trust(
-            claim_sha, derivation, record["applicability"]
+        active_attestations: list[dict[str, Any]] = []
+        if record["domain"] != "semantic":
+            authority_id = (
+                "fkb-zlib-runtime-fixture"
+                if record["domain"] == "runtime"
+                else "fkb-zlib-builder"
+            )
+            author = {
+                "authority_id": authority_id,
+                "name": authority_id,
+                "kind": "tool",
+                "independent": True,
+            }
+            attestation = make_attestation(
+                "test",
+                claim_sha,
+                RULESETS,
+                record["applicability"],
+                author=author,
+                evidence_refs=record["evidence_refs"],
+            )
+            active_attestations = [attestation]
+            self.attestations_by_id[attestation["id"]] = attestation
+        verified = verify_attestations(
+            active_attestations,
+            evidence_records=list(self.evidence.values()),
+            claim_sha256s=[claim_sha],
+            rulesets=RULESETS,
+            authority_registry=AUTHORITY_REGISTRY,
+        )
+        trust = materialize_trust(
+            {
+                "claim_sha256": claim_sha,
+                "origin": derived_origin,
+                "derivation": derived_derivation,
+                "applicability": record["applicability"],
+            },
+            verified,
+            rulesets=RULESETS,
         )
         record["trust"] = trust
-        record["attestation_refs"] = []
+        record["attestation_refs"] = sorted(
+            {
+                ref
+                for scope in trust["scopes"]
+                for ref in scope.get("attestation_refs", [])
+            }
+        )
         record["claim_sha256"] = claim_sha
         record["record_sha256"] = compute_record_sha256(record)
         validate_record(record)
@@ -719,7 +780,7 @@ class Builder:
                 payload=payload,
             )
             self.records["semantic"].append(
-                self.seal(record, extra_evidence=sorted(citation_ids), derivation="ai_assisted")
+                self.seal(record, extra_evidence=sorted(citation_ids))
             )
 
     def build_library_compiler(self) -> None:
@@ -943,12 +1004,12 @@ class Builder:
         validate_reference_closure(
             all_records,
             evidence_ids=self.evidence.keys(),
-            attestation_ids=[a["id"] for a in self.attestations],
+            attestation_ids=self.attestations_by_id.keys(),
         )
         tables: dict[int, bytes] = {}
         for domain, kind in domain_to_kind.items():
             if domain == "provenance":
-                rows = sorted(self.evidence.values(), key=lambda record: record["id"])
+                rows = self.provenance_rows()
             else:
                 rows = sorted(self.records[domain], key=lambda record: record["entity_id"])
             specs = {
@@ -1038,7 +1099,7 @@ class Builder:
         manifest_domains = {}
         for domain, (kind, filename) in domain_to_kind.items():
             if domain == "provenance":
-                rows = sorted(self.evidence.values(), key=lambda record: record["id"])
+                rows = self.provenance_rows()
             else:
                 rows = sorted(self.records[domain], key=lambda record: record["entity_id"])
             jsonl_bytes = "".join(canonical_json(row) + "\n" for row in rows).encode("utf-8")

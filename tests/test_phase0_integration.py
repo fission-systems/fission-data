@@ -30,6 +30,7 @@ from kb_identity import (  # noqa: E402
     typedef_id,
 )
 from kb_provenance import (  # noqa: E402
+    derive_derivation,
     make_attestation,
     make_evidence,
     verify_attestations,
@@ -89,6 +90,7 @@ def finalize_record(record, evidence_records, all_claims=None):
     """Attach verified provenance, materialized trust and both hashes."""
 
     normalize_references(record)
+    derived_derivation = derive_derivation(record)
     if record["domain"] == "semantic":
         for fact in record["payload"].get("facts", []):
             fact_claim = fact_claim_sha256(
@@ -107,7 +109,7 @@ def finalize_record(record, evidence_records, all_claims=None):
                 {
                     "claim_sha256": fact_claim,
                     "origin": "source_verified",
-                    "derivation": "deterministic_generated",
+                    "derivation": derived_derivation,
                     "applicability": {"languages": ["c"], "targets": [TARGET]},
                 },
                 verified_fact,
@@ -135,7 +137,7 @@ def finalize_record(record, evidence_records, all_claims=None):
         {
             "claim_sha256": claim_sha,
             "origin": "source_verified",
-            "derivation": "deterministic_generated",
+            "derivation": derived_derivation,
             "applicability": record["applicability"],
         },
         verified,

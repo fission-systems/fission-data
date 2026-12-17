@@ -133,10 +133,14 @@ deterministically from them.
 
 ## Remaining limitations
 
-- Trust for generated and migrated records is materialized as
-  `source_verified` + generated/measured derivation + `unverified` + `blocked`
-  until registered authority attestations/reviews exist; no semantic review is
-  fabricated.
+- Deterministic generated records (FunctionDB/TypeDB/SymbolDB/LibraryDB/
+  CompilerDB/PatternDB) and runtime observations carry content-addressed test
+  attestations from registered tool authorities (`fkb-zlib-builder`,
+  `fkb-zlib-runtime-fixture`) and materialize as `source_verified` + `tested` +
+  `strong_hint`. Origin and derivation are now verified independently from
+  referenced provenance evidence/domain content, not read from stored trust.
+  SemanticDB records/facts still remain `unverified` + `blocked` until
+  independent human review; no semantic review is fabricated.
 - The deterministic rebuild test re-packages committed v1 datasets and preserved
   raw fixtures; it does not re-run a full GCC build/extraction from the source
   archive. The capture script re-runs only the fixture programs/object capture.

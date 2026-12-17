@@ -8,10 +8,10 @@ repository = "https://github.com/fission-systems/fission-data"
 description = "Reference Rust reader for Fission Knowledge Base FPK2 containers, generations, canonical hashing and trust projections"
 
 [dependencies]
-flate2 = "=1.1.2"
-serde = { version = "=1.0.228", features = ["derive"] }
-serde_json = "=1.0.157"
-sha2 = "=0.10.9"
+flate2 = "1.1"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.10"
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -1,0 +1,61 @@
+# Collection recipes reference the existing authoritative source/provenance catalogs.
+# Candidates are nominations, not approved source pins or releasable data.
+schema_version = 1
+
+[[recipe]]
+id = "zlib-linux-x86_64-gcc"
+adapter = "zlib-v2"
+language = "c"
+library = "zlib"
+version = "1.3.1"
+source = "zlib-1.3.1"
+platform = "linux-x86_64"
+compiler = "gcc"
+compiler_version = "13.3.0"
+optimizations = ["O0", "O2", "Os"]
+semantic_build = "semantics/zlib/1.3.1"
+
+[recipe.target]
+architecture = "x86_64"
+os = "linux"
+binary_format = "elf"
+endianness = "little"
+pointer_width = 64
+data_model = "LP64"
+abi_ref = "abi:sysv-amd64"
+
+[[candidate]]
+language = "c"
+library = "lz4"
+
+[[candidate]]
+language = "c"
+library = "zstd"
+
+[[candidate]]
+language = "c"
+library = "sqlite"
+
+[[candidate]]
+language = "cpp"
+library = "fmt"
+
+[[candidate]]
+language = "cpp"
+library = "libstdc++"
+
+[[candidate]]
+language = "rust"
+library = "std"
+
+[[candidate]]
+language = "rust"
+library = "serde"
+
+[[candidate]]
+language = "go"
+library = "runtime"
+
+[[candidate]]
+language = "go"
+library = "encoding"

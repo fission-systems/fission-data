@@ -109,6 +109,41 @@ def fetch_source_archive(source: dict, dest: Path, cache_dir: Path) -> None:
     print(f"fetched {archive_name}")
 
 
+def select_sources(document: dict, source_ids: list[str] | None,
+                   source_kinds: list[str] | None) -> list[dict]:
+    rows = document["source"]
+    by_id = {}
+    for source in rows:
+        source_id = source["id"]
+        if source_id in by_id:
+            raise ValueError(f"duplicate source id {source_id!r}")
+        by_id[source_id] = source
+    if source_ids is not None:
+        if len(source_ids) != len(set(source_ids)):
+            raise ValueError("duplicate source selector")
+        missing = set(source_ids) - by_id.keys()
+        if missing:
+            raise ValueError(f"unknown source ids: {sorted(missing)}")
+    selected = [
+        source for source in rows
+        if (source_ids is None or source["id"] in source_ids)
+        and (source_kinds is None or source["kind"] in source_kinds)
+    ]
+    if source_ids is not None and set(source_ids) != {s["id"] for s in selected}:
+        raise ValueError("source kind filter excludes a requested source")
+    names = set()
+    for source in selected:
+        if source["kind"] != "source-archive":
+            raise ValueError(f"unknown source kind {source['kind']!r}")
+        name = source["archive_url"].rsplit("/", 1)[-1]
+        if not name or name in {".", ".."} or "\\" in name:
+            raise ValueError("invalid source archive filename")
+        if name in names:
+            raise ValueError(f"duplicate selected archive filename {name!r}")
+        names.add(name)
+    return selected
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -135,14 +170,18 @@ def main() -> int:
         default=None,
         help="fetch only sources of this kind (repeatable), e.g. source-archive",
     )
+    parser.add_argument(
+        "--source-id",
+        action="append",
+        help="fetch only the explicitly selected source id (repeatable)",
+    )
     args = parser.parse_args()
 
     document = load_toml(args.root / "catalog" / "sources.toml")
-    selected_sources = [
-        source
-        for source in document["source"]
-        if args.source_kind is None or source["kind"] in args.source_kind
-    ]
+    try:
+        selected_sources = select_sources(document, args.source_id, args.source_kind)
+    except ValueError as error:
+        parser.error(str(error))
     dest = args.dest.resolve()
     cache_dir = (
         args.archive_cache.resolve()

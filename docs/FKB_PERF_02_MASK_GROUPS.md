@@ -7,8 +7,8 @@ before any format work.
 
 - Results of `identify_function_bytes` are unchanged.
 - A lookup now hashes the input once per distinct relocation mask among the
-  implementations of the input's size (`1 + M_n` hashes), instead of once
-  per candidate (`1 + C_n`).
+  implementations of the input's size, instead of once per candidate. That is
+  at most `1 + M_n` hashes instead of up to `1 + C_n`.
 - On the synthetic generations, `C_n` grows with the corpus and `M_n` does
   not. The p50 of an occupied-bucket miss stays at 4–6 µs from 10k to 60k
   implementations; before the change it was 0.2–1.2 ms.
@@ -90,13 +90,18 @@ These follow from the data, not from timing.
 - `M_n` is the number of distinct masks among them.
 - Means are weighted by implementation, because misses are sampled by
   implementation.
+- Every lookup hashes the input once for the raw digest.
+  - Before: one more hash per candidate with a valid mask.
+  - After: one more hash per distinct non-empty mask. An empty mask reuses
+    the raw digest. 187 of zlib's 419 implementations have no relocations, so
+    their mask is empty.
 
 | Generation | Implementations | Mean `C_n` | Max `C_n` | Mean `M_n` | Max `M_n` | Hashes before → after |
 |---|---:|---:|---:|---:|---:|---|
-| zlib | 419 | 2.3 | 8 | 1.54 | 5 | 3.3 → 2.5 |
-| 10k | 10,056 | 55.6 | 192 | 1.54 | 5 | 56.6 → 2.5 |
-| 30k | 30,168 | 166.9 | 576 | 1.54 | 5 | 167.9 → 2.5 |
-| 60k | 59,917 | 331.4 | 1,144 | 1.54 | 5 | 332.4 → 2.5 |
+| zlib | 419 | 2.3 | 8 | 1.54 | 5 | 3.3 → 1.9 |
+| 10k | 10,056 | 55.6 | 192 | 1.54 | 5 | 56.6 → 1.9 |
+| 30k | 30,168 | 166.9 | 576 | 1.54 | 5 | 167.9 → 1.9 |
+| 60k | 59,917 | 331.4 | 1,144 | 1.54 | 5 | 332.4 → 1.9 |
 
 The synthetic generations replicate zlib's implementations together with
 their relocation lists. `M_n` is therefore zlib's distribution at every

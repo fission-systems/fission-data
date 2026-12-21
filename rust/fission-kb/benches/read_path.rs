@@ -775,26 +775,42 @@ fn queries_mode(directory: &Path, budget: Duration) -> BenchResult<Value> {
     };
     let sizes: BTreeSet<u64> = buckets.keys().copied().collect();
     // Distinct relocation masks per size (`M_n`). An occupied-bucket miss
-    // hashes the input 1 + C_n times with a per-candidate scan and 1 + M_n
-    // times with mask groups (FPK3 spec, section 10.2). Misses are sampled
-    // by implementation, so both means are weighted by implementation.
+    // hashes the input once for the raw digest, plus:
+    // - per-candidate scan: once per candidate with a valid mask;
+    // - mask groups (FPK3 spec, section 10.2): once per distinct non-empty
+    //   mask, because an empty mask reuses the raw digest.
+    // Misses are sampled by implementation, so means are weighted by
+    // implementation.
     let mut masks: BTreeMap<u64, BTreeSet<&Mask>> = BTreeMap::new();
+    let mut normalizable: BTreeMap<u64, usize> = BTreeMap::new();
     for info in &impls {
         let entry = masks.entry(info.size).or_default();
         if let Some(mask) = &info.mask {
             entry.insert(mask);
+            *normalizable.entry(info.size).or_default() += 1;
         }
     }
     let max_masks = masks.values().map(BTreeSet::len).max().unwrap_or(0);
-    let weighted_masks = if impls.is_empty() {
-        0.0
-    } else {
-        masks
-            .iter()
-            .map(|(size, set)| (buckets[size] * set.len()) as f64)
-            .sum::<f64>()
-            / impls.len() as f64
+    let weighted_mean = |count: &dyn Fn(u64) -> usize| {
+        if impls.is_empty() {
+            0.0
+        } else {
+            buckets
+                .iter()
+                .map(|(size, members)| (members * count(*size)) as f64)
+                .sum::<f64>()
+                / impls.len() as f64
+        }
     };
+    let weighted_masks = weighted_mean(&|size| masks.get(&size).map_or(0, BTreeSet::len));
+    let scan_hashes =
+        1.0 + weighted_mean(&|size| normalizable.get(&size).copied().unwrap_or_default());
+    let group_hashes = 1.0
+        + weighted_mean(&|size| {
+            masks
+                .get(&size)
+                .map_or(0, |set| set.iter().filter(|mask| !mask.is_empty()).count())
+        });
 
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     let impl_indexes: Vec<usize> = (0..impls.len()).collect();
@@ -974,8 +990,8 @@ fn queries_mode(directory: &Path, budget: Duration) -> BenchResult<Value> {
             "impl_weighted_mean_masks": weighted_masks,
         },
         "hashes_per_occupied_miss": {
-            "per_candidate_scan": 1.0 + weighted_bucket,
-            "mask_groups": 1.0 + weighted_masks,
+            "per_candidate_scan": scan_hashes,
+            "mask_groups": group_hashes,
         },
         "aggregates_returned": aggregate_count,
         "byte_probes": {"raw": raw_probes.len(), "linked": linked_probes.len()},

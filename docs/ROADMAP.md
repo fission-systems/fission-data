@@ -118,6 +118,40 @@ per-area status is in [`STATUS.md`](STATUS.md).
       (started on the Fission side: the `fission-knowledge` resolver consumer)
 - [ ] Phase 6 — 1.0.0 acceptance and the `fkb-1.0.0` release
 
+FKB ships once, as `fkb-1.0.0`; no intermediate FKB release is published.
+Release blockers (section 13 of the design):
+
+- [ ] Language coverage: real records in all nine domains for C, C++, Rust
+      and Go (only C/zlib exists today)
+- [ ] SemanticDB review: independently reviewed facts for every language cell
+      (no reviewed facts yet; round r1 is prepared, not done)
+- [ ] Phase 0 remainder: distribution manifest and coverage ledger schemas;
+      fix FPK kinds 23–29 after the Fission namespace audit
+- [ ] Fission installer/reader prerequisites: `tar.zst` (including Windows
+      without system `tar.exe` zstd), generation manifest verification,
+      generation activation and rollback, FPK2/envelope v2 readers for all
+      kinds
+- [ ] Release rehearsal: build the release archives in CI without tagging
+      and run Fission's install, activation and rollback against them, so the
+      first public release is not the first run of the pipeline
+
+### Toolchain track
+
+The CompilerDB build matrix comes first: every language pack's FunctionDB
+implementations, TypeDB layouts and RuntimeDB observations reference its
+builds, and toolchain-detection patterns are derived from it.
+
+- [ ] Pin toolchains for 1.0.0: Clang (C++, next to GCC), rustc, Go gc; add
+      their images and digests to `catalog/sources.toml`
+- [ ] Generate CompilerDB descriptor and build records for each pinned
+      toolchain and optimization variant
+- [ ] PatternDB metadata-tier toolchain detection for GCC, Clang, rustc and
+      gc, with positive and negative fixtures from the build matrix
+      (matches target CompilerDB `compiler` descriptors, which
+      `tools/kb_references.py` accepts; builds stay rejected)
+- [ ] After 1.0.0: PatternDB code-generation-tier toolchain detection for
+      stripped binaries, with measured false-positive rates
+
 ## Format notes
 
 - FPK stays the Fission runtime format.

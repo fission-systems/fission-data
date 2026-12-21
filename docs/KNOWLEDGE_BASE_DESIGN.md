@@ -177,7 +177,7 @@ LibraryDB ──> CompilerDB ──> FunctionDB <──reports── SymbolDB
     │              └──> TypeDB ────┘  └──> SemanticDB
     │                     ▲  │               ▲
     │                     │  └───────────────┘
-    └──────────────> PatternDB ──candidate matches──> FunctionDB / SymbolDB / TypeDB / LibraryDB
+    └──────────────> PatternDB ──candidate matches──> FunctionDB / SymbolDB / TypeDB / LibraryDB / CompilerDB compiler
                            ▲
 RuntimeDB ──executes──> CompilerDB build + LibraryDB variant + fixture digest
 ```
@@ -207,8 +207,11 @@ Generation/ownership rules (must be a DAG at the release gate):
 - SemanticDB references SymbolDB entities, FunctionDB definitions/instances,
   TypeDB structural types/prototypes and CompilerDB build conditions.
 - PatternDB references evidence, fixtures and positive/negative entities; its
-  matches may target FunctionDB/SymbolDB/TypeDB/LibraryDB but never create a
-  canonical identity.
+  matches may target FunctionDB/SymbolDB/TypeDB/LibraryDB entities and
+  CompilerDB `compiler` descriptors but never create a canonical identity.
+  Toolchain-detection patterns target a compiler descriptor (family and
+  version line), never a CompilerDB `build`: a detection nominates which
+  toolchain produced an unknown binary, not which pinned build did.
 - RuntimeDB references FunctionDB implementations, CompilerDB builds,
   LibraryDB variants and fixtures; it does not reference SemanticDB claims as
   proof of an observation (evidence links go through ProvenanceDB).
@@ -793,7 +796,7 @@ TypeDB.symbol_refs                   -> SymbolDB symbol
 TypeDB.layout.applicability          -> CompilerDB ABI/build + layout ruleset version
 SemanticDB.references                -> FunctionDB fninst/fndef/fnimpl, TypeDB typedef/typeinst, SymbolDB symbol
 RuntimeDB.function_ref/build_ref     -> FunctionDB fnimpl + CompilerDB build
-PatternDB.validation.matches[*]      -> FunctionDB/SymbolDB/TypeDB/LibraryDB entity
+PatternDB.validation.matches[*]      -> FunctionDB/SymbolDB/TypeDB/LibraryDB entity or CompilerDB compiler (never build)
 SymbolDB symdef/syminst links        -> FunctionDB fndef/fninst, TypeDB typedef/typeinst
 Legacy aliases (function:/type:)     -> dataset-scoped v2 entity via compat/legacy-alias FPK table
 All library_ref                      -> LibraryDB library (profile-conditional)
@@ -1002,6 +1005,19 @@ Collection rules:
 - PatternDB patterns include producer, applicability, positive and negative
   fixture refs, and false-positive/false-negative reports. A match is a
   candidate; FunctionDB identity remains authoritative.
+- Toolchain-detection patterns come in two tiers. **Metadata patterns** read
+  producer metadata that survives linking (for example ELF `.comment`
+  producer strings, the Go build-info blob and `pclntab` header, Rust
+  mangling scheme and version strings, the MSVC Rich header); they are
+  near-deterministic when present. **Code-generation patterns** read
+  instruction-level idioms (prologue/epilogue shapes, CRT start-up code,
+  switch-table layout, stack-protector sequences, alignment padding) and
+  still apply to stripped binaries, but are probabilistic and must report
+  false-positive rates. Positive and negative fixtures for both tiers come
+  from the pinned CompilerDB build matrix only, never from FreshBench
+  corpora. FKB 1.0.0 requires the metadata tier for its toolchains (section
+  13); the code-generation tier is added in later MINOR releases without
+  changing the PatternDB contract.
 - Validation stages are separate jobs: static contract validation (schemas,
   JCS hashes, ordering, FPK equivalence, references, licenses, forbidden
   authored trust fields), deterministic rebuild equality for static generated
@@ -1584,7 +1600,7 @@ facts without changing the public release unit.
 | RuntimeDB | Legal scenario execution observations | Same | Same | Same |
 | CompilerDB | GCC build identity, flags, target, ABI, reproducibility fingerprint | GCC and Clang builds (ABI/compiler distinction demonstrated) | rustc build identity, version, target, layout ruleset | gc build identity, Go version, target, runtime metadata ruleset |
 | LibraryDB | zlib 1.3.1 package/variant/public surface | Minimal STL/library fixture identity and license binding | `core`/`alloc`/`std` component identities and versions | Standard library package identities and versions |
-| PatternDB | Validated C idiom/function-start pattern with positive/negative fixtures | Vtable/RTTI recognition patterns with evidence | Rust niche/trait-object/drop patterns | Go runtime/pclntab/interface patterns |
+| PatternDB | Validated C idiom/function-start pattern with positive/negative fixtures; GCC metadata toolchain detection | Vtable/RTTI recognition patterns with evidence; GCC vs Clang metadata toolchain detection | Rust niche/trait-object/drop patterns; rustc metadata toolchain detection | Go runtime/pclntab/interface patterns; gc metadata toolchain detection |
 | SymbolDB | C symbols reconciled with headers/ELF | Itanium mangling/demangling with definition/instance relations | Rust v0 mangling/demangling and generic instances | Go symbol table/pclntab names and methods |
 
 Every cell requires real records generated from pinned fixtures/toolchains or

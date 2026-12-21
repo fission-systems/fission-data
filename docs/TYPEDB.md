@@ -84,4 +84,9 @@ Fission's `PathConfig` resolves `types_dir` from an explicit resource root
 decompiler consumes prototypes as function-signature hints for
 FunctionDB-identified functions (after user/DWARF signatures, before inferred
 hints) and named struct/union records as aggregate field-name hints after
-binary debug info.
+binary debug info. On the zlib fixture binaries the prototype hints take
+effect, but typedefs render with wrong underlying types and no struct field
+names appear yet (Fission
+[#2758](https://github.com/fission-systems/Fission/issues/2758),
+[#2759](https://github.com/fission-systems/Fission/issues/2759); see
+[`FISSION_INTEGRATION.md`](FISSION_INTEGRATION.md)).

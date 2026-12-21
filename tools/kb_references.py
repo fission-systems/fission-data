@@ -42,7 +42,15 @@ SCALAR_PAYLOAD_FIELDS = {
     "plan_ref",
 }
 LIST_PAYLOAD_FIELDS = set(PAYLOAD_FIELD_RULES) - SCALAR_PAYLOAD_FIELDS
-PATTERN_TARGET_DOMAINS = {"function", "symbol", "type", "library"}
+# Pattern matches only nominate candidates. Toolchain-detection patterns may
+# target a CompilerDB compiler descriptor, never a specific build.
+PATTERN_TARGET_KINDS: dict[str, set[str] | None] = {
+    "function": None,
+    "symbol": None,
+    "type": None,
+    "library": None,
+    "compiler": {"compiler"},
+}
 
 
 def _ensure_sorted_unique_strings(value: Any, field: str) -> list[str]:
@@ -200,10 +208,18 @@ def validate_reference_closure(
                 payload["targets"], f"record {entity_id} payload.targets"
             ):
                 check_typed("payload.targets", ref, None, None)
-                target_domain = index.get(ref, ("", ""))[0]
-                if ref in index and target_domain not in PATTERN_TARGET_DOMAINS:
+                if ref not in index:
+                    continue
+                target_domain, target_kind = index[ref]
+                if target_domain not in PATTERN_TARGET_KINDS:
                     raise ReferenceError(
                         f"record {entity_id}: payload.targets -> {ref} has unsupported domain {target_domain}"
+                    )
+                allowed_kinds = PATTERN_TARGET_KINDS[target_domain]
+                if allowed_kinds is not None and target_kind not in allowed_kinds:
+                    raise ReferenceError(
+                        f"record {entity_id}: payload.targets -> {ref} has unsupported kind "
+                        f"{target_domain}/{target_kind}"
                     )
 
         if "references" not in payload:

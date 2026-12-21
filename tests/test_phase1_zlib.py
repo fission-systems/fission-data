@@ -25,6 +25,7 @@ from kb_extractors import extractors_for_kind  # noqa: E402
 from kb_provenance import verify_evidence  # noqa: E402
 from kb_references import (  # noqa: E402
     ReferenceError,
+    normalize_references,
     validate_legacy_aliases,
     validate_reference_closure,
 )
@@ -518,6 +519,39 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
             validate_reference_closure(
                 mutated, evidence_ids=evidence_ids, attestation_ids=attestation_ids
             )
+
+    def test_pattern_targets_allow_compiler_descriptors_only(self):
+        dataset = self.datasets["O2"]
+        envelope_records = dataset["envelope_records"]
+        evidence_ids = dataset["evidence_ids"]
+        attestation_ids = {row["id"] for row in dataset["attestation_rows"]}
+        compiler_rows = dataset["rows"][25]
+        descriptor = next(r["entity_id"] for r in compiler_rows if r["record_kind"] == "compiler")
+        build = next(r["entity_id"] for r in compiler_rows if r["record_kind"] == "build")
+        runtime = dataset["rows"][27][0]["entity_id"]
+
+        def with_targets(targets: list[str]) -> list[dict]:
+            pattern = copy.deepcopy(dataset["rows"][28][0])
+            pattern["payload"]["targets"] = sorted(targets)
+            normalize_references(pattern)
+            return [
+                pattern if r["entity_id"] == pattern["entity_id"] else r
+                for r in envelope_records
+            ]
+
+        validate_reference_closure(
+            with_targets([descriptor]),
+            evidence_ids=evidence_ids,
+            attestation_ids=attestation_ids,
+        )
+        for rejected in (build, runtime):
+            with self.subTest(target=rejected):
+                with self.assertRaises(ReferenceError):
+                    validate_reference_closure(
+                        with_targets([rejected]),
+                        evidence_ids=evidence_ids,
+                        attestation_ids=attestation_ids,
+                    )
 
     def test_legacy_alias_validator_rejects_inconsistent_mappings(self):
         dataset = self.datasets["O2"]

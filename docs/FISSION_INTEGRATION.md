@@ -40,9 +40,20 @@ The first FunctionDB and TypeDB consumer paths are implemented in Fission:
   FunctionDB-identified functions and library call targets. User and debug
   signatures retain precedence; TypeDB fills missing parameter names/types,
   return type and variadic arity before inferred/structural hints. Named
-  TypeDB struct/union records are overlaid as aggregate field-name hints
-  after binary DWARF/PDB inferred types, so they can recover field names for
-  pointer parameters typed from a prototype such as `z_stream *`.
+  TypeDB struct/union records are passed to the decompiler as aggregate
+  field-name hints after binary DWARF/PDB inferred types, intended to recover
+  field names for pointer parameters typed from a prototype such as
+  `z_stream *`.
+- Known gaps, measured on Fission `16f167215` with the stripped zlib fixture
+  binaries (same output from the legacy TypeDB and FKB v2 paths):
+  - typedefs render with wrong underlying types (`Bytef` as
+    `unsigned long long`, `uLong` as `long long`, `z_streamp` as
+    `long long *`) although the TypeDB records are correct
+    ([Fission #2758](https://github.com/fission-systems/Fission/issues/2758));
+  - no `z_stream` field name appears in any output, so the aggregate
+    field-name hints have no visible effect yet; member accesses still render
+    as indexing or byte offsets
+    ([Fission #2759](https://github.com/fission-systems/Fission/issues/2759)).
 
 Packaging remains separate: FunctionDB and TypeDB are released together in the
 `functiondb-*` archive under `signatures/functions` and `signatures/types`,
@@ -147,10 +158,11 @@ A Fission consumer needs to:
    trees without changing the FID archive layout.
 2. **Reader** — done: Fission-side readers open FPK kind `20` and kind `21`
    tables and resolve symbols, prototypes and named aggregates.
-3. **Matching and type recovery** — done: FunctionDB identifies library code
-   and restores names; TypeDB supplies prototype hints and aggregate
-   field-name hints during decompilation, keeping user and debug info
-   authoritative.
+3. **Matching and type recovery** — partly done: FunctionDB identifies
+   library code and restores names, and TypeDB supplies prototype hints
+   during decompilation, keeping user and debug info authoritative. Typedef
+   rendering and aggregate field-name recovery do not work yet (Fission
+   #2758, #2759).
 4. **Accuracy evaluation** — done for the pinned zlib builds: FunctionDB
    effectiveness and TypeDB C `_Static_assert` layout checks run in independent
    CI jobs (`functiondb-effectiveness` and `typedb-accuracy`), with their JSON
@@ -162,7 +174,10 @@ A Fission consumer needs to:
 The `tests/test_typedb.py` extractor tests cover DWARF alignment provenance,
 canonical structural hashing, schema validity and duplicate merging. The
 Fission TypeDB reader and hint conversions have unit tests; `decomp` receives
-the same prototypes and struct hints as any other signature source.
+the same prototypes and struct hints as any other signature source. No
+end-to-end check yet asserts that struct field names appear in decompiled
+output; the `typedb-accuracy` job checks layouts against the compiler, not
+Fission's rendering.
 
 ## Non-goals here
 

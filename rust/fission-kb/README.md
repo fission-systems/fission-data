@@ -35,3 +35,9 @@ cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test --locked
 ```
+
+`benches/read_path.rs` is a read-path baseline binary (`harness = false`).
+Plain `cargo bench` runs a short phase and query benchmark on the committed
+zlib generation; `benchmarks/fkb_read_path.py` drives the full per-process
+memory and latency measurements described in
+`docs/FKB_PERFORMANCE_BASELINE.md`.

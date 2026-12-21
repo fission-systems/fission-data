@@ -1,0 +1,954 @@
+//! Read-path baseline benchmark for FPK2 shards and logical generations.
+//!
+//! A plain `harness = false` binary so that each measurement can run in its
+//! own process: peak RSS is measured from outside (for example with
+//! `/usr/bin/time -l`), and retained RSS is sampled from inside with
+//! `ps -o rss=` and, on macOS, live heap bytes with `heap <pid>` (no
+//! allocator hooks; the crate forbids `unsafe`).
+//!
+//! The driver is `benchmarks/fkb_read_path.py`; direct use:
+//!
+//! ```sh
+//! cargo bench -p fission-kb --bench read_path -- open <generation-dir>
+//! ```
+//!
+//! Modes (each prints one JSON object on stdout):
+//!
+//! - `noop`: process baseline.
+//! - `open DIR`: `KnowledgeResolver::open` once.
+//! - `generation DIR`: `GenerationReader::load` only.
+//! - `shards DIR`: `ShardReader::load` for every shard, kept alive.
+//! - `shards-jsonl-only DIR`: the JSONL half of every shard load (read,
+//!   SHA-256, canonical parse, entity map), without the FPK2 half.
+//! - `verified DIR`: `VerifiedGeneration::load`.
+//! - `phases DIR [--repeat N]`: in-process time breakdown of the open path.
+//! - `queries DIR [--budget-ms N]`: warm query latency after one open.
+//!
+//! Memory modes accept `--heap` to also report live malloc bytes after the
+//! load, read with the macOS `heap` tool. Without a mode (plain
+//! `cargo bench`), a short phase and query run uses the committed zlib
+//! generation.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::hint::black_box;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
+
+use fission_kb::canonical::{canonical_json, parse_canonical_json, sha256_hex};
+use fission_kb::fpk2::Fpk2Reader;
+use fission_kb::generation::{
+    GenerationManifest, GenerationReader, ShardReader, VerifiedGeneration,
+};
+use fission_kb::resolver::{FunctionFingerprint, KnowledgeResolver};
+use fission_kb::target::{ConsumerContext, TargetContext};
+use fission_kb::trust::validate_trust_projection;
+use serde_json::{json, Map, Value};
+
+type BenchResult<T> = Result<T, Box<dyn std::error::Error>>;
+
+const SAMPLE_SIZE: usize = 512;
+const MAX_CALLS_PER_QUERY: usize = 200_000;
+
+/// Resident set size of this process in KiB, sampled with `ps`.
+fn rss_kib() -> Option<u64> {
+    let output = Command::new("ps")
+        .args(["-o", "rss=", "-p", &std::process::id().to_string()])
+        .output()
+        .ok()?;
+    String::from_utf8(output.stdout).ok()?.trim().parse().ok()
+}
+
+fn ms(duration: Duration) -> f64 {
+    duration.as_secs_f64() * 1000.0
+}
+
+/// Deterministic xorshift64* generator (no external RNG dependency).
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.0 = x;
+        x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+
+    fn below(&mut self, bound: usize) -> usize {
+        // Bound is small; modulo bias is irrelevant for benchmark sampling.
+        (self.next() % bound as u64) as usize
+    }
+
+    fn bytes(&mut self, len: usize) -> Vec<u8> {
+        (0..len).map(|_| (self.next() >> 56) as u8).collect()
+    }
+}
+
+fn sample<T: Clone>(items: &[T], count: usize, rng: &mut Rng) -> Vec<T> {
+    if items.is_empty() {
+        return Vec::new();
+    }
+    (0..count)
+        .map(|_| items[rng.below(items.len())].clone())
+        .collect()
+}
+
+fn shard_directories(directory: &Path) -> BenchResult<Vec<PathBuf>> {
+    let manifest: GenerationManifest =
+        serde_json::from_slice(&std::fs::read(directory.join("generation.json"))?)?;
+    Ok(manifest
+        .shards
+        .iter()
+        .map(|shard| directory.join(&shard.locator.path))
+        .collect())
+}
+
+/// Live malloc bytes and allocation count of this process, read with the
+/// macOS `heap` tool (`All zones: N nodes (B bytes)`). `None` elsewhere.
+fn live_heap() -> Option<(u64, u64)> {
+    let output = Command::new("heap")
+        .arg(std::process::id().to_string())
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let line = text
+        .lines()
+        .find(|line| line.starts_with("All zones:") && line.ends_with("bytes)"))?;
+    let mut numbers = line
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .map(str::parse::<u64>);
+    let nodes = numbers.next()?.ok()?;
+    let bytes = numbers.next()?.ok()?;
+    Some((nodes, bytes))
+}
+
+fn memory_mode(mode: &str, directory: &Path, with_heap: bool) -> BenchResult<Value> {
+    let rss_before = rss_kib();
+    let started = Instant::now();
+    let mut report = Map::new();
+    // Keep the loaded structure alive until RSS has been sampled.
+    let keep: Box<dyn std::any::Any> = match mode {
+        "noop" => Box::new(()),
+        "open" => {
+            let resolver = KnowledgeResolver::open(directory)?;
+            report.insert(
+                "entities".into(),
+                json!(resolver.generation().generation().entities().count()),
+            );
+            Box::new(resolver)
+        }
+        "generation" => Box::new(GenerationReader::load(directory)?),
+        "verified" => Box::new(VerifiedGeneration::load(directory)?),
+        "shards" => {
+            let mut shards = Vec::new();
+            for shard_dir in shard_directories(directory)? {
+                shards.push(ShardReader::load(&shard_dir)?);
+            }
+            Box::new(shards)
+        }
+        "shards-jsonl-only" => {
+            let mut shards = Vec::new();
+            for shard_dir in shard_directories(directory)? {
+                shards.push(load_shard_jsonl_only(&shard_dir)?);
+            }
+            Box::new(shards)
+        }
+        other => return Err(format!("unknown mode {other:?}").into()),
+    };
+    let elapsed = started.elapsed();
+    let rss_after = rss_kib();
+    if with_heap {
+        let heap = live_heap();
+        report.insert(
+            "live_heap_bytes".into(),
+            json!(heap.map(|(_, bytes)| bytes)),
+        );
+        report.insert(
+            "live_heap_allocations".into(),
+            json!(heap.map(|(nodes, _)| nodes)),
+        );
+    }
+    drop(keep);
+    report.insert("mode".into(), json!(mode));
+    report.insert("elapsed_ms".into(), json!(ms(elapsed)));
+    report.insert("rss_before_kib".into(), json!(rss_before));
+    report.insert("rss_after_kib".into(), json!(rss_after));
+    Ok(Value::Object(report))
+}
+
+/// Canonical JSONL parse mirroring `generation.rs` (line copy + `Value`).
+fn canonical_jsonl_rows(bytes: &[u8]) -> BenchResult<Vec<(String, Value)>> {
+    let text = std::str::from_utf8(bytes)?;
+    let mut rows = Vec::new();
+    for line in text.split('\n') {
+        if line.is_empty() {
+            continue;
+        }
+        rows.push((line.to_owned(), parse_canonical_json(line.as_bytes())?));
+    }
+    Ok(rows)
+}
+
+/// Canonical JSONL parse mirroring `GenerationReader::load` (values only).
+fn canonical_lines(bytes: &[u8]) -> BenchResult<Vec<Value>> {
+    let text = std::str::from_utf8(bytes)?;
+    let mut values = Vec::new();
+    for line in text.split('\n') {
+        if !line.is_empty() {
+            values.push(parse_canonical_json(line.as_bytes())?);
+        }
+    }
+    Ok(values)
+}
+
+/// The JSONL half of `ShardReader::load`: no FPK2 read, decode or compare.
+fn load_shard_jsonl_only(directory: &Path) -> BenchResult<BTreeMap<String, Value>> {
+    let manifest: Value = serde_json::from_slice(&std::fs::read(directory.join("dataset.json"))?)?;
+    let mut records = BTreeMap::new();
+    let domains = manifest["domains"]
+        .as_object()
+        .ok_or("dataset.json domains missing")?;
+    for (domain, info) in domains {
+        let jsonl = info["jsonl"].as_str().ok_or("domain jsonl missing")?;
+        let bytes = std::fs::read(directory.join(jsonl))?;
+        if sha256_hex(&bytes) != info["jsonl_sha256"].as_str().unwrap_or_default() {
+            return Err(format!("{jsonl}: digest mismatch").into());
+        }
+        let rows = canonical_jsonl_rows(&bytes)?;
+        if domain == "provenance" {
+            continue;
+        }
+        for (_, value) in rows {
+            let entity_id = value["entity_id"]
+                .as_str()
+                .ok_or("record missing entity_id")?
+                .to_owned();
+            records.insert(entity_id, value);
+        }
+    }
+    Ok(records)
+}
+
+/// Accumulates named phase timings over repeats and reports medians.
+#[derive(Default)]
+struct Phases {
+    samples: BTreeMap<String, Vec<f64>>,
+}
+
+impl Phases {
+    fn add(&mut self, name: &str, duration: Duration) {
+        self.samples
+            .entry(name.to_owned())
+            .or_default()
+            .push(ms(duration));
+    }
+
+    fn time<T>(&mut self, name: &str, run: impl FnOnce() -> T) -> T {
+        let started = Instant::now();
+        let value = run();
+        self.add(name, started.elapsed());
+        value
+    }
+
+    fn medians(&self) -> Value {
+        let mut out = Map::new();
+        for (name, values) in &self.samples {
+            // Per-table shard samples are reported summed per open instead.
+            if name.starts_with("shards.") || name == "total.shard_reader_load_one" {
+                continue;
+            }
+            let mut sorted = values.clone();
+            sorted.sort_by(f64::total_cmp);
+            out.insert(name.clone(), json!(sorted[sorted.len() / 2]));
+        }
+        Value::Object(out)
+    }
+}
+
+/// One repeat of the open-path breakdown using the crate's public API.
+fn phase_breakdown(directory: &Path, phases: &mut Phases) -> BenchResult<()> {
+    // Logical generation: manifest, entity and alias index.
+    let manifest_bytes = phases.time("generation.manifest_read", || {
+        std::fs::read(directory.join("generation.json"))
+    })?;
+    let manifest: GenerationManifest = phases.time("generation.manifest_parse_sha256", || {
+        black_box(sha256_hex(&manifest_bytes));
+        serde_json::from_slice(&manifest_bytes)
+    })?;
+    for (label, file) in [
+        ("entities", &manifest.files.entities.path),
+        ("aliases", &manifest.files.aliases.path),
+    ] {
+        let bytes = phases.time(&format!("generation.{label}_read"), || {
+            std::fs::read(directory.join(file))
+        })?;
+        phases.time(&format!("generation.{label}_sha256"), || {
+            black_box(sha256_hex(&bytes))
+        });
+        let values = phases.time(&format!("generation.{label}_parse"), || {
+            canonical_lines(&bytes)
+        })?;
+        let array = phases.time(&format!("generation.{label}_clone_for_jcs"), || {
+            Value::Array(values.clone())
+        });
+        // `jcs_sha256` = canonical serialization followed by SHA-256.
+        let canonical = phases.time(&format!("generation.{label}_jcs_serialize"), || {
+            canonical_json(&array)
+        })?;
+        phases.time(&format!("generation.{label}_jcs_hash"), || {
+            black_box(sha256_hex(canonical.as_bytes()))
+        });
+        drop(canonical);
+        drop(array);
+        if label == "entities" {
+            phases.time("generation.entities_trust_projection", || {
+                values.iter().try_for_each(validate_trust_projection)
+            })?;
+            // Return the map so it is dropped after the timer stops:
+            // `GenerationReader::load` keeps it, so its drop is not part of load.
+            let map = phases.time("generation.entities_map_clone_insert", || {
+                let map: BTreeMap<String, Value> = values
+                    .iter()
+                    .map(|value| {
+                        (
+                            value["entity_id"].as_str().unwrap_or_default().to_owned(),
+                            value.clone(),
+                        )
+                    })
+                    .collect();
+                black_box(map)
+            });
+            drop(map);
+        }
+    }
+    let generation = phases.time("total.generation_reader_load", || {
+        GenerationReader::load(directory)
+    })?;
+    drop(generation);
+
+    // Physical shards: the same steps `ShardReader::load` performs per table.
+    let mut shards = Vec::new();
+    for shard_dir in shard_directories(directory)? {
+        let dataset: Value =
+            serde_json::from_slice(&std::fs::read(shard_dir.join("dataset.json"))?)?;
+        let mut tables: Vec<Value> = dataset["domains"]
+            .as_object()
+            .map(|domains| domains.values().cloned().collect())
+            .unwrap_or_default();
+        if let Some(compatibility) = dataset.get("compatibility") {
+            tables.push(compatibility.clone());
+        }
+        for info in &tables {
+            let jsonl = info["jsonl"].as_str().ok_or("jsonl missing")?;
+            let fpk = info["fpk"].as_str().ok_or("fpk missing")?;
+            let jsonl_bytes =
+                phases.time("shards.jsonl_read", || std::fs::read(shard_dir.join(jsonl)))?;
+            phases.time("shards.jsonl_sha256", || {
+                black_box(sha256_hex(&jsonl_bytes))
+            });
+            let rows = phases.time("shards.jsonl_parse", || canonical_jsonl_rows(&jsonl_bytes))?;
+            let fpk_bytes =
+                phases.time("shards.fpk_read", || std::fs::read(shard_dir.join(fpk)))?;
+            phases.time("shards.fpk_sha256", || black_box(sha256_hex(&fpk_bytes)));
+            let mut reader = phases.time("shards.fpk_open", || Fpk2Reader::open(&fpk_bytes))?;
+            phases.time("shards.fpk_validate_deep", || reader.validate_deep())?;
+            let decoded = phases.time("shards.fpk_collect_rows", || reader.collect_rows())?;
+            phases.time("shards.fpk_rows_compare", || {
+                black_box(
+                    decoded.len() == rows.len()
+                        && decoded
+                            .iter()
+                            .zip(&rows)
+                            .all(|(left, (right, _))| left == right),
+                )
+            });
+        }
+    }
+    for shard_dir in shard_directories(directory)? {
+        let started = Instant::now();
+        shards.push(ShardReader::load(&shard_dir)?);
+        phases.add("total.shard_reader_load_one", started.elapsed());
+    }
+    drop(shards);
+
+    let verified = phases.time("total.verified_generation_load", || {
+        VerifiedGeneration::load(directory)
+    })?;
+    drop(verified);
+    let resolver = phases.time("total.knowledge_resolver_open", || {
+        KnowledgeResolver::open(directory)
+    })?;
+    drop(resolver);
+    Ok(())
+}
+
+fn sum_phase_runs(phases: &Phases, name: &str, repeats: usize) -> Option<f64> {
+    // Per-table/per-shard samples are accumulated; fold them back to one open.
+    let values = phases.samples.get(name)?;
+    let per_open = values.len() / repeats.max(1);
+    let mut totals: Vec<f64> = values
+        .chunks(per_open.max(1))
+        .map(|chunk| chunk.iter().sum())
+        .collect();
+    totals.sort_by(f64::total_cmp);
+    Some(totals[totals.len() / 2])
+}
+
+fn phases_mode(directory: &Path, repeats: usize) -> BenchResult<Value> {
+    let mut phases = Phases::default();
+    for _ in 0..repeats {
+        phase_breakdown(directory, &mut phases)?;
+    }
+    let mut per_open = Map::new();
+    for name in phases.samples.keys() {
+        if name.starts_with("shards.") || name == "total.shard_reader_load_one" {
+            let key = name.replace("total.shard_reader_load_one", "total.shard_reader_load_all");
+            per_open.insert(key, json!(sum_phase_runs(&phases, name, repeats)));
+        }
+    }
+    Ok(json!({
+        "mode": "phases",
+        "repeats": repeats,
+        "median_ms": phases.medians(),
+        "shards_summed_median_ms": per_open,
+    }))
+}
+
+/// Index maps mirroring every field of `ResolverIndex` in `src/resolver.rs`.
+/// The fields are only built, never read: the benchmark times construction.
+#[derive(Default)]
+#[allow(dead_code)]
+struct IndexMaps {
+    function_impls: Vec<String>,
+    function_impls_by_size: BTreeMap<u64, Vec<String>>,
+    structural_by_name: BTreeMap<String, Vec<String>>,
+    aggregate_structural_ids: Vec<String>,
+    layouts_by_type_ref: BTreeMap<String, Vec<String>>,
+    semantic_by_symbol: BTreeMap<String, Vec<String>>,
+    symbols_by_name: BTreeMap<String, Vec<String>>,
+    toolchain_patterns: Vec<String>,
+    runtime_observations: Vec<String>,
+}
+
+fn string_array(payload: &Value, field: &str) -> Vec<String> {
+    payload[field]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The same loop as `ResolverIndex::build`, which is private.
+fn index_build_equivalent(generation: &GenerationReader) -> IndexMaps {
+    let mut index = IndexMaps::default();
+    for (entity_id, entity) in generation.entities() {
+        let payload = &entity["payload"];
+        match (entity["domain"].as_str(), entity["record_kind"].as_str()) {
+            (Some("function"), Some("implementation")) => {
+                index.function_impls.push(entity_id.clone());
+                if let Some(size) = payload["size"].as_u64() {
+                    index
+                        .function_impls_by_size
+                        .entry(size)
+                        .or_default()
+                        .push(entity_id.clone());
+                }
+            }
+            (Some("type"), Some("structural")) => {
+                if payload.is_null() {
+                    continue;
+                }
+                let kind = payload["kind"].as_str().unwrap_or_default().to_owned();
+                let qualified_name = payload["qualified_name"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                let mut names = string_array(payload, "names");
+                if !qualified_name.is_empty() {
+                    names.push(qualified_name);
+                }
+                names.sort();
+                names.dedup();
+                for name in names {
+                    index
+                        .structural_by_name
+                        .entry(name)
+                        .or_default()
+                        .push(entity_id.clone());
+                }
+                if matches!(kind.as_str(), "struct" | "union") {
+                    index.aggregate_structural_ids.push(entity_id.clone());
+                }
+            }
+            (Some("type"), Some("layout")) => {
+                if let Some(type_ref) = payload["type_ref"].as_str() {
+                    index
+                        .layouts_by_type_ref
+                        .entry(type_ref.to_owned())
+                        .or_default()
+                        .push(entity_id.clone());
+                }
+            }
+            (Some("semantic"), Some("record")) => {
+                if let Some(symbol) = payload["symbol"].as_str() {
+                    index
+                        .semantic_by_symbol
+                        .entry(symbol.to_owned())
+                        .or_default()
+                        .push(entity_id.clone());
+                }
+            }
+            (Some("symbol"), Some("symbol")) => {
+                if let Some(name) = payload["canonical_name"].as_str() {
+                    index
+                        .symbols_by_name
+                        .entry(name.to_owned())
+                        .or_default()
+                        .push(entity_id.clone());
+                }
+            }
+            (Some("pattern"), Some("rule")) => {
+                if payload["pattern_kind"].as_str() == Some("toolchain-metadata") {
+                    index.toolchain_patterns.push(entity_id.clone());
+                }
+            }
+            (Some("runtime"), Some("observation")) => {
+                index.runtime_observations.push(entity_id.clone());
+            }
+            _ => {}
+        }
+    }
+    index.function_impls.sort();
+    index.function_impls.dedup();
+    for ids in index
+        .function_impls_by_size
+        .values_mut()
+        .chain(index.structural_by_name.values_mut())
+        .chain(index.layouts_by_type_ref.values_mut())
+    {
+        ids.sort();
+        ids.dedup();
+    }
+    index
+}
+
+struct ImplInfo {
+    size: u64,
+    code_sha256: Option<String>,
+    normalized_code_sha256: Option<String>,
+}
+
+struct LatencyReport {
+    calls: usize,
+    hits: usize,
+    total: Duration,
+    samples_ns: Vec<u64>,
+}
+
+impl LatencyReport {
+    fn to_json(&self, queries: usize) -> Value {
+        let mut sorted = self.samples_ns.clone();
+        sorted.sort_unstable();
+        let pick = |q: f64| -> u64 {
+            if sorted.is_empty() {
+                return 0;
+            }
+            let index = ((sorted.len() as f64 - 1.0) * q).round() as usize;
+            sorted[index]
+        };
+        let mean = if sorted.is_empty() {
+            0.0
+        } else {
+            sorted.iter().sum::<u64>() as f64 / sorted.len() as f64
+        };
+        json!({
+            "distinct_queries": queries,
+            "calls": self.calls,
+            "hit_calls": self.hits,
+            "p50_us": pick(0.50) as f64 / 1000.0,
+            "p99_us": pick(0.99) as f64 / 1000.0,
+            "max_us": pick(1.0) as f64 / 1000.0,
+            "mean_us": mean / 1000.0,
+            "throughput_per_s": self.calls as f64 / self.total.as_secs_f64().max(f64::EPSILON),
+        })
+    }
+}
+
+/// Whether every input of a query is expected to hit or to miss.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Expect {
+    Hit,
+    Miss,
+}
+
+/// Run `query` cyclically over `inputs` until the time budget is spent.
+///
+/// The untimed warm-up pass checks every input against `expect`, so a
+/// matching regression fails the run instead of making it look faster.
+fn measure<T>(
+    name: &str,
+    inputs: &[T],
+    budget: Duration,
+    expect: Expect,
+    mut query: impl FnMut(&T) -> bool,
+) -> BenchResult<LatencyReport> {
+    let mut report = LatencyReport {
+        calls: 0,
+        hits: 0,
+        total: Duration::ZERO,
+        samples_ns: Vec::new(),
+    };
+    if inputs.is_empty() {
+        return Ok(report);
+    }
+    // Warm-up pass, untimed: verify the expected outcome of every input.
+    for (index, input) in inputs.iter().enumerate() {
+        let hit = black_box(query(input));
+        if hit != (expect == Expect::Hit) {
+            let wanted = if expect == Expect::Hit { "hit" } else { "miss" };
+            return Err(format!("{name}: input {index} did not {wanted} during warm-up").into());
+        }
+    }
+    let started = Instant::now();
+    while report.calls < MAX_CALLS_PER_QUERY
+        && (report.calls < inputs.len() || started.elapsed() < budget)
+    {
+        let input = &inputs[report.calls % inputs.len()];
+        let call = Instant::now();
+        let hit = query(input);
+        report.samples_ns.push(call.elapsed().as_nanos() as u64);
+        report.calls += 1;
+        report.hits += usize::from(hit);
+    }
+    report.total = started.elapsed();
+    Ok(report)
+}
+
+fn queries_mode(directory: &Path, budget: Duration) -> BenchResult<Value> {
+    let started = Instant::now();
+    let resolver = KnowledgeResolver::open(directory)?;
+    let open_ms = ms(started.elapsed());
+    let generation = resolver.generation().generation();
+    // `ResolverIndex::build` is private; time the same loop over the same
+    // entities (median of 5) to isolate the index-build share of open.
+    let mut index_runs: Vec<f64> = (0..5)
+        .map(|_| {
+            let started = Instant::now();
+            let index = black_box(index_build_equivalent(generation));
+            let elapsed = ms(started.elapsed());
+            drop(index);
+            elapsed
+        })
+        .collect();
+    index_runs.sort_by(f64::total_cmp);
+    let index_build_ms = index_runs[index_runs.len() / 2];
+
+    let mut impls = Vec::new();
+    let mut type_names = Vec::new();
+    let mut prototype_names = Vec::new();
+    let mut target = None;
+    let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
+    for (_, entity) in generation.entities() {
+        let domain = entity["domain"].as_str().unwrap_or_default();
+        let record_kind = entity["record_kind"].as_str().unwrap_or_default();
+        *kinds.entry(format!("{domain}/{record_kind}")).or_default() += 1;
+        let payload = &entity["payload"];
+        match (domain, record_kind) {
+            ("function", "implementation") => {
+                if target.is_none() {
+                    target = Some(TargetContext::from_value(
+                        &entity["applicability"]["targets"][0],
+                    )?);
+                }
+                if let Some(size) = payload["size"].as_u64() {
+                    impls.push(ImplInfo {
+                        size,
+                        code_sha256: payload["code_sha256"].as_str().map(str::to_owned),
+                        normalized_code_sha256: payload["normalized_code_sha256"]
+                            .as_str()
+                            .map(str::to_owned),
+                    });
+                }
+            }
+            ("type", "structural") => {
+                if let Some(name) = payload["qualified_name"].as_str() {
+                    if payload["kind"] == "prototype" {
+                        prototype_names.push(name.to_owned());
+                    } else {
+                        type_names.push(name.to_owned());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let context = ConsumerContext::new("c", target.ok_or("no function implementations")?);
+
+    // Size-bucket occupancy as seen by identify_function(_bytes).
+    let mut buckets: BTreeMap<u64, usize> = BTreeMap::new();
+    for info in &impls {
+        *buckets.entry(info.size).or_default() += 1;
+    }
+    let max_bucket = buckets.values().copied().max().unwrap_or(0);
+    let weighted_bucket = if impls.is_empty() {
+        0.0
+    } else {
+        buckets.values().map(|n| (n * n) as f64).sum::<f64>() / impls.len() as f64
+    };
+    let sizes: BTreeSet<u64> = buckets.keys().copied().collect();
+
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    let impl_indexes: Vec<usize> = (0..impls.len()).collect();
+    let sampled_impls = sample(&impl_indexes, SAMPLE_SIZE, &mut rng);
+    let fingerprints: Vec<FunctionFingerprint> = sampled_impls
+        .iter()
+        .map(|&index| FunctionFingerprint {
+            code_sha256: impls[index].code_sha256.clone(),
+            normalized_code_sha256: impls[index].normalized_code_sha256.clone(),
+            size: Some(impls[index].size),
+            symbol: None,
+        })
+        .collect();
+    let occupied_misses: Vec<Vec<u8>> = sampled_impls
+        .iter()
+        .map(|&index| rng.bytes(impls[index].size as usize))
+        .collect();
+    let max_size = sizes.iter().next_back().copied().unwrap_or(0);
+    let empty_misses: Vec<Vec<u8>> = (1..=max_size + SAMPLE_SIZE as u64 + 1)
+        .filter(|size| !sizes.contains(size))
+        .take(SAMPLE_SIZE)
+        .map(|size| rng.bytes(size as usize))
+        .collect();
+    let sampled_types = sample(&type_names, SAMPLE_SIZE, &mut rng);
+    let sampled_prototypes = sample(&prototype_names, SAMPLE_SIZE, &mut rng);
+    let missing_types: Vec<String> = (0..SAMPLE_SIZE)
+        .map(|index| format!("fkb_bench_missing_type_{index}"))
+        .collect();
+
+    // Synthetic generations carry byte probes for byte-level hits.
+    let mut raw_probes = Vec::new();
+    let mut linked_probes = Vec::new();
+    let probes_path = directory.join("bench-probes.json");
+    if probes_path.exists() {
+        let probes: Value = serde_json::from_slice(&std::fs::read(&probes_path)?)?;
+        for probe in probes["function_bytes"].as_array().into_iter().flatten() {
+            let entity_id = probe["entity_id"].as_str().unwrap_or_default().to_owned();
+            let raw = decode_hex(probe["raw_hex"].as_str().unwrap_or_default())?;
+            raw_probes.push((raw, entity_id.clone()));
+            if probe["has_relocations"].as_bool() == Some(true) {
+                let linked = decode_hex(probe["linked_hex"].as_str().unwrap_or_default())?;
+                linked_probes.push((linked, entity_id));
+            }
+        }
+    }
+
+    let expect_entity = |matches: &[fission_kb::resolver::FunctionMatch], entity: &str| {
+        matches
+            .iter()
+            .any(|candidate| candidate.entity_id == entity)
+    };
+    let mut results = Map::new();
+    results.insert(
+        "identify_function_hit".into(),
+        measure(
+            "identify_function_hit",
+            &fingerprints,
+            budget,
+            Expect::Hit,
+            |fingerprint| {
+                !black_box(resolver.identify_function(fingerprint, &context).unwrap()).is_empty()
+            },
+        )?
+        .to_json(fingerprints.len()),
+    );
+    results.insert(
+        "identify_function_bytes_hit_raw".into(),
+        measure(
+            "identify_function_bytes_hit_raw",
+            &raw_probes,
+            budget,
+            Expect::Hit,
+            |(bytes, entity)| {
+                let matches = resolver.identify_function_bytes(bytes, &context).unwrap();
+                expect_entity(black_box(&matches), entity)
+            },
+        )?
+        .to_json(raw_probes.len()),
+    );
+    results.insert(
+        "identify_function_bytes_hit_linked".into(),
+        measure(
+            "identify_function_bytes_hit_linked",
+            &linked_probes,
+            budget,
+            Expect::Hit,
+            |(bytes, entity)| {
+                let matches = resolver.identify_function_bytes(bytes, &context).unwrap();
+                expect_entity(black_box(&matches), entity)
+            },
+        )?
+        .to_json(linked_probes.len()),
+    );
+    results.insert(
+        "identify_function_bytes_miss_occupied_bucket".into(),
+        measure(
+            "identify_function_bytes_miss_occupied_bucket",
+            &occupied_misses,
+            budget,
+            Expect::Miss,
+            |bytes| {
+                !black_box(resolver.identify_function_bytes(bytes, &context).unwrap()).is_empty()
+            },
+        )?
+        .to_json(occupied_misses.len()),
+    );
+    results.insert(
+        "identify_function_bytes_miss_empty_bucket".into(),
+        measure(
+            "identify_function_bytes_miss_empty_bucket",
+            &empty_misses,
+            budget,
+            Expect::Miss,
+            |bytes| {
+                !black_box(resolver.identify_function_bytes(bytes, &context).unwrap()).is_empty()
+            },
+        )?
+        .to_json(empty_misses.len()),
+    );
+    results.insert(
+        "resolve_type_hit".into(),
+        measure(
+            "resolve_type_hit",
+            &sampled_types,
+            budget,
+            Expect::Hit,
+            |name| black_box(resolver.resolve_type(name, &context).unwrap()).is_some(),
+        )?
+        .to_json(sampled_types.len()),
+    );
+    results.insert(
+        "resolve_type_miss".into(),
+        measure(
+            "resolve_type_miss",
+            &missing_types,
+            budget,
+            Expect::Miss,
+            |name| black_box(resolver.resolve_type(name, &context).unwrap()).is_some(),
+        )?
+        .to_json(missing_types.len()),
+    );
+    results.insert(
+        "resolve_prototype_hit".into(),
+        measure(
+            "resolve_prototype_hit",
+            &sampled_prototypes,
+            budget,
+            Expect::Hit,
+            |name| black_box(resolver.resolve_prototype(name, &context).unwrap()).is_some(),
+        )?
+        .to_json(sampled_prototypes.len()),
+    );
+    let mut aggregate_count = 0;
+    results.insert(
+        "resolve_aggregates".into(),
+        measure("resolve_aggregates", &[()], budget, Expect::Hit, |()| {
+            let aggregates = resolver.resolve_aggregates(&context).unwrap();
+            aggregate_count = aggregates.len();
+            !black_box(aggregates).is_empty()
+        })?
+        .to_json(1),
+    );
+
+    Ok(json!({
+        "mode": "queries",
+        "open_ms": open_ms,
+        "index_build_equivalent_ms": index_build_ms,
+        "budget_ms": ms(budget),
+        "entity_kinds": kinds,
+        "function_impls": impls.len(),
+        "size_buckets": {
+            "distinct_sizes": buckets.len(),
+            "max_bucket": max_bucket,
+            "mean_bucket": if buckets.is_empty() { 0.0 } else { impls.len() as f64 / buckets.len() as f64 },
+            "impl_weighted_mean_bucket": weighted_bucket,
+        },
+        "aggregates_returned": aggregate_count,
+        "byte_probes": {"raw": raw_probes.len(), "linked": linked_probes.len()},
+        "queries": results,
+    }))
+}
+
+fn decode_hex(text: &str) -> BenchResult<Vec<u8>> {
+    if text.len() % 2 != 0 {
+        return Err("odd hex length".into());
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|index| u8::from_str_radix(&text[index..index + 2], 16).map_err(Into::into))
+        .collect()
+}
+
+fn usage() -> String {
+    "usage: read_path <noop|open|generation|shards|shards-jsonl-only|verified|phases|queries> \
+     [DIR] [--repeat N] [--budget-ms N] [--heap]"
+        .to_owned()
+}
+
+/// Committed real zlib generation, used when `cargo bench` runs without a mode.
+fn committed_generation() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0")
+}
+
+fn run() -> BenchResult<Value> {
+    // `cargo bench` appends `--bench`; ignore it.
+    let args: Vec<String> = std::env::args()
+        .skip(1)
+        .filter(|arg| arg != "--bench")
+        .collect();
+    let Some(mode) = args.first().map(String::as_str) else {
+        // Plain `cargo bench`: quick phase and query run on the committed data.
+        let directory = committed_generation();
+        return Ok(json!({
+            "generation": directory,
+            "phases": phases_mode(&directory, 3)?,
+            "queries": queries_mode(&directory, Duration::from_millis(200))?,
+        }));
+    };
+    let option = |name: &str, default: u64| -> BenchResult<u64> {
+        match args.iter().position(|arg| arg == name) {
+            Some(index) => Ok(args.get(index + 1).ok_or_else(usage)?.parse()?),
+            None => Ok(default),
+        }
+    };
+    if mode == "noop" {
+        return memory_mode(mode, Path::new("."), args.iter().any(|arg| arg == "--heap"));
+    }
+    let directory = PathBuf::from(args.get(1).ok_or_else(usage)?);
+    match mode {
+        "phases" => phases_mode(&directory, option("--repeat", 5)? as usize),
+        "queries" => queries_mode(
+            &directory,
+            Duration::from_millis(option("--budget-ms", 1000)?),
+        ),
+        _ => memory_mode(mode, &directory, args.iter().any(|arg| arg == "--heap")),
+    }
+}
+
+fn main() {
+    match run() {
+        Ok(report) => println!("{report}"),
+        Err(error) => {
+            eprintln!("read_path: {error}");
+            std::process::exit(1);
+        }
+    }
+}

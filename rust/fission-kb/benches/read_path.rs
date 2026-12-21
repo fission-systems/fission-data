@@ -307,7 +307,9 @@ fn phase_breakdown(directory: &Path, phases: &mut Phases) -> BenchResult<()> {
             phases.time("generation.entities_trust_projection", || {
                 values.iter().try_for_each(validate_trust_projection)
             })?;
-            phases.time("generation.entities_map_clone_insert", || {
+            // Return the map so it is dropped after the timer stops:
+            // `GenerationReader::load` keeps it, so its drop is not part of load.
+            let map = phases.time("generation.entities_map_clone_insert", || {
                 let map: BTreeMap<String, Value> = values
                     .iter()
                     .map(|value| {
@@ -317,8 +319,9 @@ fn phase_breakdown(directory: &Path, phases: &mut Phases) -> BenchResult<()> {
                         )
                     })
                     .collect();
-                black_box(map.len())
+                black_box(map)
             });
+            drop(map);
         }
     }
     let generation = phases.time("total.generation_reader_load", || {
@@ -414,75 +417,127 @@ fn phases_mode(directory: &Path, repeats: usize) -> BenchResult<Value> {
     }))
 }
 
-/// Index maps mirroring `ResolverIndex::build` in `src/resolver.rs`.
-type IndexMaps = (
-    Vec<String>,
-    BTreeMap<u64, Vec<String>>,
-    BTreeMap<String, Vec<String>>,
-    Vec<String>,
-    BTreeMap<String, Vec<String>>,
-);
+/// Index maps mirroring every field of `ResolverIndex` in `src/resolver.rs`.
+/// The fields are only built, never read: the benchmark times construction.
+#[derive(Default)]
+#[allow(dead_code)]
+struct IndexMaps {
+    function_impls: Vec<String>,
+    function_impls_by_size: BTreeMap<u64, Vec<String>>,
+    structural_by_name: BTreeMap<String, Vec<String>>,
+    aggregate_structural_ids: Vec<String>,
+    layouts_by_type_ref: BTreeMap<String, Vec<String>>,
+    semantic_by_symbol: BTreeMap<String, Vec<String>>,
+    symbols_by_name: BTreeMap<String, Vec<String>>,
+    toolchain_patterns: Vec<String>,
+    runtime_observations: Vec<String>,
+}
 
+fn string_array(payload: &Value, field: &str) -> Vec<String> {
+    payload[field]
+        .as_array()
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The same loop as `ResolverIndex::build`, which is private.
 fn index_build_equivalent(generation: &GenerationReader) -> IndexMaps {
-    let mut impls = Vec::new();
-    let mut by_size: BTreeMap<u64, Vec<String>> = BTreeMap::new();
-    let mut by_name: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut aggregates = Vec::new();
-    let mut layouts: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut index = IndexMaps::default();
     for (entity_id, entity) in generation.entities() {
         let payload = &entity["payload"];
         match (entity["domain"].as_str(), entity["record_kind"].as_str()) {
             (Some("function"), Some("implementation")) => {
-                impls.push(entity_id.clone());
+                index.function_impls.push(entity_id.clone());
                 if let Some(size) = payload["size"].as_u64() {
-                    by_size.entry(size).or_default().push(entity_id.clone());
+                    index
+                        .function_impls_by_size
+                        .entry(size)
+                        .or_default()
+                        .push(entity_id.clone());
                 }
             }
             (Some("type"), Some("structural")) => {
-                let mut names: Vec<String> = payload["names"]
-                    .as_array()
-                    .map(|items| {
-                        items
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .map(str::to_owned)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                if let Some(name) = payload["qualified_name"].as_str() {
-                    names.push(name.to_owned());
+                if payload.is_null() {
+                    continue;
+                }
+                let kind = payload["kind"].as_str().unwrap_or_default().to_owned();
+                let qualified_name = payload["qualified_name"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned();
+                let mut names = string_array(payload, "names");
+                if !qualified_name.is_empty() {
+                    names.push(qualified_name);
                 }
                 names.sort();
                 names.dedup();
                 for name in names {
-                    by_name.entry(name).or_default().push(entity_id.clone());
+                    index
+                        .structural_by_name
+                        .entry(name)
+                        .or_default()
+                        .push(entity_id.clone());
                 }
-                if matches!(payload["kind"].as_str(), Some("struct" | "union")) {
-                    aggregates.push(entity_id.clone());
+                if matches!(kind.as_str(), "struct" | "union") {
+                    index.aggregate_structural_ids.push(entity_id.clone());
                 }
             }
             (Some("type"), Some("layout")) => {
                 if let Some(type_ref) = payload["type_ref"].as_str() {
-                    layouts
+                    index
+                        .layouts_by_type_ref
                         .entry(type_ref.to_owned())
                         .or_default()
                         .push(entity_id.clone());
                 }
             }
+            (Some("semantic"), Some("record")) => {
+                if let Some(symbol) = payload["symbol"].as_str() {
+                    index
+                        .semantic_by_symbol
+                        .entry(symbol.to_owned())
+                        .or_default()
+                        .push(entity_id.clone());
+                }
+            }
+            (Some("symbol"), Some("symbol")) => {
+                if let Some(name) = payload["canonical_name"].as_str() {
+                    index
+                        .symbols_by_name
+                        .entry(name.to_owned())
+                        .or_default()
+                        .push(entity_id.clone());
+                }
+            }
+            (Some("pattern"), Some("rule")) => {
+                if payload["pattern_kind"].as_str() == Some("toolchain-metadata") {
+                    index.toolchain_patterns.push(entity_id.clone());
+                }
+            }
+            (Some("runtime"), Some("observation")) => {
+                index.runtime_observations.push(entity_id.clone());
+            }
             _ => {}
         }
     }
-    impls.sort();
-    impls.dedup();
-    for ids in by_size
+    index.function_impls.sort();
+    index.function_impls.dedup();
+    for ids in index
+        .function_impls_by_size
         .values_mut()
-        .chain(by_name.values_mut())
-        .chain(layouts.values_mut())
+        .chain(index.structural_by_name.values_mut())
+        .chain(index.layouts_by_type_ref.values_mut())
     {
         ids.sort();
         ids.dedup();
     }
-    (impls, by_size, by_name, aggregates, layouts)
+    index
 }
 
 struct ImplInfo {
@@ -527,8 +582,24 @@ impl LatencyReport {
     }
 }
 
+/// Whether every input of a query is expected to hit or to miss.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Expect {
+    Hit,
+    Miss,
+}
+
 /// Run `query` cyclically over `inputs` until the time budget is spent.
-fn measure<T>(inputs: &[T], budget: Duration, mut query: impl FnMut(&T) -> bool) -> LatencyReport {
+///
+/// The untimed warm-up pass checks every input against `expect`, so a
+/// matching regression fails the run instead of making it look faster.
+fn measure<T>(
+    name: &str,
+    inputs: &[T],
+    budget: Duration,
+    expect: Expect,
+    mut query: impl FnMut(&T) -> bool,
+) -> BenchResult<LatencyReport> {
     let mut report = LatencyReport {
         calls: 0,
         hits: 0,
@@ -536,11 +607,15 @@ fn measure<T>(inputs: &[T], budget: Duration, mut query: impl FnMut(&T) -> bool)
         samples_ns: Vec::new(),
     };
     if inputs.is_empty() {
-        return report;
+        return Ok(report);
     }
-    // Warm-up pass.
-    for input in inputs {
-        black_box(query(input));
+    // Warm-up pass, untimed: verify the expected outcome of every input.
+    for (index, input) in inputs.iter().enumerate() {
+        let hit = black_box(query(input));
+        if hit != (expect == Expect::Hit) {
+            let wanted = if expect == Expect::Hit { "hit" } else { "miss" };
+            return Err(format!("{name}: input {index} did not {wanted} during warm-up").into());
+        }
     }
     let started = Instant::now();
     while report.calls < MAX_CALLS_PER_QUERY
@@ -554,7 +629,7 @@ fn measure<T>(inputs: &[T], budget: Duration, mut query: impl FnMut(&T) -> bool)
         report.hits += usize::from(hit);
     }
     report.total = started.elapsed();
-    report
+    Ok(report)
 }
 
 fn queries_mode(directory: &Path, budget: Duration) -> BenchResult<Value> {
@@ -567,8 +642,10 @@ fn queries_mode(directory: &Path, budget: Duration) -> BenchResult<Value> {
     let mut index_runs: Vec<f64> = (0..5)
         .map(|_| {
             let started = Instant::now();
-            black_box(index_build_equivalent(generation));
-            ms(started.elapsed())
+            let index = black_box(index_build_equivalent(generation));
+            let elapsed = ms(started.elapsed());
+            drop(index);
+            elapsed
         })
         .collect();
     index_runs.sort_by(f64::total_cmp);
@@ -681,70 +758,112 @@ fn queries_mode(directory: &Path, budget: Duration) -> BenchResult<Value> {
     let mut results = Map::new();
     results.insert(
         "identify_function_hit".into(),
-        measure(&fingerprints, budget, |fingerprint| {
-            !black_box(resolver.identify_function(fingerprint, &context).unwrap()).is_empty()
-        })
+        measure(
+            "identify_function_hit",
+            &fingerprints,
+            budget,
+            Expect::Hit,
+            |fingerprint| {
+                !black_box(resolver.identify_function(fingerprint, &context).unwrap()).is_empty()
+            },
+        )?
         .to_json(fingerprints.len()),
     );
     results.insert(
         "identify_function_bytes_hit_raw".into(),
-        measure(&raw_probes, budget, |(bytes, entity)| {
-            let matches = resolver.identify_function_bytes(bytes, &context).unwrap();
-            expect_entity(black_box(&matches), entity)
-        })
+        measure(
+            "identify_function_bytes_hit_raw",
+            &raw_probes,
+            budget,
+            Expect::Hit,
+            |(bytes, entity)| {
+                let matches = resolver.identify_function_bytes(bytes, &context).unwrap();
+                expect_entity(black_box(&matches), entity)
+            },
+        )?
         .to_json(raw_probes.len()),
     );
     results.insert(
         "identify_function_bytes_hit_linked".into(),
-        measure(&linked_probes, budget, |(bytes, entity)| {
-            let matches = resolver.identify_function_bytes(bytes, &context).unwrap();
-            expect_entity(black_box(&matches), entity)
-        })
+        measure(
+            "identify_function_bytes_hit_linked",
+            &linked_probes,
+            budget,
+            Expect::Hit,
+            |(bytes, entity)| {
+                let matches = resolver.identify_function_bytes(bytes, &context).unwrap();
+                expect_entity(black_box(&matches), entity)
+            },
+        )?
         .to_json(linked_probes.len()),
     );
     results.insert(
         "identify_function_bytes_miss_occupied_bucket".into(),
-        measure(&occupied_misses, budget, |bytes| {
-            !black_box(resolver.identify_function_bytes(bytes, &context).unwrap()).is_empty()
-        })
+        measure(
+            "identify_function_bytes_miss_occupied_bucket",
+            &occupied_misses,
+            budget,
+            Expect::Miss,
+            |bytes| {
+                !black_box(resolver.identify_function_bytes(bytes, &context).unwrap()).is_empty()
+            },
+        )?
         .to_json(occupied_misses.len()),
     );
     results.insert(
         "identify_function_bytes_miss_empty_bucket".into(),
-        measure(&empty_misses, budget, |bytes| {
-            !black_box(resolver.identify_function_bytes(bytes, &context).unwrap()).is_empty()
-        })
+        measure(
+            "identify_function_bytes_miss_empty_bucket",
+            &empty_misses,
+            budget,
+            Expect::Miss,
+            |bytes| {
+                !black_box(resolver.identify_function_bytes(bytes, &context).unwrap()).is_empty()
+            },
+        )?
         .to_json(empty_misses.len()),
     );
     results.insert(
         "resolve_type_hit".into(),
-        measure(&sampled_types, budget, |name| {
-            black_box(resolver.resolve_type(name, &context).unwrap()).is_some()
-        })
+        measure(
+            "resolve_type_hit",
+            &sampled_types,
+            budget,
+            Expect::Hit,
+            |name| black_box(resolver.resolve_type(name, &context).unwrap()).is_some(),
+        )?
         .to_json(sampled_types.len()),
     );
     results.insert(
         "resolve_type_miss".into(),
-        measure(&missing_types, budget, |name| {
-            black_box(resolver.resolve_type(name, &context).unwrap()).is_some()
-        })
+        measure(
+            "resolve_type_miss",
+            &missing_types,
+            budget,
+            Expect::Miss,
+            |name| black_box(resolver.resolve_type(name, &context).unwrap()).is_some(),
+        )?
         .to_json(missing_types.len()),
     );
     results.insert(
         "resolve_prototype_hit".into(),
-        measure(&sampled_prototypes, budget, |name| {
-            black_box(resolver.resolve_prototype(name, &context).unwrap()).is_some()
-        })
+        measure(
+            "resolve_prototype_hit",
+            &sampled_prototypes,
+            budget,
+            Expect::Hit,
+            |name| black_box(resolver.resolve_prototype(name, &context).unwrap()).is_some(),
+        )?
         .to_json(sampled_prototypes.len()),
     );
     let mut aggregate_count = 0;
     results.insert(
         "resolve_aggregates".into(),
-        measure(&[()], budget, |()| {
+        measure("resolve_aggregates", &[()], budget, Expect::Hit, |()| {
             let aggregates = resolver.resolve_aggregates(&context).unwrap();
             aggregate_count = aggregates.len();
             !black_box(aggregates).is_empty()
-        })
+        })?
         .to_json(1),
     );
 

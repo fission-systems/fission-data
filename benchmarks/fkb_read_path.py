@@ -40,6 +40,28 @@ ROOT = Path(__file__).resolve().parent.parent
 MEMORY_MODES = ("noop", "generation", "shards-jsonl-only", "shards", "verified", "open")
 
 
+def check_query_outcomes(queries: dict[str, Any]) -> list[str]:
+    """Return a problem for every query whose hit count contradicts its name.
+
+    Queries named ``*_hit*`` must hit on every call and ``*_miss*`` must never
+    hit; ``resolve_aggregates`` must hit. A matching regression would
+    otherwise make a benchmark faster by returning nothing.
+    """
+    problems = []
+    for name, stats in sorted(queries.get("queries", {}).items()):
+        calls = stats.get("calls", 0)
+        hits = stats.get("hit_calls", 0)
+        if "_miss" in name:
+            expected = 0
+        elif "_hit" in name or name == "resolve_aggregates":
+            expected = calls
+        else:
+            continue
+        if hits != expected:
+            problems.append(f"{name}: {hits} of {calls} calls hit, expected {expected}")
+    return problems
+
+
 def _run(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
     return subprocess.run(command, check=True, text=True, capture_output=True, **kwargs)
 
@@ -254,6 +276,11 @@ def main() -> int:
                     ]
                 ).stdout
             )
+            problems = check_query_outcomes(entry["queries"])
+            if problems:
+                for problem in problems:
+                    print(f"error: {label}: {problem}", file=sys.stderr)
+                return 1
         entry["load_average_before_after"] = [list(load_before), list(os.getloadavg())]
         report["datasets"][label] = entry
         args.report.parent.mkdir(parents=True, exist_ok=True)

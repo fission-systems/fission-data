@@ -104,10 +104,18 @@ size-bucket occupancy grows exactly linearly with the replica count
 - **Queries**: one open, then each query set is warmed up once and run
   cyclically for a 1 s budget (or 200,000 calls); per-call latency with
   `Instant`, p50/p99 and throughput. Inputs are sampled with a fixed xorshift
-  seed (512 per set). Hits are checked (100% hit rate for every hit set; the
-  byte-probe hits must return the expected entity id). The resolver index is
-  private, so its build cost is timed by the same loop over the same entities
-  (`index_build_equivalent_ms`, median of 5).
+  seed (512 per set).
+  - **Hit and miss checks.** The untimed warm-up pass checks every input: a
+    hit set must hit on every input, with byte-probe hits returning the
+    expected entity id, and a miss set must never hit. Any mismatch fails
+    the run, and the driver also rejects a report whose hit counts
+    contradict a query's name. A matching regression therefore cannot make a
+    benchmark look faster by returning nothing.
+  - **Index build.** The resolver index is private, so its build cost is timed
+    by the same loop over the same entities, building all nine maps of
+    `ResolverIndex` (`index_build_equivalent_ms`, median of 5).
+  - **Timers.** Neither the index timer nor the phase timers count the time to
+    drop their results.
 
 On-disk bytes come from file sizes. All runs read files from a warm OS page
 cache (the benchmark reads the same files repeatedly; a cold-cache run needs
@@ -171,7 +179,7 @@ index-build timing); query latencies of the full run agree with it within
 | Live heap after open (MiB) | 72 | 1,717 | 5,150 | 10,230 |
 | Live heap allocations after open | 0.81 M | 19.4 M | 58.2 M | 115.6 M |
 | Live heap per entity (KiB) | 41.8 | 41.9 | 41.9 | 41.9 |
-| Resolver index build (equivalent loop) | 0.3 ms | 20.8 ms | 73.2 ms | 196.8 ms |
+| Resolver index build (equivalent loop) | 0.25 ms | 22.5 ms | 73.2 ms ‡ | 196.8 ms ‡ |
 
 Component loads (fresh process each; time median, peak footprint, live heap
 after load):
@@ -201,13 +209,64 @@ tables of all shards; percentage of `KnowledgeResolver::open` in brackets.
 | SHA-256 of JSONL/FPK2/index files (manifest digests) | 45 (17%) | 1,063 (16%) | 3,236 (13%) | 6,408 (12%) |
 | Entity/alias JCS digest: `Value` clone + canonical serialization | 23 (9%) | 562 (8%) | 2,206 (9%) | 5,162 (9%) |
 | Entity/alias JCS digest: SHA-256 of the serialized text | 15 (6%) | 366 (5%) | 1,178 (5%) | 2,485 (5%) |
-| Trust projection validation + entity map clone/insert | 20 (8%) | 481 (7%) | 2,416 (10%) | 5,182 (10%) |
+| Trust projection validation + entity map clone/insert † | 20 (8%) | 481 (7%) | 2,416 (10%) | 5,182 (10%) |
 | Raw file reads (warm page cache) | 3 (1%) | 91 (1%) | 443 (2%) | 767 (1%) |
-| Resolver index build (equivalent loop) | 0.3 (0%) | 21 (0%) | 73 (0%) | 197 (0%) |
+| Resolver index build (equivalent loop) | 0.25 (0%) | 22 (0%) | 73 ‡ (0%) | 197 ‡ (0%) |
 | Unattributed (cross-verification, shard record maps, noise) | 10 (4%) | 640 (9%) | 2,373 (9%) | 7,413 (14%) |
 | **`KnowledgeResolver::open`** | **258** | **6,753** | **25,011** | **54,546** |
 | `GenerationReader::load` | 108 | 2,659 | 9,626 | 22,122 |
 | `ShardReader::load`, all shards | 147 | 3,616 | 14,116 | 28,374 |
+
+† **Includes dropping the entity map.** In the original run the map
+clone/insert timer also counted the time to free the map. That inflated the
+step, and `GenerationReader::load` does not free the map at that point. See
+3.2.1 for the corrected zlib and 10k values. The 30k and 60k cells were not
+re-measured and overstate the step in the same way.
+
+‡ **Covers only five of the nine index maps.** The original equivalent loop
+built `function_impls`, `function_impls_by_size`, `structural_by_name`,
+`aggregate_structural_ids` and `layouts_by_type_ref`. It left out
+`semantic_by_symbol`, `symbols_by_name`, `toolchain_patterns` and
+`runtime_observations`, whose records are about 15% of the entities. The
+zlib and 10k cells are re-measured with all nine maps (3.2.1). The 30k and
+60k cells are from the original loop and were not re-measured.
+
+#### 3.2.1 Timer-fix re-measurement (zlib and 10k)
+
+The fix made three changes:
+- the map clone/insert and index-build timers stop before their results are
+  dropped;
+- the index loop builds all nine maps;
+- the query benchmark enforces hit and miss outcomes.
+
+zlib and 10k were then re-measured. To keep the inputs identical, the zlib
+generation was extracted from `a86605f`, and 10k was rebuilt from it with
+the same seed and block target. The rebuilt 10k has the same 41,967
+entities and 23,616 aliases, and passed `--validate`. The machine was again
+shared (1-minute load average 25–38), so whole-open times in this run are
+noisier than the original ones: `KnowledgeResolver::open` took 331 ms at
+zlib and 6,991 ms at 10k, against 258 ms and 6,753 ms originally.
+
+| Measurement (median, ms) | zlib before → after | 10k before → after |
+|---|---:|---:|
+| Entity map clone/insert, without dropping the map | 8.9 → 6.1 | 215.5 → 140.2 |
+| Trust projection validation (same run; unaffected, for scale) | 11.1 → 13.3 | 265.5 → 277.0 |
+| Resolver index build, all nine maps | 0.31 → 0.25 | 20.8 → 22.5 |
+
+**What changed:**
+- **Map clone/insert was overstated.** Dropping the map was about a third of
+  the old map clone/insert time: about 75 ms at 10k, roughly 1% of open. The
+  "trust projection validation + entity map clone/insert" share is therefore
+  about one percentage point lower than the † cells show (about 6–7% at zlib
+  and 10k).
+- **Index build is unchanged.** Building all nine maps costs the same as the
+  original five within noise. It stays at or below 0.4% of open, and the
+  conclusion in 4.1 does not change.
+- **Queries agree.** With hit and miss outcomes now enforced, every query set
+  passed at zlib and 10k. p50 latencies agreed with 3.4 within about 15%:
+  - `identify_function` hit: 11.8 → 11.8 µs at zlib, 40.9 → 39.1 µs at 10k;
+  - occupied-bucket miss: 3.0 → 3.4 µs at zlib, 77.5 → 72.0 µs at 10k;
+  - `resolve_aggregates`: 0.50 → 0.50 ms at zlib, 14.2 → 14.9 ms at 10k.
 
 ### 3.3 On-disk bytes per domain
 
@@ -299,7 +358,8 @@ Open time is spread over per-byte work that is repeated across encodings
 
 - Turning JSON text into `serde_json::Value` trees: 28% / 21%, and keeping
   them consistent costs another 7% / 10% (trust projection validation, cloning
-  every entity into the entity map) plus 8% / 9% for the JCS digest, which
+  every entity into the entity map; both figures include dropping the map,
+  about one percentage point at 10k, see 3.2.1) plus 8% / 9% for the JCS digest, which
   clones the whole entity `Vec<Value>` into a `Value::Array` and serializes it
   back to canonical text.
 - Decoding FPK2 only to compare it with the JSONL that was already parsed:
@@ -314,8 +374,8 @@ Open time is spread over per-byte work that is repeated across encodings
   60k at the measured 0.57 GB/s). In total ~28% / ~21%. Each FPK2 file is
   hashed three times per open.
 - Raw `std::fs::read` of all files: ~1–2% with a warm page cache.
-- Building the resolver index: ≤0.4%. Cross-verification is inside the
-  unattributed 9–14%.
+- Building the resolver index: ≤0.4% (re-measured with all nine maps at zlib
+  and 10k, 3.2.1). Cross-verification is inside the unattributed 9–14%.
 
 Scaling is linear to slightly super-linear: 6× the data (10k → 60k) costs
 7.6× the open time (8.1× in the phase run), partly from the `collect_rows`

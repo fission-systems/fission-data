@@ -98,6 +98,9 @@ pub struct ResolvedSemanticFact {
     pub certainty: String,
     pub value: Value,
     pub condition: Option<Value>,
+    /// Where the fact holds: inputs, platforms and the build conditions it
+    /// depends on (empty `build_conditions` means the default build).
+    pub scope: Value,
     pub trust: TrustDecision,
 }
 
@@ -946,6 +949,7 @@ impl KnowledgeResolver {
                         .get("condition")
                         .filter(|value| !value.is_null())
                         .cloned(),
+                    scope: fact.get("scope").cloned().unwrap_or(Value::Null),
                     fact_id,
                     trust: fact_trust,
                 });

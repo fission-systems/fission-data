@@ -69,6 +69,30 @@ fn semantic_facts_resolve_with_their_own_blocked_trust() {
 }
 
 #[test]
+fn semantic_facts_keep_their_build_scope() {
+    let semantics = resolver()
+        .resolve_semantics("get_crc_table", &context())
+        .unwrap()
+        .expect("get_crc_table semantic record");
+    let build_conditions = |fact: &fission_kb::resolver::ResolvedSemanticFact| -> Vec<String> {
+        fact.scope["build_conditions"]
+            .as_array()
+            .expect("scope.build_conditions")
+            .iter()
+            .map(|value| value.as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert!(semantics
+        .facts
+        .iter()
+        .any(|fact| build_conditions(fact).is_empty()));
+    assert!(semantics
+        .facts
+        .iter()
+        .any(|fact| build_conditions(fact) == ["zlib.dynamic_crc_table"]));
+}
+
+#[test]
 fn semantic_queries_respect_macros_unknown_symbols_and_targets() {
     let resolver = resolver();
     let macro_record = resolver

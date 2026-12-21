@@ -48,7 +48,22 @@ Packaging remains separate: FunctionDB and TypeDB are released together in the
 `functiondb-*` archive under `signatures/functions` and `signatures/types`,
 which Fission's installer handles through its existing `signatures/*` and
 `SHA256SUMS.*` rules. They are not yet pinned in Fission's `resources.lock`,
-which currently pins only the legacy `fid-1` archive.
+which currently pins only the legacy `fid-1` archive, as an optional resource
+that the default install skips.
+
+## FKB v2 consumer
+
+Fission's `fission-knowledge` crate depends on this repository's
+`rust/fission-kb` crate by git revision and wraps its `KnowledgeResolver`
+(Fission PR #2632). It loads a verified FKB generation from
+`FISSION_FKB_GENERATION`, so FKB v2 is opt-in and is not part of any installed
+resource yet. Function identification and type/prototype resolution return
+only candidates whose trust decision is usable for analysis. Fission PR #2648
+carries the resolver's knowledge provenance (generation manifest digest,
+original shard claims, evidence and attestation refs, trust decision) through
+`FactStore` into `decomp` JSON, and PR #2662 adds an opt-in
+(`FISSION_KNOWLEDGE_PROVENANCE_LEGACY=1`) to report legacy FunctionDB/TypeDB
+application records alongside it.
 
 ## Measured effectiveness
 

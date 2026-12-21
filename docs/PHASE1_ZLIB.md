@@ -147,5 +147,8 @@ deterministically from them.
 - Full language-pack type ASTs and v2 layout-hash recomputation are still
   planned; TypeDB structural identity currently uses the existing real v1
   structural hash plus qualified name.
-- Fission Rust consumer, FKB performance benchmarks and cross-language Rust
-  golden-vector tests remain follow-ups.
+- The reference Rust reader (`rust/fission-kb`) and cross-language Rust
+  golden-vector tests (`rust/fission-kb/tests/golden_vectors.rs`) are
+  implemented, and Fission consumes the resolver through its
+  `fission-knowledge` crate (Fission PRs #2632, #2648, #2662). Query
+  performance budgets from the design are not yet gated in this repository.

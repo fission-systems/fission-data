@@ -1,6 +1,10 @@
 # Fission Knowledge Base — integrated design
 
-Status: design specification for `fkb-1.0.0`. Not yet implemented.
+Status: design specification for `fkb-1.0.0`, partially implemented. The
+Phase 0 core contracts and the Phase 1 zlib slices are in this repository
+([`PHASE1_ZLIB.md`](PHASE1_ZLIB.md)); the C++, Rust and Go packs (Phases 2–4),
+packaging and the `fkb-*` release (Phases 5–6) are not implemented. See
+[`STATUS.md`](STATUS.md) for the status of each area.
 
 This document combines the earlier nine-database integration design with the
 multi-language Knowledge Base proposal. It defines the target architecture for

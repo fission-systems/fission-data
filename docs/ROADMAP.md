@@ -19,11 +19,13 @@ collection.
 - [x] Remove the Ghidra-derived legacy FID corpus, its rebuild pipeline,
       catalogs and CI from the main branch; keep the `fid-1` release published
 - [ ] Protect the `fid-1` tag and release from deletion (repository settings)
-- [ ] Fission: stop installing FID by default, keep it as an optional
-      resource from `fid-1`, keep the FID reader, and add regression tests for
-      environments without FID
-- [ ] Rename release tags from `functiondb-*` to a knowledge-base name
-      (for example `knowledge-*`) together with Fission's `resources.lock`
+- [x] Fission: stop installing FID by default and keep it as an optional
+      resource from `fid-1` (`resources.lock` marks it optional); keep the
+      FID reader
+- [ ] Fission: add regression tests for environments without FID
+- [ ] Replace the `functiondb-*` release tags with the single `fkb-*` release
+      stream ([`KNOWLEDGE_BASE_DESIGN.md`](KNOWLEDGE_BASE_DESIGN.md) section
+      12) together with Fission's `resources.lock`
 
 ## P1 — Native data construction (FunctionDB, TypeDB, ProvenanceDB)
 
@@ -96,6 +98,25 @@ collection.
 - [ ] Contribution workflow for external data submissions
 - [ ] Hugging Face mirror for research datasets
 - [ ] Interoperability with other analysis tools
+
+## FKB 1.0.0
+
+Phases from [`KNOWLEDGE_BASE_DESIGN.md`](KNOWLEDGE_BASE_DESIGN.md) section 14;
+per-area status is in [`STATUS.md`](STATUS.md).
+
+- [ ] Phase 0 — backbone and common contracts. Done: envelope v2, canonical
+      JSON, identity, trust, FPK2 and the kind registry. Open: distribution
+      manifest and coverage ledger schemas, and the Fission FPK kind namespace
+      audit that fixes kinds 23–29
+- [x] Phase 1 — zlib 1.3.1 `O0`/`O2`/`Os` slices for all nine domains plus the
+      compatibility table, and the generation assembler
+      ([`PHASE1_ZLIB.md`](PHASE1_ZLIB.md))
+- [ ] Phase 2 — C++ Knowledge Pack
+- [ ] Phase 3 — Rust Knowledge Pack
+- [ ] Phase 4 — Go Knowledge Pack
+- [ ] Phase 5 — packaging, consumer contract and migration hardening
+      (started on the Fission side: the `fission-knowledge` resolver consumer)
+- [ ] Phase 6 — 1.0.0 acceptance and the `fkb-1.0.0` release
 
 ## Format notes
 

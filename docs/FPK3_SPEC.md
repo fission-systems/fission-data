@@ -1,0 +1,951 @@
+# FPK3 format specification (draft)
+
+Status: **Draft, revision 2** (FKB-PERF-03), format version `1`. Nothing
+implements it yet. It is meant to be reviewed before the writer
+(`tools/fpk3.py`) and the Rust reader are built. The normative keywords
+*must*, *must not* and *may* apply once the draft is accepted.
+
+Revision 2 addresses the first design review:
+- the digest chain now covers every byte of the file, padding included;
+- page verification is tied to the bytes a reader actually holds, not to
+  page numbers;
+- reads that cross a page boundary have a defined return contract;
+- required segments may be empty;
+- verification results carry an explicit validation state;
+- relocation masks are canonical byte intervals;
+- the zlib implementation is part of the determinism contract.
+
+FPK3 is a single-file, read-only runtime image of one FKB generation. Opening
+it reads only the header, the directory, the page digest table and `META`, so
+open cost grows with file size at 32 bytes per page, not with the number of
+records. Readers look records up through typed fixed-width tables and integer
+references without building JSON trees, and they verify the bytes they use,
+page by page.
+
+## 0. Why
+
+The FKB-PERF-00 baseline (`docs/FKB_PERFORMANCE_BASELINE.md`) measured today's
+read path, which uses the generation JSONL, the per-shard JSONL and the FPK2
+tables.
+
+| Finding | Consequence for the format |
+|---|---|
+| `Value` trees take 40–43% of open time; retained heap is 41.9 KiB per entity (10.2 GiB at 60k impls) | Records must be readable in place: fixed-width rows and integer references, with no parse at open |
+| Every FPK2 file is hashed three times; digests are 21–30% of open | Hash every byte at most once, and only when it is first read |
+| 25–28% of open re-decodes FPK2 to compare it with JSONL already parsed; cross-verification runs on every open | Prove equivalence and cross-shard invariants once, at build and release time, and bind the result by digest |
+| About 55% of retained heap is shard records no query reads | Physical shard records are not part of the runtime image |
+| Byte identification scans the whole size bucket, linear in corpus size (579 µs per miss at 60k) | Group candidates by relocation mask so a lookup costs one hash per distinct mask, not one per candidate |
+| 59,917 impls is the ceiling: one row per FPK2 block overflows 65,535 sections | Sections are per table, not per block; their count does not grow with data |
+
+The data itself is highly redundant. Measured on the committed zlib generation
+(1,764 entities, 10.4 MB of JSONL):
+
+- 171,734 string values reduce to 2,937 distinct strings (115 KB) plus 15,214
+  distinct SHA-256 digests (487 KB as raw bytes);
+- there are 7 distinct applicability objects;
+- trust scopes have 12 distinct shapes once attestation references and scope
+  IDs are left out.
+
+### Goals
+
+1. Open cost is O(segment directory + page digest table): 32 bytes per page,
+   which is 0.05% of the file at 64 KiB pages. It does not depend on the
+   number of records.
+2. Point lookups read only the pages they touch, and allocate nothing per
+   record on the hot path.
+3. Integrity is never skipped. Every byte a reader uses is covered by a digest
+   chain rooted in a digest that the installed release manifest pins.
+4. The reader core needs no `unsafe`. Memory mapping is optional and isolated.
+5. Output is deterministic: the same canonical generation and writer
+   parameters always give the same bytes.
+6. The format does not depend on the identity scheme, so it works with
+   today's IDs and with the version-free IDs that ADR 0001 proposes.
+
+### Non-goals
+
+- **Replacing JSONL.** JSONL stays the canonical interchange and review
+  format, and FPK3 is derived from it.
+- **Mutation or in-place update.** FPK3 is write-once. Incremental and layered
+  generations are left open (section 16).
+- **Replacing FPK2 in the release at the same time.** During the transition
+  the release keeps shipping its JSONL and FPK2 artifacts for audit and older
+  consumers.
+
+## 1. Conventions
+
+- Integers are little-endian and unsigned unless stated otherwise.
+- `NONE` is `0xFFFF_FFFF` in any `u32` reference field.
+- Typed references are all `u32` indexes into one table:
+  - `StrId` into `STRINGS`
+  - `DigestId` into `DIGESTS`
+  - `RefIx` into `REFS`
+  - `EntityIx` into `ENTITIES`
+  - `ListId`, a word offset into `LISTS`
+  - `TargetIx`, `ApplicabilityIx`, `TrustIx`, `ScopeIx`, `ClaimIx`, `DatasetIx`, `ImplRow` and `GroupIx` into their tables
+
+  They are local to one file. Consumers **must not** persist them or compare them across files.
+- SHA-256 digests are stored as 32 raw bytes.
+- Strings are UTF-8 with no terminator; their lengths come from offset tables.
+- A **row table** is a segment of `row_count` rows of `row_size` bytes each.
+  - `row_size` is a power of two from 8 to 256.
+  - Segments start on a page boundary, so a row never straddles a page.
+- A segment's **extent** is its `stored_len` rounded up to a whole number of
+  pages, with zero bytes after the stored data. Extents are contiguous, so
+  every byte of the file belongs to exactly one of three regions:
+  - the header;
+  - the directory extent;
+  - one segment's extent.
+- Padding and reserved bytes are zero, and readers reject non-zero values.
+- "Sorted" means strictly ascending with no duplicates, unless a section
+  says otherwise. Integer tuples compare element by element. Bytes compare
+  unsigned and lexicographically.
+
+## 2. File layout
+
+```text
++----------------------------------+ 0
+| Header (128 bytes)               |
++----------------------------------+ 128
+| Segment directory                | segment_count * 64 bytes, then zero
+|                                  | padding up to the first page boundary
++----------------------------------+ directory extent ends on a page boundary
+| Segment 0 (META)                 | each segment extent is whole pages
+| Segment 1 (PAGE_DIGESTS)         |
+| Hot segments (pools, tables,     |
+|   indexes, payloads)             |
+| Cold segments (block-compressed) |
++----------------------------------+ total_file_size (a multiple of page_size)
+```
+
+Segments are ordered by `(segment_type, name)`. Segment type numbers are
+assigned so that hot data comes before cold data, which keeps the hot working
+set physically contiguous.
+
+### 2.1 Header (128 bytes)
+
+| Offset | Size | Field | Value |
+|---:|---:|---|---|
+| 0 | 4 | `magic` | ASCII `FPK3` |
+| 4 | 2 | `format_version` | `1` |
+| 6 | 2 | `header_size` | `128` |
+| 8 | 4 | `flags` | `0` in version 1 |
+| 12 | 4 | `segment_count` | 2 to 1,024 |
+| 16 | 4 | `page_size` | power of two, 4,096 to 1,048,576 |
+| 20 | 4 | `reserved0` | 0 |
+| 24 | 8 | `total_file_size` | exact file length, a multiple of `page_size` |
+| 32 | 8 | `entity_count` | rows in `ENTITIES`; less than `NONE` |
+| 40 | 32 | `directory_sha256` | SHA-256 of the directory extent: bytes `[128, first segment offset)`, padding included |
+| 72 | 32 | `page_table_sha256` | SHA-256 of the `PAGE_DIGESTS` segment's extent, padding included |
+| 104 | 24 | `reserved` | zero |
+
+The file's **root digest** is the SHA-256 of the 128 header bytes. It covers
+every byte of the file:
+- the header is the root digest's own input;
+- the header commits to the directory extent and the `PAGE_DIGESTS` extent;
+- `PAGE_DIGESTS` commits to every page of every other segment extent,
+  trailing zero padding included (section 2.3).
+
+There are no unhashed gaps. Release manifests bind FPK3 files by their root
+digest (section 9).
+
+### 2.2 Segment directory entry (64 bytes)
+
+| Offset | Size | Field | Meaning |
+|---:|---:|---|---|
+| 0 | 2 | `segment_type` | section 3 |
+| 2 | 2 | `codec` | `0` raw, `1` zlib blocks, `2` reserved for zstd blocks (FKB-PERF-07) |
+| 4 | 4 | `segment_flags` | bit 0 `required`, bit 1 `cold`; other bits zero |
+| 8 | 8 | `offset` | absolute, multiple of `page_size` |
+| 16 | 8 | `stored_len` | bytes of data; may be 0 |
+| 24 | 8 | `row_count` | row tables only, otherwise 0 |
+| 32 | 4 | `row_size` | row tables only, otherwise 0 |
+| 36 | 4 | `name` | `StrId` of the segment name for named segments (`KEY_INDEX`), otherwise `NONE` |
+| 40 | 8 | `first_page` | index of this segment's first entry in `PAGE_DIGESTS` |
+| 48 | 8 | `page_count` | `ceil(stored_len / page_size)`; 0 for `PAGE_DIGESTS` |
+| 56 | 8 | `reserved` | zero |
+
+Directory rules:
+
+- The first segment starts where the directory extent ends.
+- Each later segment starts exactly where the previous segment's extent
+  ends.
+- The last extent ends at `total_file_size`.
+- An empty segment (`stored_len = 0`) has an empty extent. It takes the
+  offset where the next extent starts and has no pages.
+- Row tables must satisfy `row_count * row_size == stored_len`.
+- Pages are numbered consecutively across segments in directory order.
+- A reader must reject a segment type it does not know if that segment has
+  `required` set. It may ignore an unknown optional segment.
+
+All of these rules can be checked from the directory alone. The bytes of the
+padding are covered by digests: the directory extent digest, the page table
+digest, and each segment's last page.
+
+### 2.3 Pages
+
+A segment's extent is split into `page_size` pages, counted from the
+segment's offset. Every page is a full `page_size` bytes, and the last page
+includes the zero padding after the stored data. `PAGE_DIGESTS` holds one
+32-byte SHA-256 per page, in page-number order. A page is the unit of
+verification (section 8) and of I/O for a paging reader.
+
+## 3. Segment types
+
+| Type | Name | Kind | Hot or cold | Content |
+|---:|---|---|---|---|
+| 1 | `META` | raw JSON | hot (read at open) | section 4 |
+| 2 | `PAGE_DIGESTS` | rows of 32 B | hot (read at open) | section 2.3 |
+| 10 | `STRINGS` | pool | hot | section 5.1 |
+| 11 | `DIGESTS` | rows of 32 B | hot | section 5.2 |
+| 12 | `REFS` | rows of 16 B | hot | section 5.3 |
+| 13 | `LISTS` | `u32` pool | hot | section 5.4 |
+| 14 | `TARGETS` | rows of 32 B | hot | section 6.3 |
+| 15 | `DATASETS` | rows of 16 B | hot | section 6.4 |
+| 20 | `ENTITIES` | rows of 128 B | hot | section 6.1 |
+| 21 | `APPLICABILITY` | rows of 16 B | hot | section 6.2 |
+| 22 | `TRUST` | rows of 16 B | hot | section 7 |
+| 23 | `TRUST_SCOPES` | rows of 64 B | hot | section 7 |
+| 24 | `CLAIMS` | rows of 32 B | hot | section 6.5 |
+| 30 | `FUNCTION_IMPLS` | rows of 64 B | hot | section 10.1 |
+| 31 | `RELOCATIONS` | rows of 8 B | hot | section 10.1 |
+| 32 | `MASK_GROUPS` | rows of 32 B | hot | section 10.2 |
+| 33 | `MASK_MEMBERS` | rows of 8 B | hot | section 10.2 |
+| 34 | `MASK_INTERVALS` | rows of 8 B | hot | section 10.2 |
+| 40 | `KEY_INDEX` (named) | rows of 8 B | hot | section 11 |
+| 50 | `PAYLOADS` | pool | warm | section 12 |
+| 51 | `ALIASES` | rows of 16 B | warm | section 13 |
+| 60 | `COLD_RECORDS` | zlib blocks | cold | section 14 |
+
+"Required" and "non-empty" are separate properties:
+- **Required.** Every segment type in this table, and every `KEY_INDEX` that
+  `META.indexes` declares, must be present with `required` set. Generations
+  with no legacy IDs, no relocations, no semantic records or no types are
+  normal.
+- **Allowed to be empty.** Any of these segments may hold no data:
+  - row tables may have `row_count = 0`;
+  - an empty `STRINGS` is `count = 0` with `offsets = [0]`;
+  - an empty `LISTS` is the single word `0`;
+  - an empty `COLD_RECORDS` is `block_count = 0`.
+- **Never empty.** Only `META`, and `PAGE_DIGESTS` in any file that has
+  pages.
+
+## 4. META
+
+`META` is the generation's canonical JSON (JCS), stored raw, and is at most
+1 MiB. It is the only JSON a reader parses at open.
+
+```json
+{
+  "schema": "fission-kb/fpk3-meta/1",
+  "generation_id": "phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0",
+  "source": {
+    "generation_manifest_sha256": "…",
+    "entity_index_sha256": "…",
+    "alias_index_sha256": "…",
+    "shards": [{"dataset_id": "…", "manifest_sha256": "…"}]
+  },
+  "rulesets": {"identity": "1.0.0", "layout": "1.0.0", "kind_registry": "…"},
+  "enums": {
+    "domain": {"function": 1, "type": 2, "semantic": 3, "symbol": 4, "library": 5,
+               "compiler": 6, "provenance": 7, "runtime": 8, "pattern": 9},
+    "record_kind": {"function": {"definition": 1, "instance": 2, "implementation": 3}, "…": {}},
+    "sharing": {"shared": 1, "build_scoped": 2}
+  },
+  "indexes": [{"name": "symbol.name", "key": "str", "value": "entity"}],
+  "writer": {"name": "tools/fpk3.py", "version": "…", "page_size": 65536, "cold_block_target": 65536},
+  "counts": {"entities": 1764, "strings": 2937, "digests": 15214}
+}
+```
+
+- **Fields:** `source` ties the image to the canonical generation it was
+  compiled from. `enums` must equal the reader's compiled copy of the kind
+  registry (`schemas/fpk-kinds.toml`), or the reader rejects the file.
+- **Adding a kind:** a new record kind is a registry change, not a format
+  change.
+- **No cycle:** the generation manifest does not record the FPK3 digest. The
+  runtime archive manifest does (section 9).
+
+## 5. Pools
+
+### 5.1 STRINGS
+
+```text
+u64 count
+u64 offsets[count + 1]   // relative to the start of bytes; offsets[0] == 0
+u8  bytes[offsets[count]]
+```
+
+- Strings are valid UTF-8 and sorted bytewise.
+- `StrId` is a string's position in the sorted order. A reader looks a string
+  up by binary search.
+- The empty string is allowed and, if present, is `StrId 0`.
+- Each string is at most 16 MiB.
+
+### 5.2 DIGESTS
+
+Rows of 32 bytes, sorted. `DigestId` is the row index, and a reader finds a
+digest by binary search. The pool holds every SHA-256 value the image refers
+to: code hashes, content, claim and record digests, and the digest tails of
+references.
+
+### 5.3 REFS: identifier encoding
+
+Every identifier-like string (entity IDs, evidence and attestation refs,
+build refs) is stored once as a reference row:
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | `prefix` (`StrId`) |
+| 4 | 4 | `digest` (`DigestId`, or `NONE`) |
+| 8 | 4 | `entity` (`EntityIx` if this reference names an entity in the image, otherwise `NONE`) |
+| 12 | 4 | reserved |
+
+**Split rule:**
+- If an identifier is longer than 64 bytes and ends in 64 lowercase hex
+  characters, it is stored as `prefix = text[..len-64]` and
+  `digest = those 64 hex characters decoded`.
+- Otherwise `prefix` holds the whole text and `digest` is `NONE`.
+
+Because the split is canonical, the encoding is a bijection, and the text of a
+reference is always `STR(prefix) + lowercase_hex(DIGEST(digest))`.
+
+The rule does not parse the ID grammar, so ADR 0001's version-free IDs encode
+just as today's IDs do. Rows are sorted by `(prefix, digest)` as `u32` pairs.
+Looking up an ID by its text takes three binary searches (string, digest,
+reference); the result gives the `EntityIx` directly.
+
+### 5.4 LISTS
+
+`LISTS` is a pool of `u32` words:
+- Word 0 is `0`, which is the empty list, so `ListId 0` always means empty.
+- A list at word offset `w` is `words[w] = n` followed by `n` items.
+- What the items reference (`StrId`, `RefIx`, `EntityIx`, `TargetIx`,
+  `ScopeIx`, `DatasetIx`) is fixed by the field that points to the list.
+
+Identical lists of the same item kind are stored once. Unless a field says
+otherwise, items keep the order of the canonical JSON array they come from.
+
+**Construction order.** Integer IDs are positions in sorted tables, and
+some sort keys contain `ListId` values. A writer therefore builds the pools
+in stages, so that every key it sorts by is already final:
+
+1. `STRINGS`, `DIGESTS`, `REFS`, then `ENTITIES` (sorted by `ref`), then
+   `TARGETS` and `DATASETS`.
+2. Lists of the item kinds `StrId`, `RefIx`, `TargetIx`, `EntityIx` and
+   `DatasetIx`.
+3. `APPLICABILITY` rows, which contain only stage-2 lists, then the lists of
+   `ApplicabilityIx`.
+4. `TRUST_SCOPES` rows, which contain only stage-2 lists, then the lists of
+   `ScopeIx`, then `TRUST` rows.
+5. `CLAIMS` rows, which contain only stage-1 references and stage-2 lists,
+   then the lists of `ClaimIx`.
+
+In `LISTS`, lists are laid out grouped by item kind in this order: `StrId`,
+`RefIx`, `TargetIx`, `EntityIx`, `DatasetIx`, `ApplicabilityIx`, `ScopeIx`,
+`ClaimIx`. Within each group they are in ascending lexicographic order of
+their item sequences. Because a list's word offset depends only on the lists
+placed before it, and those lists use only earlier-stage IDs, the layout has
+no circular dependency.
+
+## 6. Entities and shared descriptors
+
+### 6.1 ENTITIES (128-byte rows)
+
+Rows are sorted by `ref` (`RefIx`), so `EntityIx` order follows `REFS` order.
+Every field that a resolver result needs must be in hot segments; this rule
+is stated in section 14.
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | `ref` (`RefIx` of `entity_id`) |
+| 4 | 1 | `domain` (META enum) |
+| 5 | 1 | `record_kind` (META enum) |
+| 6 | 1 | `sharing` (META enum) |
+| 7 | 1 | `flags`: bit 0 = `applicability_scopes` present; other bits zero |
+| 8 | 4 | `language` (`StrId`, or `NONE`) |
+| 12 | 4 | `library_ref` (`RefIx`, or `NONE`) |
+| 16 | 4 | `applicability` (`ApplicabilityIx`, or `NONE` when the record has no `applicability`) |
+| 20 | 4 | `applicability_scopes` (`ListId` of `ApplicabilityIx`; meaningful only when flag bit 0 is set) |
+| 24 | 4 | `trust` (`TrustIx`) |
+| 28 | 4 | `dataset_ids` (`ListId` of `DatasetIx`) |
+| 32 | 4 | `content_sha256` (`DigestId`) |
+| 36 | 4 | `claim_sha256` (`DigestId`, or `NONE`) |
+| 40 | 4 | `record_sha256` (`DigestId`, or `NONE`) |
+| 44 | 4 | `evidence_refs` (`ListId` of `RefIx`) |
+| 48 | 4 | `attestation_refs` (`ListId` of `RefIx`) |
+| 52 | 4 | `legacy_ids` (`ListId` of `StrId`) |
+| 56 | 4 | `typed_row` (row in the record kind's typed table, for example `FUNCTION_IMPLS`; `NONE` if the kind has none) |
+| 60 | 4 | `schema` (`StrId`) |
+| 64 | 4 | `record_id` (`RefIx`, or `NONE` when the record has none) |
+| 68 | 4 | `dataset_id` (`DatasetIx`, or `NONE` when the record has none) |
+| 72 | 4 | `claims` (`ListId` of `ClaimIx`; section 6.5) |
+| 76 | 52 | reserved |
+
+**Target filtering** keeps today's semantics:
+- if flag bit 0 is set, an entity matches when any of its
+  `applicability_scopes` matches, and an empty list matches nothing;
+- otherwise it matches when `applicability` matches;
+- if `applicability` is `NONE`, it matches nothing.
+
+`NONE` and an empty list are both kept distinct from a present value, so the
+record's original shape can be recovered exactly. Fields that no resolver
+result uses live only in `COLD_RECORDS`, for example `fact_attestation_refs`
+on members.
+
+### 6.2 APPLICABILITY (16-byte rows, interned)
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | `languages` (`ListId` of `StrId`) |
+| 4 | 4 | `targets` (`ListId` of `TargetIx`) |
+| 8 | 4 | `build_refs` (`ListId` of `EntityIx`) |
+| 12 | 4 | `conditions` (`ListId` of `StrId`) |
+
+Rows are sorted as `u32` tuples.
+
+### 6.3 TARGETS (32-byte rows, interned)
+
+The fields are `architecture`, `os`, `binary_format`, `abi_ref`, `data_model`
+and `endianness`, all `StrId`, followed by `pointer_width` (`u32`) and a
+reserved `u32`. Rows are sorted as tuples. A reader resolves the consumer's
+target context to `TargetIx` values once, so target matching is an integer
+comparison.
+
+### 6.4 DATASETS (16-byte rows)
+
+The fields are `dataset_id` (`StrId`), `manifest_sha256` (`DigestId`),
+`locator` (`StrId`) and a reserved word. Rows are sorted by `dataset_id`.
+
+### 6.5 CLAIMS (32-byte rows)
+
+Claims hold the per-claim provenance that resolver results return. A claim
+comes from `projection.claims` for shared entities and from `members` for
+build-scoped ones. Each row is stored faithfully, with absent fields as
+`NONE`:
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | `dataset_id` (`DatasetIx`, or `NONE`; the writer rejects a dataset that is not in `DATASETS`) |
+| 4 | 4 | `record_id` (`RefIx`, or `NONE`) |
+| 8 | 4 | `claim_sha256` (`DigestId`, or `NONE`) |
+| 12 | 4 | `record_sha256` (`DigestId`, or `NONE`) |
+| 16 | 4 | `attestation_refs` (`ListId` of `RefIx`) |
+| 20 | 4 | flags: bit 0 = `attestation_refs` present; other bits zero |
+| 24 | 8 | reserved |
+
+- **Order and identity.** Rows are interned and sorted as `u32` tuples. An
+  entity's `claims` list holds its claims in the order of the source array.
+- **Readers.** A reader applies the same fallbacks as today's resolver: a
+  missing claim field falls back to the entity's own field, and an entity with
+  no claims gets one claim built from the entity. The shard manifest digest
+  comes from `DATASETS`.
+- **Writers.** The writer stores the source data as it is. It does not
+  pre-apply these fallbacks.
+
+## 7. Trust
+
+`TRUST` holds 16-byte rows, interned: `origin` (`StrId`), `derivation`
+(`StrId`), `scopes` (`ListId` of `ScopeIx`) and a reserved word. Rows are
+sorted as `u32` tuples of `(origin, derivation, scopes)`.
+
+`TRUST_SCOPES` holds 64-byte rows, interned:
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | `verification` (`StrId`) |
+| 4 | 4 | `consumer_policy` (`StrId`) |
+| 8 | 4 | `languages` (`ListId` of `StrId`) |
+| 12 | 4 | `targets` (`ListId` of `TargetIx`) |
+| 16 | 4 | `build_refs` (`ListId` of `EntityIx`) |
+| 20 | 4 | `conditions` (`ListId` of `StrId`) |
+| 24 | 4 | `attestation_refs` (`ListId` of `RefIx`) |
+| 28 | 4 | `conflict_refs` (`ListId` of `RefIx`) |
+| 32 | 4 | `scope_id` (`DigestId`) |
+| 36 | 28 | reserved |
+
+Rows are sorted as `u32` tuples over offsets 0–35 in field order. The lists
+these rows refer to are built in stage 2, so the order is final before
+`ScopeIx` values are assigned (section 5.4).
+
+**Trust evaluation stays exactly as it is today.** It produces the same
+decision as `trust::resolve_trust`: exactly one matching scope, otherwise
+`blocked` as `unmatched` or `ambiguous`.
+
+What changes is how it is computed:
+- It runs over integer tables instead of JSON.
+- A reader may memoize decisions per `(TrustIx, consumer context)`.
+- A reader must not cache a decision across consumer contexts or files.
+
+SemanticDB facts carry their own trust (section 12), and the same evaluation
+applies to them.
+
+## 8. Integrity and verification
+
+### 8.1 Digest chain
+
+```text
+release manifest --pins--> root digest = SHA-256(header)
+  header --commits--> directory extent, PAGE_DIGESTS extent
+    PAGE_DIGESTS --commits--> every page of every other segment extent
+```
+
+Every byte of the file is on this chain (section 2.1).
+
+The installer's `file_sha256` check (section 9) is a separate, whole-file
+check made once, at install time. Readers rely on the root digest.
+
+### 8.2 Opening a file
+
+1. Read the 128-byte header and check magic, version, sizes, flags and the
+   reserved bytes.
+2. Compute the root digest. If the caller supplied an expected root, compare
+   the two.
+3. Read the directory extent, check `directory_sha256`, and check every
+   directory rule (section 2.2), including that the directory padding is
+   zero.
+4. Read the `PAGE_DIGESTS` extent and check `page_table_sha256` and the page
+   counts.
+5. Read and verify `META`'s pages. Parse `META` and check its enums against
+   the reader's registry.
+
+Steps 1–5 read about `page_size × 2 + 32 × pages` bytes plus `META`.
+
+### 8.3 Page verification is tied to the bytes a reader holds
+
+Whether a page is "verified" is a property of a specific buffer of bytes the
+reader holds, not of a page number. The rule differs by byte source
+(section 17):
+
+| Source | Rule |
+|---|---|
+| `Bytes` (immutable owned buffer) | A page is verified the first time it is read. A per-file bitset may then skip re-verification, because the buffer cannot change |
+| `PagedFile` | Every read from disk is verified before the page enters the cache. A cached page stays verified for as long as it is cached. After eviction, the page must be read **and verified** again. No page-number bitset may outlive the buffer it describes |
+| `Mmap` | Same as `Bytes`, but only under the immutability contract in section 17. This contract cannot be enforced against other processes that can write the file, so `Mmap` is opt-in and documented as trusting the local filesystem after first touch |
+
+### 8.4 Verification modes and validation state
+
+| Mode | Work |
+|---|---|
+| `Lazy` (default) | Open as in 8.2, then verify each page when it is used (8.3) |
+| `Full` | `Lazy`, then verify every page at open in a single pass |
+| `Deep` | `Full`, plus every structural invariant: sort orders, every reference in range, list bounds, UTF-8, `row_size` rules, the empty-segment forms, block decompression and expansion limits, `typed_row` and `ENTITIES` consistency, index ordering |
+
+Integrity, structural validity and authenticity are different properties.
+Every opened image carries a **validation state**:
+
+```rust
+enum ValidationState {
+    /// Digests not checked against an expected root, structure not checked.
+    Unverified,
+    /// Self-consistent: digest chain intact and Deep validation passed.
+    /// Proves nothing about who produced the file.
+    StructurallyValid,
+    /// The root digest equals the root pinned by a release manifest that the
+    /// installer verified, and that release passed Deep validation and the
+    /// equivalence check (section 15).
+    ReleaseAuthenticated,
+}
+```
+
+- **With an expected root from a verified manifest:** the reader opens in
+  `Lazy` (or `Full`) mode and the state is `ReleaseAuthenticated`. Structural
+  invariants are not re-checked; the pinned release already passed `Deep`.
+- **Without an expected root:** the reader must run `Deep`, and the state is
+  at most `StructurallyValid`. Anyone can produce a self-consistent file with
+  its own digests, so `Deep` alone is not authentication.
+- **Exposing the state:** the resolver reports the state with its results.
+- **Effect on trust:** consumers must not treat knowledge from an image below
+  `ReleaseAuthenticated` as analysis-usable unless the user opts in, for
+  example for a locally built development generation. This sits on top of the
+  per-entity trust policy (section 7) and never raises it.
+
+### 8.5 Failure behaviour
+
+A corrupt file must never cause undefined behaviour or a panic, in any mode
+or state:
+- every access is bounds-checked;
+- every violation is a typed format error (`Fpk3Error`);
+- a page whose digest does not match is never returned.
+
+## 9. Binding to the release
+
+- **Not in the generation manifest.** `generation.json` must not contain the
+  FPK3 digest, because the image commits to `generation.json` (META `source`).
+- **In the archive manifest.** The runtime archive manifest (`fission-kb.json`,
+  design section 8) lists the image, for example
+  `signatures/generation.fpk3`, with `root_sha256`, `file_sha256` and
+  `format_version`.
+- **At install time:** the installer verifies `file_sha256` once, as it does
+  for every artifact today.
+- **When opening:** the consumer passes `root_sha256` from the installed,
+  verified manifest as the expected root.
+
+## 10. FunctionDB hot tables
+
+### 10.1 FUNCTION_IMPLS (64-byte rows) and RELOCATIONS (8-byte rows)
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | `entity` (`EntityIx`) |
+| 4 | 4 | `instance` (`EntityIx` of `instance_ref`) |
+| 8 | 4 | `symbol` (`EntityIx` of `symbol_ref`) |
+| 12 | 4 | `build` (`EntityIx` of the build) |
+| 16 | 4 | `size` |
+| 20 | 4 | `code_sha256` (`DigestId`) |
+| 24 | 4 | `normalized_code_sha256` (`DigestId`) |
+| 28 | 4 | `relocs_start` (row in `RELOCATIONS`) |
+| 32 | 4 | `relocs_count` |
+| 36 | 4 | `mask_group` (`GroupIx`) |
+| 40 | 4 | `object` (`StrId`) |
+| 44 | 4 | `binding` (`StrId`) |
+| 48 | 8 | `address` |
+| 56 | 4 | `source_file` (`StrId`, or `NONE`) |
+| 60 | 4 | `source_line` (0 if absent) |
+
+Rows are sorted by `entity`. `ENTITIES.typed_row` points back to the row.
+
+A `RELOCATIONS` row is `offset u32`, `width u8`, a reserved `u8` and
+`type u16`. Each implementation's relocations are contiguous and keep the
+payload's order.
+
+### 10.2 Relocation-mask groups: byte identification
+
+Today `normalized_code_sha256` is the SHA-256 of the code bytes with every
+relocation's `[offset, offset + width)` set to zero.
+
+- **What a mask is:** an implementation's **mask** is the canonical set of
+  byte intervals that normalization zeroes:
+  1. take every relocation's `[offset, offset + width)`;
+  2. sort the intervals;
+  3. merge any that overlap or touch;
+  4. store the result as disjoint, non-adjacent intervals in ascending order.
+
+  Two implementations with the same `size` and the same mask normalize any
+  input identically, even if their relocation lists differ: they may
+  overlap, repeat, or use different widths. The writer must reject a mask
+  that extends past `size`.
+- **What a group is:** a mask group is one `(size, mask)` pair.
+
+| Table | Row | Content |
+|---|---|---|
+| `MASK_GROUPS` | 32 B | `size u32`, `intervals_start u32`, `intervals_count u32`, `members_start u32`, `members_count u32`, 12 reserved bytes; sorted by `(size, mask)` with the mask compared as a sequence of `(start, len)` |
+| `MASK_INTERVALS` | 8 B | `start u32`, `len u32`; each group's intervals are contiguous and ascending |
+| `MASK_MEMBERS` | 8 B | `normalized_code_sha256 DigestId`, `impl ImplRow`; contiguous per group, sorted by `(DigestId, ImplRow)` within each group |
+
+Identifying input bytes `b` of length `n`:
+
+1. Hash `b` once, find the digest in `DIGESTS`, then look it up in the
+   `function.code_sha256` index (section 11). This finds raw hits.
+2. Find the groups with `size == n` by binary search on `MASK_GROUPS`. For
+   each group, zero its intervals in a scratch copy of `b`, hash it once, and
+   look the digest up among that group's members.
+
+**Cost.** Let `C_n` be the number of candidates of size `n` and `M_n` the
+number of distinct masks among them.
+- Today's resolver does `O(C_n · n)` hashing work.
+- Mask groups do `O((1 + M_n) · n)`, plus `O(log N)` searches and the cost of
+  returning matches.
+
+Lookup cost therefore follows the mask distribution, not the candidate
+count. It stays flat as the corpus grows only as long as `M_n` does.
+FKB-PERF-08 must report the `M_n` distribution.
+
+Matching semantics are unchanged: a raw hash is never compared with a
+normalized one.
+
+## 11. KEY_INDEX: named secondary indexes
+
+Each named index is its own segment with 8-byte rows `(key u32, value u32)`,
+sorted by `(key, value)`. Duplicate keys are allowed and come back in `value`
+order. `META.indexes` declares each index's key kind (`str`, `digest`, `ref`,
+`entity`, `enum`) and value kind (`entity`, `impl_row`).
+
+Version 1 defines the indexes the resolver builds in memory today
+(`ResolverIndex`):
+
+| Name | Key | Value | Replaces |
+|---|---|---|---|
+| `function.code_sha256` | digest | impl_row | size-bucket scan, raw hash path |
+| `function.normalized_code_sha256` | digest | impl_row | size-bucket scan, normalized path |
+| `entity.kind` | enum `(domain << 8) \| record_kind` | entity | `aggregate_structural_ids`, `toolchain_patterns`, `runtime_observations`, `function_impls` |
+| `type.name` | str | entity | `structural_by_name` |
+| `type.layout_by_type` | entity | entity | `layouts_by_type_ref` |
+| `symbol.name` | str | entity | `symbols_by_name` |
+| `semantic.symbol` | str | entity | `semantic_by_symbol` |
+
+`resolve_aggregates` reads the `entity.kind` range for structural types and
+checks each candidate's category. Adding an index is a registry change and
+does not change the format version.
+
+## 12. PAYLOADS
+
+```text
+u64 count             // == entity_count
+u64 offsets[count + 1]
+u8  bytes[...]        // canonical compact JSON (JCS) of each entity's payload field, in EntityIx order
+```
+
+Payloads are stored raw in version 1. Domains without typed tables keep their
+payloads here:
+- SemanticDB facts, including per-fact trust and scope;
+- type members and parameters;
+- symbol, library, compiler, runtime and pattern details.
+
+A query parses **only the payloads of the entities it returns**, at query
+time. That costs microseconds per entity instead of the whole generation at
+open.
+
+Typed tables for TypeDB and SemanticDB may be added later as optional
+segments, guided by FKB-PERF-04 measurements. Whether payloads should be
+block-compressed is decided in FKB-PERF-07.
+
+## 13. ALIASES (16-byte rows)
+
+The fields are `dataset` (`StrId`), `legacy_id` (`StrId`), `entity`
+(`EntityIx`) and a reserved word. Rows are sorted by `(dataset, legacy_id)`.
+Together they hold exactly the alias index the generation manifest commits to
+(`alias_index_sha256`).
+
+## 14. COLD_RECORDS
+
+The segment is block-compressed (`codec = 1`):
+
+```text
+u64 block_count
+block entries[block_count]   // 32 bytes each:
+  u64 stored_offset          // relative to segment start
+  u32 stored_len
+  u32 raw_len
+  u32 first_entity           // EntityIx
+  u32 entity_count
+  u64 reserved
+compressed blocks...
+```
+
+- **What a block holds:** decompressed, a block is the exact
+  `generation-entities.jsonl` line of each entity in
+  `[first_entity, first_entity + entity_count)`, in `EntityIx` order, each line
+  ending in `\n`. Cold data therefore keeps every field (`members`,
+  `projection`, `applicability_scopes` and anything new) byte for byte.
+- **Block size:** blocks are filled greedily up to `writer.cold_block_target`
+  raw bytes. A record larger than the target gets a block of its own.
+- **Limits:** the FPK2 expansion-ratio guard applies, and a block's raw length
+  is at most 16 MiB.
+- **Use:** the equivalence check (section 15) and explicit raw-record APIs
+  use `COLD_RECORDS`.
+
+**Hot coverage rule.**
+- Resolver query results must be computable from hot segments alone,
+  including their `KnowledgeProvenance`, claims, trust and target context.
+- A field becomes hot when some query result needs it.
+- No query may read `COLD_RECORDS`.
+- The differential test (section 17) compares complete results, provenance
+  included, against the current backend, so a missing hot field fails the
+  test.
+
+## 15. Build-time validation and equivalence
+
+The release pipeline (`tools/validate.py --release`) must, for every FPK3
+image:
+
+1. run `Deep` verification;
+2. reconstruct `generation-entities.jsonl` from `COLD_RECORDS` by sorting the
+   lines in canonical JSONL order. Check that its SHA-256 equals
+   `files.entities.sha256` and its JCS digest equals `entity_index_sha256`;
+3. re-derive every hot field from each record's canonical JSON and compare it
+   with the stored rows and pools:
+   - the `ENTITIES` columns, applicability and applicability scopes, trust,
+     `CLAIMS`, `FUNCTION_IMPLS`, relocations,
+     mask groups, every `KEY_INDEX` and the `PAYLOADS` bytes;
+   - so the typed tables are checked projections of the canonical records,
+     never an independent source;
+4. run the cross-shard checks that `VerifiedGeneration::load` runs today on
+   every open, once, against the shard JSONL and FPK2 artifacts. These cover
+   entity-set equality, shared-claim and build-scoped digest matches, and
+   alias membership. Record the shard manifest digests in META `source`.
+
+The Rust reader exposes `Deep` mode. Release CI runs both the Python and the
+Rust implementations, and they must agree.
+
+## 16. Deterministic writer rules
+
+Given the same canonical generation, kind registry, writer version and the
+parameters `page_size` and `cold_block_target`, the writer must produce
+byte-identical output:
+
+- pools and interned tables are sorted as specified, and lists use the order
+  in section 5.4;
+- segments are ordered by `(segment_type, name)`, every segment starts on a
+  page boundary, and padding is zero;
+- zlib blocks use level 9 with the default wrapper, as in FPK2;
+- the image contains no timestamps, host data or absolute paths.
+
+**Compression is not reproducible on its own.** Two zlib implementations
+can compress the same input to different bytes at the same level (for
+example, zlib versus zlib-ng), and so can two versions of one implementation.
+The determinism contract therefore also covers the compression library:
+- `META.writer` records the compressor's name and version (for Python, the
+  `zlib.ZLIB_RUNTIME_VERSION` of the build), its level and its strategy;
+- byte-identical output is promised only for the same compressor name and
+  version;
+- release CI pins the compressor;
+- reproducing a release with another compressor may produce a different
+  root digest, but never different content. The equivalence check
+  (section 15) compares decompressed bytes, so correctness does not depend on
+  the compressor.
+
+The reference writer is `tools/fpk3.py`. `page_size` defaults to 65,536; tests
+may use 4,096.
+
+## 17. Reader contract
+
+- **Public API.** The consumer-facing API (`KnowledgeResolver` and its query
+  methods) stays the same. FPK3 is a new backend, and query results must be
+  identical to the JSONL and FPK2 backend for the same generation. A
+  differential test enforces this over every query, comparing the full
+  results: provenance, claims, trust decisions and the per-fact trust of
+  SemanticDB facts.
+- **Byte sources.** The core reader works on an abstract page source:
+
+  | Source | `unsafe` | Copying | Use |
+  |---|---|---|---|
+  | `Bytes` (owned buffer) | none | zero-copy | tests and small images |
+  | `PagedFile` (positional reads via `FileExt::read_exact_at` / `seek_read`, bounded LRU of verified pages) | none | one copy per page, amortized | default |
+  | `Mmap` (cargo feature `mmap`) | one isolated module | zero-copy | large images |
+
+  - **What `Mmap` assumes.** The file sits in an immutable, atomically
+    activated generation directory and is opened read-only.
+  - **What that does not cover.** It does not stop another process that has
+    write access from modifying or truncating the file. With `Mmap`, a page
+    verified at first touch is trusted for the lifetime of the mapping. That
+    is why `Mmap` is off by default and opt-in.
+  - **Lint change.** The crate lint changes from `unsafe_code = "forbid"` to
+    `"deny"`, with a single `#[allow(unsafe_code)]` module that documents the
+    contract.
+  - **When to add it.** The change is made only when `Mmap` lands
+    (FKB-PERF-06), and only if measurements justify it.
+- **Read spans.** Fixed-width rows never cross a page boundary, but
+  variable-length items can (strings, lists, payloads). Accessors therefore
+  return a span instead of always borrowing:
+
+  ```rust
+  enum ReadSpan<'a> {
+      /// Contiguous bytes in an immutable source (`Bytes`, `Mmap`).
+      Borrowed(&'a [u8]),
+      /// Bytes inside one cached page; holds a reference-counted handle,
+      /// so evicting the page from the LRU cannot invalidate the span.
+      Pinned(PageSlice),
+      /// An item that crosses page boundaries in `PagedFile`, copied from
+      /// verified pages.
+      Owned(Vec<u8>),
+  }
+  ```
+
+  - **Where copies happen.** Zero-copy is the fast path: always for `Bytes` and
+    `Mmap`, and within a single page for `PagedFile`. Copying is the fallback
+    only for cross-page items in `PagedFile`.
+  - **Strings.** String accessors return the same three forms over `str` after
+    a UTF-8 check. `Deep` validates every string; `Lazy` checks a string when it
+    is read.
+- **No per-record allocation on hot paths.** Rows are read through checked
+  `from_le_bytes` accessors. The only allocation is the `Owned` fallback
+  above.
+- **Memory.** After open, retained memory is:
+  - the directory, the page table and `META`;
+  - for `Bytes` and `Mmap` only, the verified-page bitset;
+  - bounded caches: the page LRU, the cold-block LRU and the trust memo.
+
+  The page table and the bitset grow with file size (32 bytes and 1 bit per
+  page). Nothing grows with the entity count.
+- **Concurrency.** Readers are `Send + Sync`. Page verification is idempotent,
+  so two threads verifying the same page is harmless.
+- **Default limits** (configurable):
+  - file ≤ 64 GiB;
+  - segments ≤ 1,024;
+  - each pool ≤ `u32` indexes;
+  - a single string, payload or cold block ≤ 16 MiB.
+
+## 18. Versioning and coexistence
+
+- `FPK3` magic plus `format_version = 1` identify this specification. An
+  incompatible change needs a new `format_version`.
+- Adding optional segments or `KEY_INDEX` entries is compatible.
+- FPK2 readers reject `FPK3` magic. FPK3 does not replace FPK2 tables inside
+  a release during the transition. A release ships the image alongside its
+  JSONL and FPK2 artifacts, and a consumer picks FPK3 when its manifest lists
+  one.
+- **Relation to ADR 0001.** The `REFS` split rule makes the binary layout
+  independent of the identity scheme. Integer IDs are local to each file, so
+  ADR 0001 needs no FPK3 revision. With version-free IDs, the `REFS`,
+  `STRINGS` and `DIGESTS` pools simply deduplicate across versions.
+
+## 19. Expected effect (estimates to be measured)
+
+The figures below are estimates for FKB-PERF-08, which will measure them with
+the FKB-PERF-00 harness. They are not results.
+
+**Open cost**
+- With `Lazy` verification, open reads the header, directory, page table and
+  `META`. At 64 KiB pages the page table is 32 bytes per page: about 0.5 MB
+  for a 1 GiB image and 32 MiB for 64 GiB. At 4 KiB pages it is 16 times
+  larger, which is why 4 KiB pages are for tests and small images.
+- The baseline at 60k implementations was 50 s and 10.2 GiB of retained heap.
+- The target is milliseconds and a retained heap independent of the number of
+  entities.
+
+**Image size**
+
+Estimates from the zlib pool statistics in section 0:
+- hot core (pools, entities, trust, function tables, indexes): about 1–2 MB;
+- `PAYLOADS`: about 3.5 MB raw;
+- `COLD_RECORDS`: about 1.1–1.3 MB compressed.
+
+For comparison, the open path reads 25 MB today.
+
+**Byte identification**
+- Cost is `1 + M_n` hashes per lookup, plus binary searches (section 10.2).
+- The baseline was 579 µs per miss at 60k, growing linearly with `C_n`.
+- The target is cost that follows `M_n`. For example, 5,000 candidates that
+  share 50 masks would need 51 hashes instead of 5,000. That is a reduction
+  in hash count, not a measured speed-up.
+
+## 20. Decisions and open questions
+
+The first design review recommended these decisions for version 1:
+
+| Topic | Decision for version 1 |
+|---|---|
+| Page digest | SHA-256. Revisit only if measurements show hashing is a bottleneck. Build with hardware SHA where available (`sha2/asm`) |
+| `PAYLOADS` codec | Raw |
+| `COLD_RECORDS` codec | zlib; zstd is compared in FKB-PERF-07 |
+| `REFS` lookup | Binary search; add a minimal perfect hash only if profiling shows lookup is a bottleneck |
+| Typed tables beyond FunctionDB | TypeDB and SemanticDB are the first candidates, added only after query profiling in Fission |
+| Layered or delta generations | Deferred to format version 2 |
+| `Mmap` | Off by default |
+| Byte order | Little-endian only |
+| Integer references | `u32` |
+| Page digest scaling | One flat table at 64 KiB pages; a hierarchical or Merkle table only if images reach hundreds of GiB |
+
+Still open:
+
+1. **Explanation APIs.** Do they ever need the physical shard records? If so,
+   should those go into an optional cold segment, or stay in the release's
+   JSONL artifacts?
+2. **Windows installers.** If zstd is adopted for cold data, should they use
+   a pure-Rust zstd decoder?
+
+## 21. Implementation plan
+
+| Step | Work | Depends on |
+|---|---|---|
+| FKB-PERF-02 | Mask groups on the current in-memory resolver | none; can land first and proves section 10.2 |
+| FKB-PERF-04 | `tools/fpk3.py` writer, `Deep` validator and equivalence check on zlib; a fuzzing corpus for the `Deep` validator covering integer overflow, out-of-range offsets and references, broken sort orders, compression bombs and truncated extents | this spec accepted |
+| FKB-PERF-05 | Rust reader with `Bytes` and `PagedFile` sources; FPK3 resolver backend; differential test against the current backend | PERF-04 |
+| FKB-PERF-06 | Hot/cold layout tuning, cold LRU, optional `Mmap` | PERF-05 |
+| FKB-PERF-07 | Codec comparison for `PAYLOADS` and `COLD_RECORDS` | PERF-05 |
+| FKB-PERF-08 | Re-run the PERF-00 harness at 10k, 60k, 100k and 1M. Measure cold and warm lookups, RSS, page faults, p99 latency and the `M_n` distribution | PERF-05 |
+| FKB-PERF-09 | Fission integration and FreshBench A/B | PERF-08 |
+
+The old FKB-PERF-01 (lazy generation reader) is folded into PERF-05. Moving
+cross-verification to build time (section 15) removes most of what it would
+have optimized.

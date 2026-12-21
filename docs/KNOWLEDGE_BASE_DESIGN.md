@@ -579,6 +579,8 @@ semantic accuracy:
 
 ## 4. Identity and reference model
 
+> Proposed change to version-scoped identity: [ADR 0001](adr/0001-version-independent-knowledge-identity.md).
+
 ### Identity namespaces
 
 Existing v1 identifiers remain readable and are preserved as compatibility

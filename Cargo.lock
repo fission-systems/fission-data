@@ -66,6 +66,7 @@ name = "fission-kb"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "miniz_oxide",
  "serde",
  "serde_json",
  "sha2",

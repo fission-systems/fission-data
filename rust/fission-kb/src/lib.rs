@@ -4,6 +4,7 @@ mod byte_identification;
 pub mod canonical;
 pub mod error;
 pub mod fpk2;
+pub mod fpk3;
 pub mod generation;
 pub mod provenance;
 pub mod resolver;

@@ -25,15 +25,33 @@ produced by `fission-data`:
 - absolute FPK2 parser resource limits (`ResourceLimits`) for file size,
   record count, section count, uncompressed section bytes and index entries.
 
-The crate is a library only; it has no Fission analysis or decompiler code.
+FPK3 runtime images (`docs/FPK3_SPEC.md`, FKB-PERF-04) live in `src/fpk3/`:
+
+- the image writer (`src/fpk3/writer/`), behind the `writer` cargo feature so
+  that readers do not compile it, and the `fpk3` binary that runs it:
+
+  ```sh
+  cargo run --release --features writer --bin fpk3 -- \
+    build ../../datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0 zlib.fpk3
+  ```
+
+  Output is byte-identical for the same generation, writer version, layout
+  parameters and `miniz_oxide` version (pinned exactly in `Cargo.toml`).
+- the `Deep` validator and build-time equivalence check (`src/fpk3/deep/`),
+  an independent implementation of the spec that shares no layout code with
+  the writer. `fpk3 verify <image> [--generation <dir>]` runs them. The
+  hand-built golden image and corruption tests are in `tests/fpk3_deep.rs`,
+  and the `cargo-fuzz` target and its committed seeds are in `fuzz/`.
+
+The crate has no Fission analysis or decompiler code.
 Integration tests consume the committed Python-produced FPK2 tables, canonical
 golden vectors and generation artifacts under the repository root to validate
 cross-language compatibility.
 
 ```sh
 cargo fmt --check
-cargo clippy --all-targets -- -D warnings
-cargo test --locked
+cargo clippy --all-targets --all-features -- -D warnings
+cargo test --locked --all-features
 ```
 
 `benches/read_path.rs` is a read-path baseline binary (`harness = false`).

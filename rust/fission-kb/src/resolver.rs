@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use crate::canonical::sha256_hex;
+use crate::byte_identification::ByteIdentificationIndex;
 use crate::error::{Error, Result};
 use crate::generation::VerifiedGeneration;
 use crate::provenance::{KnowledgeClaimProvenance, KnowledgeProvenance};
@@ -171,6 +171,7 @@ pub struct KnowledgeResolver {
 struct ResolverIndex {
     function_impls: Vec<String>,
     function_impls_by_size: BTreeMap<u64, Vec<String>>,
+    function_bytes: ByteIdentificationIndex,
     structural_by_name: BTreeMap<String, Vec<String>>,
     aggregate_structural_ids: Vec<String>,
     layouts_by_type_ref: BTreeMap<String, Vec<String>>,
@@ -185,6 +186,7 @@ impl ResolverIndex {
         let mut index = Self {
             function_impls: Vec::new(),
             function_impls_by_size: BTreeMap::new(),
+            function_bytes: ByteIdentificationIndex::default(),
             structural_by_name: BTreeMap::new(),
             aggregate_structural_ids: Vec::new(),
             layouts_by_type_ref: BTreeMap::new(),
@@ -199,17 +201,17 @@ impl ResolverIndex {
             match (domain, record_kind) {
                 (Some("function"), Some("implementation")) => {
                     index.function_impls.push(entity_id.clone());
-                    if let Some(size) = entity
-                        .get("payload")
-                        .and_then(|payload| payload.get("size"))
-                        .and_then(Value::as_u64)
-                    {
+                    let Some(payload) = entity.get("payload") else {
+                        continue;
+                    };
+                    if let Some(size) = payload.get("size").and_then(Value::as_u64) {
                         index
                             .function_impls_by_size
                             .entry(size)
                             .or_default()
                             .push(entity_id.clone());
                     }
+                    index.function_bytes.insert(entity_id, payload);
                 }
                 (Some("type"), Some("structural")) => {
                     let Some(payload) = entity.get("payload") else {
@@ -409,24 +411,6 @@ fn section_strings(bytes: &[u8]) -> Vec<String> {
         .filter(|item| !item.is_empty())
         .map(|item| String::from_utf8_lossy(item).into_owned())
         .collect()
-}
-
-fn normalized_function_sha256(bytes: &[u8], payload: &Value) -> Option<String> {
-    let relocations = payload.get("relocations")?.as_array()?;
-    let mut normalized = bytes.to_vec();
-    for relocation in relocations {
-        let offset = usize::try_from(relocation.get("offset")?.as_u64()?).ok()?;
-        let width = usize::try_from(relocation.get("width")?.as_u64()?).ok()?;
-        if width == 0 {
-            return None;
-        }
-        let end = offset.checked_add(width)?;
-        if end > normalized.len() {
-            return None;
-        }
-        normalized[offset..end].fill(0);
-    }
-    Some(sha256_hex(&normalized))
 }
 
 impl KnowledgeResolver {
@@ -695,54 +679,29 @@ impl KnowledgeResolver {
     /// Identify function implementation candidates directly from function bytes.
     ///
     /// The raw SHA-256 is compared against each candidate's `code_sha256`.
-    /// If that does not match (for example because a linker resolved
-    /// relocations in the bytes), the candidate's own relocation descriptors
-    /// are used to zero those byte ranges before comparing the normalized
-    /// SHA-256 with `normalized_code_sha256`.
+    /// A candidate also matches when the bytes, with its own relocation fields
+    /// zeroed, hash to its `normalized_code_sha256` (for example because a
+    /// linker resolved relocations in the bytes). Candidates are grouped by
+    /// relocation mask, so this hashes the input once per distinct mask among
+    /// implementations of the same size, not once per candidate.
     pub fn identify_function_bytes(
         &self,
         bytes: &[u8],
         context: &ConsumerContext,
     ) -> Result<Vec<FunctionMatch>> {
-        let size = u64::try_from(bytes.len())
-            .map_err(|_| Error::Generation("function byte length does not fit u64".into()))?;
-        let raw_sha = sha256_hex(bytes);
-        let candidate_ids = self
-            .index
-            .function_impls_by_size
-            .get(&size)
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
         let mut matches = Vec::new();
-        for entity_id in candidate_ids {
+        // Entity ids come back sorted, so matches are in entity-id order.
+        for entity_id in self.index.function_bytes.lookup(bytes) {
             let Some(entity) = self.generation.generation().entity(entity_id) else {
                 continue;
             };
             let Some(payload) = entity.get("payload") else {
                 continue;
             };
-            if payload.get("size").and_then(Value::as_u64) != Some(size) {
-                continue;
-            }
-            let code_sha = string_field(payload, "code_sha256");
-            let raw_matches = code_sha.as_deref() == Some(raw_sha.as_str());
-            let normalized_matches = if raw_matches {
-                false
-            } else {
-                match string_field(payload, "normalized_code_sha256") {
-                    Some(expected) => normalized_function_sha256(bytes, payload)
-                        .is_some_and(|normalized| normalized == expected),
-                    None => false,
-                }
-            };
-            if !(raw_matches || normalized_matches) {
-                continue;
-            }
             if let Some(candidate) = self.function_match_for_entity(entity, payload, context)? {
                 matches.push(candidate);
             }
         }
-        matches.sort_by(|left, right| left.entity_id.cmp(&right.entity_id));
         Ok(matches)
     }
 
@@ -1117,40 +1076,5 @@ impl KnowledgeResolver {
             });
         }
         Ok(observations)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn relocation_normalization_zeroes_only_declared_ranges() {
-        let payload = json!({
-            "relocations": [
-                {"offset": 2, "type": 4, "width": 2},
-                {"offset": 6, "type": 4, "width": 2}
-            ]
-        });
-        let bytes = [1u8, 2, 3, 4, 5, 6, 7, 8];
-        let normalized = bytes
-            .iter()
-            .enumerate()
-            .map(|(index, byte)| match index {
-                2 | 3 | 6 | 7 => 0,
-                _ => *byte,
-            })
-            .collect::<Vec<_>>();
-        assert_eq!(
-            normalized_function_sha256(&bytes, &payload).as_deref(),
-            Some(sha256_hex(&normalized).as_str())
-        );
-        // Out-of-bounds relocations fail closed instead of panicking.
-        let bad = json!({"relocations": [{"offset": 7, "width": 2}]});
-        assert!(normalized_function_sha256(&bytes, &bad).is_none());
-        let zero_width = json!({"relocations": [{"offset": 0, "width": 0}]});
-        assert!(normalized_function_sha256(&bytes, &zero_width).is_none());
-        assert!(normalized_function_sha256(&bytes, &json!({})).is_none());
     }
 }

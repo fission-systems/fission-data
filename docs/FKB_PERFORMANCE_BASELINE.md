@@ -415,6 +415,9 @@ re-decompression above and partly from memory pressure and machine load at
   Latency is proportional to the bucket length: 2.3 → 55.6 → 166.9 → 331.4
   expected candidates give 3.0 → 77.5 → 270 → 579 µs for an occupied-bucket
   miss. Empty-bucket misses stay at 1.2 µs (one SHA-256 of the input).
+  FKB-PERF-02 later replaced the per-candidate scan of
+  `identify_function_bytes` with relocation-mask groups; see
+  [FKB_PERF_02_MASK_GROUPS.md](FKB_PERF_02_MASK_GROUPS.md).
 - `resolve_type`/`resolve_prototype` are flat at ~50–56 µs (one `BTreeMap`
   lookup, then provenance/trust construction for a few layouts); misses are
   sub-0.1 µs.

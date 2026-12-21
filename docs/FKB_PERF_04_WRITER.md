@@ -23,8 +23,8 @@ the format. The writer is in Rust instead, for these reasons:
 - the `Deep` validator and the fuzz target have to be Rust anyway, because
   the reader is;
 - `VerifiedGeneration::load` already runs the cross-shard checks of step 4;
-- `Cargo.lock` pins the compressor, where Python's `zlib` varies with the
-  build;
+- the crate manifest pins the compressor to an exact version, where
+  Python's `zlib` varies with the build;
 - PERF-08 targets a million entities.
 
 The cross-check is kept in three ways:

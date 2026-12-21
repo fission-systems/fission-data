@@ -13,8 +13,8 @@ Revision 3 records the decisions made while implementing the writer:
   (section 5.4);
 - the projection of absent and optional source fields is defined for every
   hot column (sections 6, 7, 10 and 12);
-- the reference compressor is `miniz_oxide`, pinned by `Cargo.lock`
-  (section 16).
+- the reference compressor is `miniz_oxide`, pinned to an exact version in
+  the crate manifest (section 16).
 
 Revision 2 addressed the first design review:
 - the digest chain now covers every byte of the file, padding included;
@@ -984,7 +984,7 @@ keeps that protection in three other ways:
   pipeline produced.
 
 Writing in Rust also lets the writer reuse `VerifiedGeneration::load` for
-step 4, and makes the compressor part of `Cargo.lock` (section 16).
+step 4, and pins the compressor in the crate manifest (section 16).
 
 ## 16. Deterministic writer rules
 
@@ -1005,9 +1005,12 @@ example, zlib versus zlib-ng), and so can two versions of one implementation.
 The determinism contract therefore also covers the compression library:
 - `META.writer.compressor` records the compressor's name and version, its
   level and its strategy;
-- the reference writer uses `flate2` with its pure-Rust `miniz_oxide`
-  backend, so `Cargo.lock` pins the compressor on every platform. A test
-  checks that the recorded version matches `Cargo.lock`;
+- the reference writer calls the pure-Rust `miniz_oxide` directly, not
+  through `flate2`, whose backend a dependent crate can switch with a
+  feature. The crate manifest pins `miniz_oxide` to an exact version, so
+  every build of the writer, including one inside another crate's lockfile,
+  uses the recorded compressor on every platform. A test checks that the
+  recorded version matches the pin;
 - byte-identical output is promised only for the same compressor name and
   version;
 - reproducing a release with another compressor may produce a different

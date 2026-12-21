@@ -137,15 +137,17 @@ fn meta_binds_the_source_generation() {
 }
 
 #[test]
-fn recorded_compressor_version_matches_cargo_lock() {
-    let lock = std::fs::read_to_string(repository_root().join("Cargo.lock")).unwrap();
-    let entry = lock
-        .split("[[package]]")
-        .find(|package| package.contains("name = \"miniz_oxide\""))
-        .expect("miniz_oxide is locked");
+fn recorded_compressor_version_matches_the_manifest_pin() {
+    let manifest =
+        std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml"))
+            .unwrap();
+    let pin = manifest
+        .lines()
+        .find(|line| line.starts_with("miniz_oxide = "))
+        .expect("miniz_oxide is a direct dependency");
     assert!(
-        entry.contains(&format!("version = \"{COMPRESSOR_VERSION}\"")),
-        "update COMPRESSOR_VERSION to the miniz_oxide version in Cargo.lock"
+        pin.contains(&format!("version = \"={COMPRESSOR_VERSION}\"")),
+        "pin miniz_oxide to exactly COMPRESSOR_VERSION in Cargo.toml: {pin}"
     );
 }
 

@@ -36,7 +36,7 @@ FPK3 runtime images (`docs/FPK3_SPEC.md`, FKB-PERF-04) live in `src/fpk3/`:
   ```
 
   Output is byte-identical for the same generation, writer version, layout
-  parameters and `miniz_oxide` version (pinned by `Cargo.lock`).
+  parameters and `miniz_oxide` version (pinned exactly in `Cargo.toml`).
 - the `Deep` validator and build-time equivalence check (`src/fpk3/deep/`),
   an independent implementation of the spec that shares no layout code with
   the writer. `fpk3 verify <image> [--generation <dir>]` runs them. The

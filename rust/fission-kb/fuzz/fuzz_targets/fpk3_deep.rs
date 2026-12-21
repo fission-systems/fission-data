@@ -49,7 +49,10 @@ fn reseal(input: &[u8]) -> Option<Vec<u8>> {
         if segment_type == 2 {
             table = Some((offset, stored_len));
         } else {
-            for number in 0..page_count.min(1 << 16) {
+            // Only pages wholly inside the input can be resealed; bounding by
+            // the input length keeps this helper's memory proportional to it.
+            let inside = file.len().saturating_sub(offset) / page;
+            for number in 0..page_count.min(inside) {
                 pages.push((
                     first_page.checked_add(number)?,
                     offset.checked_add(number.checked_mul(page)?)?,

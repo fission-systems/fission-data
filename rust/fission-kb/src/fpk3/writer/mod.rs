@@ -10,11 +10,8 @@ mod project;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::io::Write as _;
 use std::path::Path;
 
-use flate2::write::ZlibEncoder;
-use flate2::Compression;
 use serde_json::{json, Map, Value};
 
 use crate::canonical::{canonical_json, sha256_hex};
@@ -28,13 +25,13 @@ use project::{
 
 /// Writer name recorded in `META.writer`.
 pub const WRITER_NAME: &str = "fission-kb/fpk3";
-/// `miniz_oxide` version pinned by `Cargo.lock`; a test keeps them equal.
+/// `miniz_oxide` version, pinned exactly in `Cargo.toml`; a test keeps them equal.
 pub const COMPRESSOR_VERSION: &str = "0.9.1";
 
 const NONE: u32 = u32::MAX;
 const MAX_ITEM_BYTES: usize = 16 * 1024 * 1024;
 const MAX_META_BYTES: usize = 1024 * 1024;
-const ZLIB_LEVEL: u32 = 9;
+const ZLIB_LEVEL: u8 = 9;
 
 const SEGMENT_STRINGS: u16 = 10;
 const SEGMENT_DIGESTS: u16 = 11;
@@ -636,12 +633,10 @@ fn row_bytes<const N: usize>(rows: impl IntoIterator<Item = [u32; N]>, row_size:
     data
 }
 
-fn compress(raw: &[u8]) -> Result<Vec<u8>, WriteError> {
-    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::new(ZLIB_LEVEL));
-    encoder
-        .write_all(raw)
-        .and_then(|()| encoder.finish())
-        .map_err(|error| invalid(format!("zlib: {error}")))
+/// Calls `miniz_oxide` directly rather than through `flate2`, whose backend a
+/// downstream crate can switch by enabling another `flate2` feature.
+fn compress(raw: &[u8]) -> Vec<u8> {
+    miniz_oxide::deflate::compress_to_vec_zlib(raw, ZLIB_LEVEL)
 }
 
 fn cold_records(lines: &[&[u8]], block_target: usize) -> Result<(Vec<u8>, usize), WriteError> {
@@ -666,7 +661,7 @@ fn cold_records(lines: &[&[u8]], block_target: usize) -> Result<(Vec<u8>, usize)
     let base = 8 + 32 * blocks.len();
     table.extend_from_slice(&(blocks.len() as u64).to_le_bytes());
     for (first, count, raw) in &blocks {
-        let stored = compress(raw)?;
+        let stored = compress(raw);
         table.extend_from_slice(&((base + payload.len()) as u64).to_le_bytes());
         put(
             &mut table,

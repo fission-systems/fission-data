@@ -938,7 +938,7 @@ Still open:
 
 | Step | Work | Depends on |
 |---|---|---|
-| FKB-PERF-02 | Mask groups on the current in-memory resolver | none; can land first and proves section 10.2 |
+| FKB-PERF-02 | Mask groups on the current in-memory resolver. Done: [results](FKB_PERF_02_MASK_GROUPS.md) | none; can land first and proves section 10.2 |
 | FKB-PERF-04 | `tools/fpk3.py` writer, `Deep` validator and equivalence check on zlib; a fuzzing corpus for the `Deep` validator covering integer overflow, out-of-range offsets and references, broken sort orders, compression bombs and truncated extents | this spec accepted |
 | FKB-PERF-05 | Rust reader with `Bytes` and `PagedFile` sources; FPK3 resolver backend; differential test against the current backend | PERF-04 |
 | FKB-PERF-06 | Hot/cold layout tuning, cold LRU, optional `Mmap` | PERF-05 |

@@ -431,6 +431,50 @@ struct IndexMaps {
     symbols_by_name: BTreeMap<String, Vec<String>>,
     toolchain_patterns: Vec<String>,
     runtime_observations: Vec<String>,
+    function_bytes: BTreeMap<u64, ByteBucket>,
+}
+
+/// Sorted, merged `(start, len)` relocation intervals.
+type Mask = Vec<(usize, usize)>;
+
+/// Mirror of one size bucket of `ByteIdentificationIndex` in
+/// `src/byte_identification.rs`.
+#[derive(Default)]
+#[allow(dead_code)]
+struct ByteBucket {
+    raw: BTreeMap<String, Vec<String>>,
+    groups: BTreeMap<Mask, BTreeMap<String, Vec<String>>>,
+}
+
+/// Mirror of `canonical_mask` in `src/byte_identification.rs`: sorted,
+/// merged `(start, len)` relocation intervals, or `None` if any relocation is
+/// malformed, has zero width or extends past `size`.
+fn relocation_mask(payload: &Value, size: u64) -> Option<Mask> {
+    let size = usize::try_from(size).ok()?;
+    let mut intervals = Vec::new();
+    for relocation in payload["relocations"].as_array()? {
+        let offset = usize::try_from(relocation["offset"].as_u64()?).ok()?;
+        let width = usize::try_from(relocation["width"].as_u64()?).ok()?;
+        let end = offset.checked_add(width)?;
+        if width == 0 || end > size {
+            return None;
+        }
+        intervals.push((offset, end));
+    }
+    intervals.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::new();
+    for (start, end) in intervals {
+        match merged.last_mut() {
+            Some(last) if start <= last.1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    Some(
+        merged
+            .into_iter()
+            .map(|(start, end)| (start, end - start))
+            .collect(),
+    )
 }
 
 fn string_array(payload: &Value, field: &str) -> Vec<String> {
@@ -460,6 +504,26 @@ fn index_build_equivalent(generation: &GenerationReader) -> IndexMaps {
                         .entry(size)
                         .or_default()
                         .push(entity_id.clone());
+                    let bucket = index.function_bytes.entry(size).or_default();
+                    if let Some(code_sha) = payload["code_sha256"].as_str() {
+                        bucket
+                            .raw
+                            .entry(code_sha.to_owned())
+                            .or_default()
+                            .push(entity_id.clone());
+                    }
+                    if let (Some(normalized), Some(mask)) = (
+                        payload["normalized_code_sha256"].as_str(),
+                        relocation_mask(payload, size),
+                    ) {
+                        bucket
+                            .groups
+                            .entry(mask)
+                            .or_default()
+                            .entry(normalized.to_owned())
+                            .or_default()
+                            .push(entity_id.clone());
+                    }
                 }
             }
             (Some("type"), Some("structural")) => {
@@ -542,6 +606,9 @@ fn index_build_equivalent(generation: &GenerationReader) -> IndexMaps {
 
 struct ImplInfo {
     size: u64,
+    /// Canonical relocation mask, if the implementation can match by
+    /// normalization.
+    mask: Option<Mask>,
     code_sha256: Option<String>,
     normalized_code_sha256: Option<String>,
 }
@@ -671,6 +738,9 @@ fn queries_mode(directory: &Path, budget: Duration) -> BenchResult<Value> {
                 if let Some(size) = payload["size"].as_u64() {
                     impls.push(ImplInfo {
                         size,
+                        mask: payload["normalized_code_sha256"]
+                            .as_str()
+                            .and_then(|_| relocation_mask(payload, size)),
                         code_sha256: payload["code_sha256"].as_str().map(str::to_owned),
                         normalized_code_sha256: payload["normalized_code_sha256"]
                             .as_str()
@@ -704,6 +774,27 @@ fn queries_mode(directory: &Path, budget: Duration) -> BenchResult<Value> {
         buckets.values().map(|n| (n * n) as f64).sum::<f64>() / impls.len() as f64
     };
     let sizes: BTreeSet<u64> = buckets.keys().copied().collect();
+    // Distinct relocation masks per size (`M_n`). An occupied-bucket miss
+    // hashes the input 1 + C_n times with a per-candidate scan and 1 + M_n
+    // times with mask groups (FPK3 spec, section 10.2). Misses are sampled
+    // by implementation, so both means are weighted by implementation.
+    let mut masks: BTreeMap<u64, BTreeSet<&Mask>> = BTreeMap::new();
+    for info in &impls {
+        let entry = masks.entry(info.size).or_default();
+        if let Some(mask) = &info.mask {
+            entry.insert(mask);
+        }
+    }
+    let max_masks = masks.values().map(BTreeSet::len).max().unwrap_or(0);
+    let weighted_masks = if impls.is_empty() {
+        0.0
+    } else {
+        masks
+            .iter()
+            .map(|(size, set)| (buckets[size] * set.len()) as f64)
+            .sum::<f64>()
+            / impls.len() as f64
+    };
 
     let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
     let impl_indexes: Vec<usize> = (0..impls.len()).collect();
@@ -879,6 +970,12 @@ fn queries_mode(directory: &Path, budget: Duration) -> BenchResult<Value> {
             "max_bucket": max_bucket,
             "mean_bucket": if buckets.is_empty() { 0.0 } else { impls.len() as f64 / buckets.len() as f64 },
             "impl_weighted_mean_bucket": weighted_bucket,
+            "max_masks": max_masks,
+            "impl_weighted_mean_masks": weighted_masks,
+        },
+        "hashes_per_occupied_miss": {
+            "per_candidate_scan": 1.0 + weighted_bucket,
+            "mask_groups": 1.0 + weighted_masks,
         },
         "aggregates_returned": aggregate_count,
         "byte_probes": {"raw": raw_probes.len(), "linked": linked_probes.len()},

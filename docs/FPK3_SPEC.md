@@ -81,7 +81,7 @@ The data itself is highly redundant. Measured on the committed zlib generation
   - `RefIx` into `REFS`
   - `EntityIx` into `ENTITIES`
   - `ListId`, a word offset into `LISTS`
-  - `TargetIx`, `ApplicabilityIx`, `TrustIx`, `ScopeIx`, `DatasetIx`, `ImplRow` and `GroupIx` into their tables
+  - `TargetIx`, `ApplicabilityIx`, `TrustIx`, `ScopeIx`, `ClaimIx`, `DatasetIx`, `ImplRow` and `GroupIx` into their tables
 
   They are local to one file. Consumers **must not** persist them or compare them across files.
 - SHA-256 digests are stored as 32 raw bytes.
@@ -201,10 +201,11 @@ verification (section 8) and of I/O for a paging reader.
 | 13 | `LISTS` | `u32` pool | hot | section 5.4 |
 | 14 | `TARGETS` | rows of 32 B | hot | section 6.3 |
 | 15 | `DATASETS` | rows of 16 B | hot | section 6.4 |
-| 20 | `ENTITIES` | rows of 64 B | hot | section 6.1 |
+| 20 | `ENTITIES` | rows of 128 B | hot | section 6.1 |
 | 21 | `APPLICABILITY` | rows of 16 B | hot | section 6.2 |
 | 22 | `TRUST` | rows of 16 B | hot | section 7 |
 | 23 | `TRUST_SCOPES` | rows of 64 B | hot | section 7 |
+| 24 | `CLAIMS` | rows of 32 B | hot | section 6.5 |
 | 30 | `FUNCTION_IMPLS` | rows of 64 B | hot | section 10.1 |
 | 31 | `RELOCATIONS` | rows of 8 B | hot | section 10.1 |
 | 32 | `MASK_GROUPS` | rows of 32 B | hot | section 10.2 |
@@ -321,15 +322,38 @@ reference); the result gives the `EntityIx` directly.
 - What the items reference (`StrId`, `RefIx`, `EntityIx`, `TargetIx`,
   `ScopeIx`, `DatasetIx`) is fixed by the field that points to the list.
 
-Identical lists are stored once. Distinct non-empty lists are laid out in
-ascending lexicographic order of their item sequences. Unless a field says
+Identical lists of the same item kind are stored once. Unless a field says
 otherwise, items keep the order of the canonical JSON array they come from.
+
+**Construction order.** Integer IDs are positions in sorted tables, and
+some sort keys contain `ListId` values. A writer therefore builds the pools
+in stages, so that every key it sorts by is already final:
+
+1. `STRINGS`, `DIGESTS`, `REFS`, then `ENTITIES` (sorted by `ref`), then
+   `TARGETS` and `DATASETS`.
+2. Lists of the item kinds `StrId`, `RefIx`, `TargetIx`, `EntityIx` and
+   `DatasetIx`.
+3. `APPLICABILITY` rows, which contain only stage-2 lists, then the lists of
+   `ApplicabilityIx`.
+4. `TRUST_SCOPES` rows, which contain only stage-2 lists, then the lists of
+   `ScopeIx`, then `TRUST` rows.
+5. `CLAIMS` rows, which contain only stage-1 references and stage-2 lists,
+   then the lists of `ClaimIx`.
+
+In `LISTS`, lists are laid out grouped by item kind in this order: `StrId`,
+`RefIx`, `TargetIx`, `EntityIx`, `DatasetIx`, `ApplicabilityIx`, `ScopeIx`,
+`ClaimIx`. Within each group they are in ascending lexicographic order of
+their item sequences. Because a list's word offset depends only on the lists
+placed before it, and those lists use only earlier-stage IDs, the layout has
+no circular dependency.
 
 ## 6. Entities and shared descriptors
 
-### 6.1 ENTITIES (64-byte rows)
+### 6.1 ENTITIES (128-byte rows)
 
 Rows are sorted by `ref` (`RefIx`), so `EntityIx` order follows `REFS` order.
+Every field that a resolver result needs must be in hot segments; this rule
+is stated in section 14.
 
 | Offset | Size | Field |
 |---:|---:|---|
@@ -337,23 +361,36 @@ Rows are sorted by `ref` (`RefIx`), so `EntityIx` order follows `REFS` order.
 | 4 | 1 | `domain` (META enum) |
 | 5 | 1 | `record_kind` (META enum) |
 | 6 | 1 | `sharing` (META enum) |
-| 7 | 1 | reserved |
-| 8 | 4 | `language` (`StrId`) |
-| 12 | 4 | `library` (`EntityIx` of `library_ref`, or `NONE`) |
-| 16 | 4 | `applicability` (`ApplicabilityIx`) |
-| 20 | 4 | `trust` (`TrustIx`) |
-| 24 | 4 | `datasets` (`ListId` of `DatasetIx`) |
-| 28 | 4 | `content_sha256` (`DigestId`) |
-| 32 | 4 | `claim_sha256` (`DigestId`; `NONE` for shared entities) |
-| 36 | 4 | `record_sha256` (`DigestId`; `NONE` for shared entities) |
-| 40 | 4 | `evidence_refs` (`ListId` of `RefIx`) |
-| 44 | 4 | `attestation_refs` (`ListId` of `RefIx`) |
-| 48 | 4 | `legacy_ids` (`ListId` of `StrId`) |
-| 52 | 4 | `typed_row` (row in the record kind's typed table, for example `FUNCTION_IMPLS`; `NONE` if the kind has none) |
-| 56 | 8 | reserved |
+| 7 | 1 | `flags`: bit 0 = `applicability_scopes` present; other bits zero |
+| 8 | 4 | `language` (`StrId`, or `NONE`) |
+| 12 | 4 | `library_ref` (`RefIx`, or `NONE`) |
+| 16 | 4 | `applicability` (`ApplicabilityIx`, or `NONE` when the record has no `applicability`) |
+| 20 | 4 | `applicability_scopes` (`ListId` of `ApplicabilityIx`; meaningful only when flag bit 0 is set) |
+| 24 | 4 | `trust` (`TrustIx`) |
+| 28 | 4 | `dataset_ids` (`ListId` of `DatasetIx`) |
+| 32 | 4 | `content_sha256` (`DigestId`) |
+| 36 | 4 | `claim_sha256` (`DigestId`, or `NONE`) |
+| 40 | 4 | `record_sha256` (`DigestId`, or `NONE`) |
+| 44 | 4 | `evidence_refs` (`ListId` of `RefIx`) |
+| 48 | 4 | `attestation_refs` (`ListId` of `RefIx`) |
+| 52 | 4 | `legacy_ids` (`ListId` of `StrId`) |
+| 56 | 4 | `typed_row` (row in the record kind's typed table, for example `FUNCTION_IMPLS`; `NONE` if the kind has none) |
+| 60 | 4 | `schema` (`StrId`) |
+| 64 | 4 | `record_id` (`RefIx`, or `NONE` when the record has none) |
+| 68 | 4 | `dataset_id` (`DatasetIx`, or `NONE` when the record has none) |
+| 72 | 4 | `claims` (`ListId` of `ClaimIx`; section 6.5) |
+| 76 | 52 | reserved |
 
-Shared-entity `members` and `projection`, and any field not listed here, live
-only in `COLD_RECORDS`.
+**Target filtering** keeps today's semantics:
+- if flag bit 0 is set, an entity matches when any of its
+  `applicability_scopes` matches, and an empty list matches nothing;
+- otherwise it matches when `applicability` matches;
+- if `applicability` is `NONE`, it matches nothing.
+
+`NONE` and an empty list are both kept distinct from a present value, so the
+record's original shape can be recovered exactly. Fields that no resolver
+result uses live only in `COLD_RECORDS`, for example `fact_attestation_refs`
+on members.
 
 ### 6.2 APPLICABILITY (16-byte rows, interned)
 
@@ -379,10 +416,37 @@ comparison.
 The fields are `dataset_id` (`StrId`), `manifest_sha256` (`DigestId`),
 `locator` (`StrId`) and a reserved word. Rows are sorted by `dataset_id`.
 
+### 6.5 CLAIMS (32-byte rows)
+
+Claims hold the per-claim provenance that resolver results return. A claim
+comes from `projection.claims` for shared entities and from `members` for
+build-scoped ones. Each row is stored faithfully, with absent fields as
+`NONE`:
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | `dataset_id` (`DatasetIx`, or `NONE`; the writer rejects a dataset that is not in `DATASETS`) |
+| 4 | 4 | `record_id` (`RefIx`, or `NONE`) |
+| 8 | 4 | `claim_sha256` (`DigestId`, or `NONE`) |
+| 12 | 4 | `record_sha256` (`DigestId`, or `NONE`) |
+| 16 | 4 | `attestation_refs` (`ListId` of `RefIx`) |
+| 20 | 4 | flags: bit 0 = `attestation_refs` present; other bits zero |
+| 24 | 8 | reserved |
+
+- **Order and identity.** Rows are interned and sorted as `u32` tuples. An
+  entity's `claims` list holds its claims in the order of the source array.
+- **Readers.** A reader applies the same fallbacks as today's resolver: a
+  missing claim field falls back to the entity's own field, and an entity with
+  no claims gets one claim built from the entity. The shard manifest digest
+  comes from `DATASETS`.
+- **Writers.** The writer stores the source data as it is. It does not
+  pre-apply these fallbacks.
+
 ## 7. Trust
 
 `TRUST` holds 16-byte rows, interned: `origin` (`StrId`), `derivation`
-(`StrId`), `scopes` (`ListId` of `ScopeIx`) and a reserved word.
+(`StrId`), `scopes` (`ListId` of `ScopeIx`) and a reserved word. Rows are
+sorted as `u32` tuples of `(origin, derivation, scopes)`.
 
 `TRUST_SCOPES` holds 64-byte rows, interned:
 
@@ -398,6 +462,10 @@ The fields are `dataset_id` (`StrId`), `manifest_sha256` (`DigestId`),
 | 28 | 4 | `conflict_refs` (`ListId` of `RefIx`) |
 | 32 | 4 | `scope_id` (`DigestId`) |
 | 36 | 28 | reserved |
+
+Rows are sorted as `u32` tuples over offsets 0–35 in field order. The lists
+these rows refer to are built in stage 2, so the order is final before
+`ScopeIx` values are assigned (section 5.4).
 
 **Trust evaluation stays exactly as it is today.** It produces the same
 decision as `trust::resolve_trust`: exactly one matching scope, otherwise
@@ -663,8 +731,17 @@ compressed blocks...
   raw bytes. A record larger than the target gets a block of its own.
 - **Limits:** the FPK2 expansion-ratio guard applies, and a block's raw length
   is at most 16 MiB.
-- **Use:** explanation and provenance APIs and the equivalence check use
-  `COLD_RECORDS`. No hot query may depend on it.
+- **Use:** the equivalence check (section 15) and explicit raw-record APIs
+  use `COLD_RECORDS`.
+
+**Hot coverage rule.**
+- Resolver query results must be computable from hot segments alone,
+  including their `KnowledgeProvenance`, claims, trust and target context.
+- A field becomes hot when some query result needs it.
+- No query may read `COLD_RECORDS`.
+- The differential test (section 17) compares complete results, provenance
+  included, against the current backend, so a missing hot field fails the
+  test.
 
 ## 15. Build-time validation and equivalence
 
@@ -677,7 +754,8 @@ image:
    `files.entities.sha256` and its JCS digest equals `entity_index_sha256`;
 3. re-derive every hot field from each record's canonical JSON and compare it
    with the stored rows and pools:
-   - the `ENTITIES` columns, applicability, trust, `FUNCTION_IMPLS`, relocations,
+   - the `ENTITIES` columns, applicability and applicability scopes, trust,
+     `CLAIMS`, `FUNCTION_IMPLS`, relocations,
      mask groups, every `KEY_INDEX` and the `PAYLOADS` bytes;
    - so the typed tables are checked projections of the canonical records,
      never an independent source;
@@ -723,8 +801,10 @@ may use 4,096.
 
 - **Public API.** The consumer-facing API (`KnowledgeResolver` and its query
   methods) stays the same. FPK3 is a new backend, and query results must be
-  identical to the JSONL and FPK2 backend for the same generation; a
-  differential test enforces this.
+  identical to the JSONL and FPK2 backend for the same generation. A
+  differential test enforces this over every query, comparing the full
+  results: provenance, claims, trust decisions and the per-fact trust of
+  SemanticDB facts.
 - **Byte sources.** The core reader works on an abstract page source:
 
   | Source | `unsafe` | Copying | Use |

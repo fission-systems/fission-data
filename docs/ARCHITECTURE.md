@@ -10,7 +10,7 @@ Fission binary, and it is not the benchmark corpus.
 |---|---|
 | Fission | Decompiler, loader, emulator, solver and analysis algorithms |
 | FreshBench | Independent evaluation, ground truth and benchmark corpora |
-| `fission-data` | Native binary-analysis knowledge databases (FunctionDB, TypeDB, SemanticDB) and their provenance |
+| `fission-data` | Native binary-analysis knowledge databases (FunctionDB, TypeDB, SemanticDB and the FKB v2 domains), their provenance, and the reference Rust reader |
 | `fission-plugin-api` | Extension interfaces |
 | `fission-python` / `fission-ghidra` | SDK integrations |
 
@@ -33,6 +33,16 @@ Fission's `scripts/install-resources.*` and `resources.lock`.
 - `databases/semantics/` — native SemanticDB dataset: zlib 1.3.1 function
   behavior summaries built from `source/semantics/` annotations and human
   review records (header kind `22`); see `docs/SEMANTICDB.md`
+- `datasets/fkb/` — Fission Knowledge Base (FKB) v2 internal slices: zlib
+  1.3.1 `O0`/`O2`/`Os` migrated to envelope v2 across nine domains plus a
+  compatibility table (FPK2 kinds `20`–`29`), and the assembled generation
+  manifest with entity and alias indexes; see `docs/KNOWLEDGE_BASE_DESIGN.md`
+  and `docs/PHASE1_ZLIB.md`
+- `fixtures/` — pinned Phase 0/1 fixture sources and captured raw runtime and
+  pattern evidence used to build FKB v2 records
+- `rust/fission-kb/` — reference Rust reader for FPK2 tables and FKB
+  generations, with the `KnowledgeResolver` API that Fission's
+  `fission-knowledge` crate consumes
 - `benchmarks/` — data-quality benchmarks (FunctionDB effectiveness, TypeDB
   layout accuracy) kept separate from FreshBench evaluation data
 - `source/semantics/` — SemanticDB annotations and human review records
@@ -69,6 +79,12 @@ inputs and evaluation are reproducible, under `databases/<name>/`:
 | SymbolDB | Public symbols and name-recovery data | P2 |
 | SemanticDB | Function semantics, side effects, memory behavior | P2 (started: zlib 1.3.1, unverified) |
 
+All nine domains now have a first FKB v2 slice for zlib 1.3.1 under
+`datasets/fkb/`. Since FKB v2 implementation has begun, the domain
+definitions and dependencies in
+[`KNOWLEDGE_BASE_DESIGN.md`](KNOWLEDGE_BASE_DESIGN.md) section 2 take
+precedence over the descriptions in this table.
+
 Storage layers are chosen per use, not around a single database engine:
 
 | Format | Role |
@@ -95,6 +111,9 @@ placeholder trees.
 databases/functions/ native FunctionDB JSONL sources and FPK tables
 databases/types/     native TypeDB JSONL sources and FPK tables
 databases/semantics/ native SemanticDB JSONL sources and FPK tables
+datasets/fkb/        FKB v2 envelope records, FPK2 tables and generation indexes
+fixtures/            pinned fixture sources and captured raw evidence for FKB v2
+rust/fission-kb/     reference Rust reader and resolver for FKB v2
 catalog/             dataset catalogs, provenance, licenses, pinned sources/toolchains
 schemas/             public data-model schemas
 source/semantics/    SemanticDB annotations and review records
@@ -106,6 +125,9 @@ licenses/            upstream license texts
 docs/                architecture, data model, per-database docs, policy, roadmap
 ```
 
-Future databases (RuntimeDB, CompilerDB, LibraryDB, PatternDB, SymbolDB) go
-under `databases/` with their first real content. The runtime bundle keeps the
-`signatures/<kind>/` archive layout that Fission's installer accepts.
+RuntimeDB, CompilerDB, LibraryDB, PatternDB and SymbolDB exist so far only as
+FKB v2 domains under `datasets/fkb/`. The target layout and the migration of
+the v1 `databases/` trees are defined in
+[`KNOWLEDGE_BASE_DESIGN.md`](KNOWLEDGE_BASE_DESIGN.md#target-repository-layout).
+The runtime bundle keeps the `signatures/<kind>/` archive layout that
+Fission's installer accepts.

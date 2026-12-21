@@ -24,6 +24,16 @@ It currently contains:
   Every fact stays `unverified` and blocked from analysis until an independent
   human review approves it ([`docs/SEMANTICDB.md`](docs/SEMANTICDB.md),
   [`docs/SEMANTIC_MODEL.md`](docs/SEMANTIC_MODEL.md)).
+- **Fission Knowledge Base (FKB) v2** internal slices under `datasets/fkb/`:
+  the same zlib 1.3.1 `O0`/`O2`/`Os` data migrated to envelope v2 across nine
+  domains (functions, types, semantics, symbols, libraries, compilers,
+  provenance, runtime, patterns) in FPK2 tables, assembled into one generation
+  ([`docs/KNOWLEDGE_BASE_DESIGN.md`](docs/KNOWLEDGE_BASE_DESIGN.md),
+  [`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)). FKB v2 is not released yet;
+  the public release unit will be `fkb-1.0.0`.
+- **`fission-kb`**, the reference Rust reader and `KnowledgeResolver` for FKB
+  v2 generations ([`rust/fission-kb`](rust/fission-kb/README.md)); Fission's
+  `fission-knowledge` crate depends on it by git revision.
 
 The Ghidra-derived Function ID (FID) corpus is no longer kept or shipped here.
 The `fid-1` release stays published for compatibility, and Fission keeps its
@@ -67,6 +77,12 @@ databases/types/<library>/<version>/<target>/<opt>/types.{jsonl,fpk,stats.json}
                                              native TypeDB records and FPK tables
 databases/semantics/<library>/<version>/semantics.{jsonl,fpk,stats.json}
                                              native SemanticDB records and FPK tables
+datasets/fkb/<library>/<version>/<target>/<opt>/<domain>.{jsonl,fpk}, dataset.json
+                                             FKB v2 envelope records and FPK2 tables per domain
+datasets/fkb/<library>/<version>/<target>/generation*.{json,jsonl}
+                                             FKB v2 generation manifest, entity and alias indexes
+fixtures/                                    pinned Phase 0/1 fixture sources and captured raw evidence
+rust/fission-kb/                             reference Rust reader and resolver for FKB v2
 source/semantics/                            SemanticDB annotations and human review records
 catalog/functions.toml                       generated FunctionDB dataset inventory with hashes
 catalog/types.toml                           generated TypeDB dataset inventory with hashes
@@ -97,6 +113,16 @@ python3 tools/validate.py --release    # also enforces policy and license texts 
 python3 tools/validate.py --inputs upstream/inputs   # also checks SemanticDB citations
 python3 tools/schema_check.py          # catalog TOML vs public JSON Schemas
 python3 -m unittest discover -s tests -v
+```
+
+The unit tests also cover the FKB v2 datasets under `datasets/fkb/`. The Rust
+reader is checked against the same committed tables:
+
+```sh
+cd rust/fission-kb
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
 ```
 
 After changing datasets or provenance records, regenerate the catalogs:
@@ -163,8 +189,11 @@ reproducibility, licensing and distribution cover only the native databases.
 See [NOTICE](NOTICE), [`catalog/provenance.toml`](catalog/provenance.toml) and
 [`catalog/licenses.toml`](catalog/licenses.toml). The repository's own text and
 scripts are Apache-2.0 ([LICENSE](LICENSE)). The native FunctionDB, TypeDB
-and SemanticDB datasets are derived from zlib 1.3.1 under the Zlib license. All
-datasets are `verified` and cleared by the release policy. Full license texts
+and SemanticDB datasets are derived from zlib 1.3.1 under the Zlib license. Their
+provenance record (`zlib-1.3.1` in `catalog/provenance.toml`) has status
+`verified` (upstream, license and build basis confirmed) and is cleared by the
+release policy; this is separate from the per-fact review status of SemanticDB
+facts, which stay `unverified` until reviewed. Full license texts
 are reproduced in `NOTICE` and included in release archives. The license
 records capture upstream declarations and byte-exact rebuilds, not an
 independent legal audit of the original library rights.

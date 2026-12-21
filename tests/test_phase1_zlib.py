@@ -191,7 +191,7 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
                 semantic = rows[22]
                 self.assertEqual(len(semantic), 94)
                 facts = [fact for record in semantic for fact in record["payload"]["facts"]]
-                self.assertEqual(len(facts), 146)
+                self.assertEqual(len(facts), 1406)
                 implementations = [r for r in functions if r["record_kind"] == "implementation"]
                 self.assertTrue(all(r["trust"]["scopes"][0]["verification"] == "tested" for r in implementations))
                 self.assertTrue(all(r["trust"]["scopes"][0]["consumer_policy"] == "strong_hint" for r in implementations))
@@ -212,7 +212,7 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
                         self.assertEqual(fact["trust"]["scopes"][0]["consumer_policy"], "blocked")
                         self.assertNotIn("verification", fact)
                         self.assertNotIn("analysis_use", fact)
-                self.assertEqual(len({fact["claim_sha256"] for fact in facts}), 146)
+                self.assertEqual(len({fact["claim_sha256"] for fact in facts}), 1406)
 
                 libraries = rows[24]
                 self.assertEqual(libraries[0]["payload"]["name"], "zlib")
@@ -552,6 +552,36 @@ class Phase1ZlibVerticalSliceTests(unittest.TestCase):
                         evidence_ids=evidence_ids,
                         attestation_ids=attestation_ids,
                     )
+
+    def test_toolchain_metadata_pattern_targets_the_compiler_descriptor(self):
+        raw_path = ROOT / "fixtures" / "phase1" / "pattern" / "toolchain_comment.raw.json"
+        raw_sha = hashlib.sha256(raw_path.read_bytes()).hexdigest()
+        raw = json.loads(raw_path.read_text(encoding="utf-8"))
+        for opt, dataset in self.datasets.items():
+            with self.subTest(opt=opt):
+                rows = dataset["rows"]
+                descriptor = next(r["entity_id"] for r in rows[25] if r["record_kind"] == "compiler")
+                rules = [r for r in rows[28] if r["payload"]["pattern_kind"] == "toolchain-metadata"]
+                self.assertEqual(len(rules), 1)
+                rule = rules[0]["payload"]
+                self.assertEqual(rule["targets"], [descriptor])
+                self.assertEqual(rule["section"], ".comment")
+                self.assertEqual(rule["match"]["kind"], "substring")
+                needle = rule["match"]["text"]
+                self.assertEqual(needle, "GCC: (GNU) 13.3.0")
+                for variant in raw["positive"].values():
+                    self.assertIn(needle, variant["comment_strings"])
+                    self.assertEqual(
+                        bytes.fromhex(variant["comment_hex"]).split(b"\0")[0].decode(), needle
+                    )
+                self.assertFalse(raw["negative"]["comment_present"])
+                evidence = {row["id"]: row for row in dataset["evidence_rows"]}
+                cited = [
+                    evidence[ref]["payload"]
+                    for ref in rules[0]["evidence_refs"]
+                    if evidence[ref]["kind"] == "pattern-fixture"
+                ]
+                self.assertIn(raw_sha, [item["sha256"] for item in cited])
 
     def test_legacy_alias_validator_rejects_inconsistent_mappings(self):
         dataset = self.datasets["O2"]

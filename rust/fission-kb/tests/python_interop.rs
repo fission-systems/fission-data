@@ -208,9 +208,9 @@ fn generation_manifest_entities_aliases_and_trust_projections() {
     assert!(datasets
         .iter()
         .all(|id| id.ends_with("/O0") || id.ends_with("/O2") || id.ends_with("/Os")));
-    assert_eq!(manifest.files.entities.record_count, 1763);
+    assert_eq!(manifest.files.entities.record_count, 1764);
     assert_eq!(manifest.files.aliases.record_count, 984);
-    assert_eq!(generation.entities().count(), 1763);
+    assert_eq!(generation.entities().count(), 1764);
     let locator = generation.shard_locator(datasets[0]).unwrap();
     assert_eq!(locator.kind, "sibling_directory");
 

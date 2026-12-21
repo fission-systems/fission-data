@@ -1,0 +1,42 @@
+{
+  "compiler": {
+    "family": "gcc",
+    "version": "gcc (GCC) 13.3.0"
+  },
+  "image": "pinned function_toolchain_image",
+  "negative": {
+    "artifact": "pattern_fixture.o",
+    "comment_present": false,
+    "flags": [
+      "-O2",
+      "-fno-ident"
+    ]
+  },
+  "positive": {
+    "O0": {
+      "artifact": "zlib_fixture-O0",
+      "comment_hex": "4743433a2028474e55292031332e332e3000",
+      "comment_sha256": "056e2b5e97a194e430bc0715ad85716244a78ff9ed46a87326d341d756cc8c56",
+      "comment_strings": [
+        "GCC: (GNU) 13.3.0"
+      ]
+    },
+    "O2": {
+      "artifact": "zlib_fixture-O2",
+      "comment_hex": "4743433a2028474e55292031332e332e3000",
+      "comment_sha256": "056e2b5e97a194e430bc0715ad85716244a78ff9ed46a87326d341d756cc8c56",
+      "comment_strings": [
+        "GCC: (GNU) 13.3.0"
+      ]
+    },
+    "Os": {
+      "artifact": "zlib_fixture-Os",
+      "comment_hex": "4743433a2028474e55292031332e332e3000",
+      "comment_sha256": "056e2b5e97a194e430bc0715ad85716244a78ff9ed46a87326d341d756cc8c56",
+      "comment_strings": [
+        "GCC: (GNU) 13.3.0"
+      ]
+    }
+  },
+  "section": ".comment"
+}

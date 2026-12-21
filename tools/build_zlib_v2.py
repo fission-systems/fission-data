@@ -146,6 +146,7 @@ class Builder:
         self.pattern_raw_path = ROOT / "fixtures" / "phase1" / "pattern" / "pattern_fixture.raw.json"
         self.raw_observation = json.loads(self.raw_observation_path.read_text(encoding="utf-8"))
         self.pattern_raw = json.loads(self.pattern_raw_path.read_text(encoding="utf-8"))
+        self.toolchain_raw_path = ROOT / "fixtures" / "phase1" / "pattern" / "toolchain_comment.raw.json"
         self.shared_prototypes = self._load_shared_prototypes()
 
         self.library_id = f"library:native:{LIBRARY}:{VERSION}"
@@ -986,6 +987,54 @@ class Builder:
             },
         )
         self.records["pattern"].append(self.seal(record, extra_evidence=[pattern_evidence]))
+        self.build_toolchain_pattern()
+
+    def build_toolchain_pattern(self) -> None:
+        """Metadata-tier toolchain rule: the pinned toolchain's ELF .comment string."""
+        raw_bytes = self.toolchain_raw_path.read_bytes()
+        raw = json.loads(raw_bytes)
+        needle = "GCC: (GNU) 13.3.0"
+        positives = raw["positive"]
+        if sorted(positives) != ["O0", "O2", "Os"]:
+            raise RuntimeError("toolchain fixture must cover every pinned optimization level")
+        for variant in positives.values():
+            first = bytes.fromhex(variant["comment_hex"]).split(b"\0")[0].decode()
+            if first != needle or needle not in variant["comment_strings"]:
+                raise RuntimeError("toolchain fixture does not carry the pinned .comment string")
+        if raw["negative"]["comment_present"] is not False:
+            raise RuntimeError("toolchain fixture negative must lack a .comment section")
+        evidence = self.add_evidence(
+            "pattern-fixture",
+            {
+                "path": "fixtures/phase1/pattern/toolchain_comment.raw.json",
+                "sha256": hashlib.sha256(raw_bytes).hexdigest(),
+                "section": raw["section"],
+                "positive_comment_sha256": sorted(
+                    {variant["comment_sha256"] for variant in positives.values()}
+                ),
+                "negative_artifact": raw["negative"]["artifact"],
+                "compiler": raw["compiler"],
+            },
+        )
+        record = self.envelope(
+            "pattern",
+            "rule",
+            "pattern:c:toolchain-metadata:gcc-13.3.0-elf-comment",
+            payload={
+                "pattern_kind": "toolchain-metadata",
+                "pattern_name": "gcc-13.3.0-elf-comment",
+                "tier": "metadata",
+                "binary_format": "elf",
+                "section": ".comment",
+                "match": {"kind": "substring", "text": needle},
+                "positive_artifacts": sorted(v["artifact"] for v in positives.values()),
+                "negative_artifact": raw["negative"]["artifact"],
+                "positive_match": True,
+                "negative_match": False,
+                "targets": [self.compiler_id],
+            },
+        )
+        self.records["pattern"].append(self.seal(record, extra_evidence=[evidence]))
 
     def pack_tables(self) -> dict[int, bytes]:
         domain_to_kind = {

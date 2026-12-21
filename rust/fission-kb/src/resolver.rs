@@ -90,6 +90,73 @@ pub struct TypeResolution {
     pub provenance: KnowledgeProvenance,
 }
 
+/// One SemanticDB fact with the trust decision materialized for that fact.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ResolvedSemanticFact {
+    pub fact_id: String,
+    pub predicate: String,
+    pub certainty: String,
+    pub value: Value,
+    pub condition: Option<Value>,
+    pub trust: TrustDecision,
+}
+
+impl ResolvedSemanticFact {
+    #[must_use]
+    pub fn is_analysis_usable(&self) -> bool {
+        self.trust.is_analysis_usable()
+    }
+}
+
+/// SemanticDB record for one public API symbol.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SemanticResolution {
+    pub entity_id: String,
+    pub symbol: String,
+    pub category: Option<String>,
+    pub resolution: Option<String>,
+    pub facts: Vec<ResolvedSemanticFact>,
+    pub trust: TrustDecision,
+    pub provenance: KnowledgeProvenance,
+}
+
+/// A PatternDB toolchain-metadata rule that matched, with its CompilerDB descriptor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ToolchainDetection {
+    pub pattern_entity_id: String,
+    pub pattern_name: String,
+    pub compiler_entity_id: String,
+    pub family: String,
+    pub descriptor: Value,
+    pub trust: TrustDecision,
+    pub provenance: KnowledgeProvenance,
+}
+
+/// LibraryDB package that owns a SymbolDB symbol.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LibraryMembership {
+    pub library_entity_id: String,
+    pub library_name: String,
+    pub library_version: String,
+    pub symbol_entity_id: String,
+    pub linkage_scope: Option<String>,
+    pub public_api: bool,
+    pub trust: TrustDecision,
+    pub provenance: KnowledgeProvenance,
+}
+
+/// RuntimeDB observation of a library build.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RuntimeObservation {
+    pub entity_id: String,
+    pub scenario_id: String,
+    pub contract_id: Option<String>,
+    pub contract_result: String,
+    pub build_refs: Vec<String>,
+    pub trust: TrustDecision,
+    pub provenance: KnowledgeProvenance,
+}
+
 /// Verified generation wrapper exposing Fission knowledge queries.
 pub struct KnowledgeResolver {
     generation: VerifiedGeneration,
@@ -104,6 +171,10 @@ struct ResolverIndex {
     structural_by_name: BTreeMap<String, Vec<String>>,
     aggregate_structural_ids: Vec<String>,
     layouts_by_type_ref: BTreeMap<String, Vec<String>>,
+    semantic_by_symbol: BTreeMap<String, Vec<String>>,
+    symbols_by_name: BTreeMap<String, Vec<String>>,
+    toolchain_patterns: Vec<String>,
+    runtime_observations: Vec<String>,
 }
 
 impl ResolverIndex {
@@ -114,6 +185,10 @@ impl ResolverIndex {
             structural_by_name: BTreeMap::new(),
             aggregate_structural_ids: Vec::new(),
             layouts_by_type_ref: BTreeMap::new(),
+            semantic_by_symbol: BTreeMap::new(),
+            symbols_by_name: BTreeMap::new(),
+            toolchain_patterns: Vec::new(),
+            runtime_observations: Vec::new(),
         };
         for (entity_id, entity) in generation.generation().entities() {
             let domain = entity.get("domain").and_then(Value::as_str);
@@ -169,6 +244,41 @@ impl ResolverIndex {
                         .entry(type_ref)
                         .or_default()
                         .push(entity_id.clone());
+                }
+                (Some("semantic"), Some("record")) => {
+                    if let Some(symbol) = entity
+                        .get("payload")
+                        .and_then(|payload| string_field(payload, "symbol"))
+                    {
+                        index
+                            .semantic_by_symbol
+                            .entry(symbol)
+                            .or_default()
+                            .push(entity_id.clone());
+                    }
+                }
+                (Some("symbol"), Some("symbol")) => {
+                    if let Some(name) = entity
+                        .get("payload")
+                        .and_then(|payload| string_field(payload, "canonical_name"))
+                    {
+                        index
+                            .symbols_by_name
+                            .entry(name)
+                            .or_default()
+                            .push(entity_id.clone());
+                    }
+                }
+                (Some("pattern"), Some("rule")) => {
+                    let kind = entity
+                        .get("payload")
+                        .and_then(|payload| string_field(payload, "pattern_kind"));
+                    if kind.as_deref() == Some("toolchain-metadata") {
+                        index.toolchain_patterns.push(entity_id.clone());
+                    }
+                }
+                (Some("runtime"), Some("observation")) => {
+                    index.runtime_observations.push(entity_id.clone());
                 }
                 _ => {}
             }
@@ -287,6 +397,15 @@ fn value_array(value: &Value, field: &str) -> Vec<Value> {
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default()
+}
+
+/// NUL-separated strings of a metadata section such as ELF `.comment`.
+fn section_strings(bytes: &[u8]) -> Vec<String> {
+    bytes
+        .split(|byte| *byte == 0)
+        .filter(|item| !item.is_empty())
+        .map(|item| String::from_utf8_lossy(item).into_owned())
+        .collect()
 }
 
 fn normalized_function_sha256(bytes: &[u8], payload: &Value) -> Option<String> {
@@ -774,6 +893,226 @@ impl KnowledgeResolver {
     ) -> Result<Option<TypeResolution>> {
         let resolution = self.resolve_type(symbol, context)?;
         Ok(resolution.filter(|value| value.kind == "prototype"))
+    }
+
+    fn entity_trust_and_provenance(
+        &self,
+        entity: &Value,
+        context: &ConsumerContext,
+    ) -> Result<(TrustDecision, KnowledgeProvenance)> {
+        let trust = resolve_trust(entity, &with_candidate_build_refs(entity, context))?;
+        let provenance = self.knowledge_provenance(entity, context, &trust)?;
+        Ok((trust, provenance))
+    }
+
+    /// Resolve the SemanticDB record for a public API symbol.
+    ///
+    /// Every fact carries its own trust decision. Callers must not apply a
+    /// fact whose decision is not analysis-usable unless they run an explicit,
+    /// opt-in experiment over unreviewed knowledge.
+    pub fn resolve_semantics(
+        &self,
+        symbol: &str,
+        context: &ConsumerContext,
+    ) -> Result<Option<SemanticResolution>> {
+        let Some(ids) = self.index.semantic_by_symbol.get(symbol) else {
+            return Ok(None);
+        };
+        for entity_id in ids {
+            let Some(entity) = self.generation.generation().entity(entity_id) else {
+                continue;
+            };
+            if !entity_matches_targets(entity, context)? {
+                continue;
+            }
+            let payload = entity.get("payload").cloned().unwrap_or(Value::Null);
+            let (trust, provenance) = self.entity_trust_and_provenance(entity, context)?;
+            let trust_context = with_candidate_build_refs(entity, context);
+            let mut facts = Vec::new();
+            for fact in value_array(&payload, "facts") {
+                let fact_id = string_field(&fact, "fact_id")
+                    .or_else(|| string_field(&fact, "id"))
+                    .ok_or_else(|| Error::Generation(format!("{entity_id}: fact missing id")))?;
+                let trust_view = serde_json::json!({
+                    "entity_id": fact_id,
+                    "trust": fact.get("trust").cloned().unwrap_or(Value::Null),
+                });
+                let fact_trust = resolve_trust(&trust_view, &trust_context)?;
+                facts.push(ResolvedSemanticFact {
+                    predicate: string_field(&fact, "predicate").unwrap_or_default(),
+                    certainty: string_field(&fact, "certainty").unwrap_or_default(),
+                    value: fact.get("value").cloned().unwrap_or(Value::Null),
+                    condition: fact
+                        .get("condition")
+                        .filter(|value| !value.is_null())
+                        .cloned(),
+                    fact_id,
+                    trust: fact_trust,
+                });
+            }
+            return Ok(Some(SemanticResolution {
+                entity_id: entity_id.clone(),
+                symbol: symbol.to_owned(),
+                category: string_field(&payload, "category"),
+                resolution: string_field(&payload, "resolution"),
+                facts,
+                trust,
+                provenance,
+            }));
+        }
+        Ok(None)
+    }
+
+    /// Match PatternDB toolchain-metadata rules against one binary section.
+    ///
+    /// Only rules whose target is a CompilerDB `compiler` descriptor are
+    /// reported; the descriptor names the toolchain that produced the code.
+    pub fn detect_toolchain(
+        &self,
+        section: &str,
+        bytes: &[u8],
+        context: &ConsumerContext,
+    ) -> Result<Vec<ToolchainDetection>> {
+        let strings = section_strings(bytes);
+        let mut detections = Vec::new();
+        for pattern_id in &self.index.toolchain_patterns {
+            let Some(pattern) = self.generation.generation().entity(pattern_id) else {
+                continue;
+            };
+            if !entity_matches_targets(pattern, context)? {
+                continue;
+            }
+            let Some(payload) = pattern.get("payload") else {
+                continue;
+            };
+            if string_field(payload, "section").as_deref() != Some(section) {
+                continue;
+            }
+            let Some(rule) = payload.get("match") else {
+                continue;
+            };
+            let Some(text) = string_field(rule, "text") else {
+                continue;
+            };
+            let matched = match string_field(rule, "kind").as_deref() {
+                Some("substring") => strings.iter().any(|item| item.contains(&text)),
+                Some("exact") => strings.contains(&text),
+                _ => false,
+            };
+            if !matched {
+                continue;
+            }
+            for target in string_array(payload, "targets") {
+                let Some(compiler) = self.generation.generation().entity(&target) else {
+                    continue;
+                };
+                if compiler.get("record_kind").and_then(Value::as_str) != Some("compiler") {
+                    continue;
+                }
+                let compiler_payload = compiler.get("payload").cloned().unwrap_or(Value::Null);
+                let (trust, provenance) = self.entity_trust_and_provenance(pattern, context)?;
+                detections.push(ToolchainDetection {
+                    pattern_entity_id: pattern_id.clone(),
+                    pattern_name: string_field(payload, "pattern_name").unwrap_or_default(),
+                    compiler_entity_id: target.clone(),
+                    family: string_field(&compiler_payload, "family").unwrap_or_default(),
+                    descriptor: compiler_payload
+                        .get("descriptor")
+                        .cloned()
+                        .unwrap_or(Value::Null),
+                    trust,
+                    provenance,
+                });
+            }
+        }
+        Ok(detections)
+    }
+
+    /// Resolve the LibraryDB package owning a SymbolDB symbol name.
+    pub fn library_membership(
+        &self,
+        symbol: &str,
+        context: &ConsumerContext,
+    ) -> Result<Option<LibraryMembership>> {
+        let Some(ids) = self.index.symbols_by_name.get(symbol) else {
+            return Ok(None);
+        };
+        for symbol_id in ids {
+            let Some(entity) = self.generation.generation().entity(symbol_id) else {
+                continue;
+            };
+            if !entity_matches_targets(entity, context)? {
+                continue;
+            }
+            let payload = entity.get("payload").cloned().unwrap_or(Value::Null);
+            let library_id = string_field(entity, "library_ref").or_else(|| {
+                string_array(&payload, "references")
+                    .into_iter()
+                    .find(|reference| reference.starts_with("library:"))
+            });
+            let Some(library_id) = library_id else {
+                continue;
+            };
+            let Some(library) = self.generation.generation().entity(&library_id) else {
+                continue;
+            };
+            let library_payload = library.get("payload").cloned().unwrap_or(Value::Null);
+            let public_api = string_array(&library_payload, "public_api_symbols")
+                .iter()
+                .any(|name| name == symbol);
+            let (trust, provenance) = self.entity_trust_and_provenance(entity, context)?;
+            return Ok(Some(LibraryMembership {
+                library_entity_id: library_id,
+                library_name: string_field(&library_payload, "name").unwrap_or_default(),
+                library_version: string_field(&library_payload, "version").unwrap_or_default(),
+                symbol_entity_id: symbol_id.clone(),
+                linkage_scope: string_field(&payload, "linkage_scope"),
+                public_api,
+                trust,
+                provenance,
+            }));
+        }
+        Ok(None)
+    }
+
+    /// RuntimeDB observations recorded for a library package.
+    pub fn runtime_observations(
+        &self,
+        library_ref: &str,
+        context: &ConsumerContext,
+    ) -> Result<Vec<RuntimeObservation>> {
+        let mut observations = Vec::new();
+        for entity_id in &self.index.runtime_observations {
+            let Some(entity) = self.generation.generation().entity(entity_id) else {
+                continue;
+            };
+            if !entity_matches_targets(entity, context)? {
+                continue;
+            }
+            let payload = entity.get("payload").cloned().unwrap_or(Value::Null);
+            let owned = string_field(entity, "library_ref").as_deref() == Some(library_ref)
+                || string_array(&payload, "references")
+                    .iter()
+                    .any(|reference| reference == library_ref);
+            if !owned {
+                continue;
+            }
+            let build_refs = entity
+                .get("applicability")
+                .map(|applicability| string_array(applicability, "build_refs"))
+                .unwrap_or_default();
+            let (trust, provenance) = self.entity_trust_and_provenance(entity, context)?;
+            observations.push(RuntimeObservation {
+                entity_id: entity_id.clone(),
+                scenario_id: string_field(&payload, "scenario_id").unwrap_or_default(),
+                contract_id: string_field(&payload, "contract_id"),
+                contract_result: string_field(&payload, "contract_result").unwrap_or_default(),
+                build_refs,
+                trust,
+                provenance,
+            });
+        }
+        Ok(observations)
     }
 }
 

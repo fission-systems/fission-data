@@ -18,3 +18,9 @@ unsafe_code = "forbid"
 
 [lints.clippy]
 all = "warn"
+
+# Read-path baseline (FKB-PERF-00); a plain binary so each measurement can run
+# in its own process. Driver: benchmarks/fkb_read_path.py.
+[[bench]]
+name = "read_path"
+harness = false

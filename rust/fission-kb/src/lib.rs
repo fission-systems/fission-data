@@ -1,5 +1,6 @@
 //! Reference Rust reader for Fission Knowledge Base (FKB) v2 artifacts.
 
+mod byte_identification;
 pub mod canonical;
 pub mod error;
 pub mod fpk2;

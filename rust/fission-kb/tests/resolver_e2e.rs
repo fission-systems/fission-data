@@ -466,3 +466,156 @@ fn empty_shared_claim_attestation_is_not_backfilled_from_entity() {
         .all(|claim| !claim.attestation_refs.is_empty()));
     let _ = std::fs::remove_dir_all(&temporary);
 }
+
+/// Canonical mask of a relocation list: sorted `[start, end)` intervals with
+/// overlapping or touching ones merged.
+fn relocation_mask(payload: &Value) -> Vec<(usize, usize)> {
+    let mut intervals: Vec<(usize, usize)> = payload["relocations"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|relocation| {
+            let offset = relocation["offset"].as_u64().unwrap() as usize;
+            (
+                offset,
+                offset + relocation["width"].as_u64().unwrap() as usize,
+            )
+        })
+        .collect();
+    intervals.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::new();
+    for (start, end) in intervals {
+        match merged.last_mut() {
+            Some(last) if start <= last.1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    merged
+}
+
+#[test]
+fn byte_identification_recovers_every_implementation_of_a_shared_size() {
+    let source = version_root();
+    let temporary = std::env::temp_dir().join(format!(
+        "fission-kb-byte-identification-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&temporary);
+    copy_tree(&source, &temporary);
+
+    let entities_path = temporary.join("generation-entities.jsonl");
+    let mut entities = read_jsonl(&entities_path);
+    let is_impl = |entity: &Value| {
+        entity["domain"] == "function" && entity["record_kind"] == "implementation"
+    };
+    // Among sizes where two implementations share a relocation mask, the one
+    // with the most distinct masks: several mask groups and a group with
+    // several members are exercised together.
+    let mut masks_by_size: std::collections::BTreeMap<u64, Vec<_>> = Default::default();
+    for entity in entities.iter().filter(|entity| is_impl(entity)) {
+        let payload = &entity["payload"];
+        masks_by_size
+            .entry(payload["size"].as_u64().unwrap())
+            .or_default()
+            .push(relocation_mask(payload));
+    }
+    let distinct = |masks: &Vec<Vec<(usize, usize)>>| {
+        masks
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+    };
+    let (&size, masks) = masks_by_size
+        .iter()
+        .filter(|(_, masks)| distinct(masks) < masks.len())
+        .max_by_key(|(size, masks)| (distinct(masks), std::cmp::Reverse(**size)))
+        .unwrap();
+    assert!(distinct(masks) >= 2, "need a bucket with several masks");
+
+    // Give each implementation of that size its own code bytes: `linked` has
+    // non-zero bytes in every relocation field, `object` has them zeroed.
+    let mut samples = Vec::new();
+    for entity in entities
+        .iter_mut()
+        .filter(|entity| is_impl(entity) && entity["payload"]["size"] == size)
+    {
+        let entity_id = entity["entity_id"].as_str().unwrap().to_owned();
+        let seed = sha256_hex(entity_id.as_bytes()).into_bytes();
+        let linked: Vec<u8> = (0..size as usize)
+            .map(|index| seed[index % seed.len()] | 1)
+            .collect();
+        let mut object = linked.clone();
+        for (start, end) in relocation_mask(&entity["payload"]) {
+            object[start..end].fill(0);
+        }
+        let object_sha = sha256_hex(&object);
+        entity["payload"]["code_sha256"] = Value::String(object_sha.clone());
+        entity["payload"]["normalized_code_sha256"] = Value::String(object_sha);
+        samples.push((entity_id, object, linked));
+    }
+    assert_eq!(samples.len(), masks.len());
+
+    let canonical_lines = entities
+        .iter()
+        .map(|entity| fission_kb::canonical::canonical_json(entity).unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let entity_bytes = format!("{canonical_lines}\n");
+    std::fs::write(&entities_path, &entity_bytes).unwrap();
+    let manifest_path = temporary.join("generation.json");
+    let mut manifest: Value =
+        serde_json::from_str(&std::fs::read_to_string(&manifest_path).unwrap()).unwrap();
+    manifest["files"]["entities"]["sha256"] = Value::String(sha256_hex(entity_bytes.as_bytes()));
+    manifest["entity_index_sha256"] =
+        Value::String(fission_kb::canonical::jcs_sha256(&Value::Array(entities.clone())).unwrap());
+    std::fs::write(
+        &manifest_path,
+        serde_json::to_string_pretty(&manifest).unwrap(),
+    )
+    .unwrap();
+
+    let resolver = KnowledgeResolver::open(&temporary).unwrap();
+    let v1_functions = read_jsonl(
+        &repository_root()
+            .join("databases/functions/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2/functions.jsonl"),
+    );
+    let context = ConsumerContext::new("c", target_from_v1(&v1_functions[0]));
+    let ids = |bytes: &[u8]| {
+        resolver
+            .identify_function_bytes(bytes, &context)
+            .unwrap()
+            .into_iter()
+            .map(|candidate| candidate.entity_id)
+            .collect::<Vec<_>>()
+    };
+    for (entity_id, object, linked) in &samples {
+        // Raw hit on object-file bytes, normalized hit on linked bytes.
+        assert_eq!(
+            ids(object),
+            std::slice::from_ref(entity_id),
+            "object bytes of {entity_id}"
+        );
+        assert_eq!(
+            ids(linked),
+            std::slice::from_ref(entity_id),
+            "linked bytes of {entity_id}"
+        );
+        // A change outside every relocation field is a miss.
+        let mask = relocation_mask(
+            &entities
+                .iter()
+                .find(|entity| entity["entity_id"] == entity_id.as_str())
+                .unwrap()["payload"],
+        );
+        let outside = (0..linked.len())
+            .find(|index| {
+                mask.iter()
+                    .all(|(start, end)| index < start || index >= end)
+            })
+            .unwrap();
+        let mut changed = linked.clone();
+        changed[outside] ^= 0xff;
+        assert!(ids(&changed).is_empty(), "changed bytes of {entity_id}");
+    }
+    let _ = std::fs::remove_dir_all(&temporary);
+}

@@ -18,7 +18,7 @@ scratch catalog. `catalog/`, `databases/` and `datasets/` are unchanged.
 | Toolchain | `catalog/sources.toml` `[toolchain] function_toolchain_image` (gcc:13.3.0, linux/amd64). Flags are the same for both versions: `-g -O{0,2,s} -fno-ident`. |
 | Extractors | Unmodified `tools/build_functiondb.py` and `tools/build_typedb.py`, run with `--root` pointing at a scratch catalog |
 | Generation | `datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0/` at commit `a86605f` (1,763 entities: 767 `shared`, 996 `build_scoped`) |
-| SemanticDB facts | 1,406 facts in 94 annotation files (88 with facts). This is the 1.3.1 annotation set found in the main checkout's working tree at measurement time (snapshot SHA-256 over the sorted files: `e508d1b71e41e1160844a2a63592b9f9b14a71460c58b75042365066c08a5431`). The committed set at `a86605f` has 146 facts; its results are listed separately. |
+| SemanticDB facts | 1,406 facts in 94 annotation files (88 with facts). It was measured before it was committed and is byte-identical to the set merged in #27 (SHA-256 of the sorted files concatenated: `e508d1b71e41e1160844a2a63592b9f9b14a71460c58b75042365066c08a5431`). The committed set at `a86605f` has 146 facts; its results are listed separately. |
 
 Rebuilding 1.3.1 with the scratch catalog reproduced all six committed
 FunctionDB/TypeDB JSONL files byte for byte. The 1.2.13 builds are
@@ -186,8 +186,8 @@ citation's SHA-256 is first re-verified against the 1.3.1 source.
 
 | Annotation set | Facts | Re-citable, unique match | Re-citable, some range ambiguous | Manual review | Re-citable if body-anchored (diagnostic) |
 |---|---:|---:|---:|---:|---:|
-| Main checkout working tree | 1,406 | 156 (11.1%) | 54 (3.8%) | **1,196 (85.1%)** | 1,165 (82.9%) |
-| Committed (`a86605f`) | 146 | 3 (2.1%) | 2 (1.4%) | 141 (96.6%) | 120 (82.2%) |
+| Current main (1,406-fact set) | 1,406 | 156 (11.1%) | 54 (3.8%) | **1,196 (85.1%)** | 1,165 (82.9%) |
+| Earlier main (`a86605f`) | 146 | 3 (2.1%) | 2 (1.4%) | 141 (96.6%) | 120 (82.2%) |
 
 Evidence ranges (1,406-fact set, 396 distinct):
 
@@ -270,9 +270,9 @@ payload store would hold 490 distinct code bodies for them.
   strings and preprocessor lines are masked, and `#if` branch strategies are
   tried in turn. It locates every FunctionDB function in both trees; the
   unit tests cover the K&R and ANSI forms.
-- At measurement time the main checkout's working tree also held an
-  uncommitted generation with 1,764 entities. The numbers here use the
-  committed generation (1,763 entities).
+- The FunctionDB, TypeDB and entity-count numbers use the generation
+  committed at `a86605f` (1,763 entities). #27 adds one PatternDB record
+  (1,764 entities) and touches none of the measured domains.
 
 ## Reproduction
 

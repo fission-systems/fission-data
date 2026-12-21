@@ -253,8 +253,13 @@ Adopt **Option C**.
 
   | Re-citation outcome | Facts |
   |---|---:|
-  | Automatic candidates (verbatim match) | 210 (14.9%) |
-  | Manual | 1,196 (85.1%) |
+  | Automatic candidates (every range matches once) | 156 (11.1%) |
+  | Manual: some range matches more than once | 54 (3.8%) |
+  | Manual: some range not found | 1,196 (85.1%) |
+  | **Manual in total** | **1,250 (88.9%)** |
+
+  The 14.9% quoted elsewhere counts every fact whose ranges all occur
+  verbatim, so it includes the 54 ambiguous ones.
 - **Applicability.** A fact applies to V only when a V binding exists, every
   cited range has been re-verified against V's archive, and the binding
   carries attestations that the trust policy accepts for V. Reviews and tests
@@ -264,7 +269,8 @@ Adopt **Option C**.
 - **Authoring guidance.** Cite function bodies rather than whole definitions
   unless the fact is about the signature. Take prototypes from TypeDB rather
   than citing header text. The measurement shows body-anchored citations
-  would raise automatic candidates from 14.9% to 82.9% on this version pair.
+  would raise verbatim re-citable facts from 14.9% to 82.9% on this version
+  pair (before ambiguous matches are set aside).
 
 ### Resolver behaviour when the target's library version is uncertain
 

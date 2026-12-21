@@ -1,0 +1,1791 @@
+//! FPK3 `Deep` validator: a hand-built golden image, targeted corruptions,
+//! a no-panic sweep and the equivalence check on a synthetic generation.
+//!
+//! The golden image is written out byte by byte from `docs/FPK3_SPEC.md`:
+//! every row, ID and list offset below is assigned by hand, not computed by
+//! sorting, so the test pins the layout independently of any writer.
+
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use fission_kb::canonical::{canonical_json, jcs_sha256, sha256_hex};
+use fission_kb::fpk3::deep::{
+    check_equivalence, check_projection, validate_deep, Fpk3Error, Limits,
+};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+const NONE: u32 = 0xFFFF_FFFF;
+const PAGE: usize = 4096;
+
+/// Pinned root digest of the golden image (SHA-256 of its 128-byte header).
+const GOLDEN_ROOT: &str = "79bea037280dad25de24fb65d43569243d0166b815b040263087c4dbbd9e154c";
+
+// ---------------------------------------------------------------------------
+// Hand-assigned IDs.
+// ---------------------------------------------------------------------------
+
+/// `STRINGS`, in bytewise order; `StrId` is the position.
+const STRINGS: &[&str] = &[
+    "LP64",                                        // 0
+    "a.c",                                         // 1
+    "a.o",                                         // 2
+    "abi:sysv-amd64",                              // 3
+    "att:sha256:",                                 // 4
+    "build:z:sha256:",                             // 5
+    "c",                                           // 6
+    "deterministic_generated",                     // 7
+    "ds/O0",                                       // 8
+    "elf",                                         // 9
+    "entity.kind",                                 // 10
+    "ev:sha256:",                                  // 11
+    "fn:sha256:",                                  // 12
+    "fn:sha256:+foo",                              // 13
+    "foo",                                         // 14
+    "function.code_sha256",                        // 15
+    "function.normalized_code_sha256",             // 16
+    "function:z:foo",                              // 17
+    "global",                                      // 18
+    "lib:z",                                       // 19
+    "linux",                                       // 20
+    "little",                                      // 21
+    "s/1",                                         // 22
+    "semantic.symbol",                             // 23
+    "source_verified",                             // 24
+    "strong_hint",                                 // 25
+    "symbol.name",                                 // 26
+    "tested",                                      // 27
+    "type.layout_by_type",                         // 28
+    "type.name",                                   // 29
+    "x86_64",                                      // 30
+    r#"{"kind":"sibling_directory","path":"O0"}"#, // 31
+];
+
+mod sid {
+    pub const LP64: u32 = 0;
+    pub const A_C: u32 = 1;
+    pub const A_O: u32 = 2;
+    pub const ABI: u32 = 3;
+    pub const ATT_PREFIX: u32 = 4;
+    pub const BUILD_PREFIX: u32 = 5;
+    pub const C: u32 = 6;
+    pub const DETERMINISTIC: u32 = 7;
+    pub const DATASET: u32 = 8;
+    pub const ELF: u32 = 9;
+    pub const IDX_ENTITY_KIND: u32 = 10;
+    pub const EV_PREFIX: u32 = 11;
+    pub const FN_PREFIX: u32 = 12;
+    pub const FN_FOO: u32 = 13;
+    pub const FOO: u32 = 14;
+    pub const IDX_CODE: u32 = 15;
+    pub const IDX_NORMALIZED: u32 = 16;
+    pub const LEGACY: u32 = 17;
+    pub const GLOBAL: u32 = 18;
+    pub const LIB: u32 = 19;
+    pub const LINUX: u32 = 20;
+    pub const LITTLE: u32 = 21;
+    pub const SCHEMA: u32 = 22;
+    pub const IDX_SEMANTIC: u32 = 23;
+    pub const SOURCE_VERIFIED: u32 = 24;
+    pub const STRONG_HINT: u32 = 25;
+    pub const IDX_SYMBOL: u32 = 26;
+    pub const TESTED: u32 = 27;
+    pub const IDX_LAYOUT: u32 = 28;
+    pub const IDX_TYPE_NAME: u32 = 29;
+    pub const X86_64: u32 = 30;
+    pub const LOCATOR: u32 = 31;
+}
+
+/// `DIGESTS`: each digest is one byte repeated 32 times, so the bytewise
+/// order is the order of these bytes.
+const DIGEST_BYTES: &[u8] = &[
+    0x11, 0x12, 0x13, 0x21, 0x22, 0x23, 0x31, 0x32, 0x33, 0x41, 0x51, 0x61, 0x71, 0x72, 0x81, 0xb0,
+    0xc0,
+];
+
+mod did {
+    pub const B_CONTENT: u32 = 0; // 0x11
+    pub const I_CONTENT: u32 = 1; // 0x12
+    pub const S_CONTENT: u32 = 2; // 0x13
+    pub const B_CLAIM: u32 = 3; // 0x21
+    pub const I_CLAIM: u32 = 4; // 0x22
+    pub const S_CLAIM: u32 = 5; // 0x23
+    pub const B_RECORD: u32 = 6; // 0x31
+    pub const I_RECORD: u32 = 7; // 0x32
+    pub const S_RECORD: u32 = 8; // 0x33
+    pub const ATT_TAIL: u32 = 9; // 0x41
+    pub const SCOPE_ID: u32 = 10; // 0x51
+    pub const EV_TAIL: u32 = 11; // 0x61
+    pub const CODE: u32 = 12; // 0x71
+    pub const NORMALIZED: u32 = 13; // 0x72
+    pub const MANIFEST: u32 = 14; // 0x81
+    pub const BUILD_TAIL: u32 = 15; // 0xb0
+    pub const IMPL_TAIL: u32 = 16; // 0xc0
+}
+
+/// `REFS` rows, sorted by `(prefix, digest)`.
+mod rid {
+    pub const ATT: u32 = 0;
+    pub const BUILD: u32 = 1;
+    pub const EV: u32 = 2;
+    pub const IMPL: u32 = 3;
+    pub const SYMBOL: u32 = 4;
+    pub const LIB: u32 = 5;
+}
+
+/// `ENTITIES`, sorted by `ref`. Entity-ID text order is B, S, I, so the
+/// cold records must be re-sorted to rebuild the JSONL.
+mod eid {
+    pub const BUILD: u32 = 0;
+    pub const IMPL: u32 = 1;
+    pub const SYMBOL: u32 = 2;
+}
+
+/// `LISTS` word offsets (section 5.4 layout, see `lists_words`).
+mod lid {
+    pub const STR_C: u32 = 1;
+    pub const STR_LEGACY: u32 = 3;
+    pub const REF_ATT: u32 = 5;
+    pub const REF_EV: u32 = 7;
+    pub const TARGET: u32 = 9;
+    pub const ENTITY_BUILD: u32 = 11;
+    pub const DATASET: u32 = 13;
+    pub const APPLICABILITY_PLAIN: u32 = 15;
+    pub const SCOPE: u32 = 17;
+    pub const CLAIM_B: u32 = 19;
+    pub const CLAIM_I: u32 = 21;
+    pub const CLAIM_S: u32 = 23;
+}
+
+/// `APPLICABILITY` rows sorted as u32 tuples: `(1, 9, 11, NONE)` before
+/// `(1, 9, NONE, NONE)`.
+const APPLICABILITY_IMPL: u32 = 0;
+const APPLICABILITY_PLAIN: u32 = 1;
+
+fn digest_of(byte: u8) -> [u8; 32] {
+    [byte; 32]
+}
+
+fn hex_of(byte: u8) -> String {
+    format!("{byte:02x}").repeat(32)
+}
+
+fn sha256(bytes: &[u8]) -> [u8; 32] {
+    Sha256::digest(bytes).into()
+}
+
+fn u32s(values: &[u32]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|value| value.to_le_bytes())
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// The canonical generation the image is compiled from.
+// ---------------------------------------------------------------------------
+
+fn build_id() -> String {
+    format!("build:z:sha256:{}", hex_of(0xb0))
+}
+
+fn impl_id() -> String {
+    format!("fn:sha256:{}", hex_of(0xc0))
+}
+
+const SYMBOL_ID: &str = "fn:sha256:+foo";
+
+fn att_id() -> String {
+    format!("att:sha256:{}", hex_of(0x41))
+}
+
+fn ev_id() -> String {
+    format!("ev:sha256:{}", hex_of(0x61))
+}
+
+fn target() -> Value {
+    json!({"abi_ref": "abi:sysv-amd64", "architecture": "x86_64", "binary_format": "elf",
+           "data_model": "LP64", "endianness": "little", "os": "linux", "pointer_width": 64})
+}
+
+fn trust() -> Value {
+    json!({
+        "derivation": "deterministic_generated",
+        "origin": "source_verified",
+        "scopes": [{
+            "attestation_refs": [att_id()],
+            "consumer_policy": "strong_hint",
+            "languages": ["c"],
+            "scope_id": hex_of(0x51),
+            "targets": [target()],
+            "verification": "tested"
+        }]
+    })
+}
+
+fn impl_payload() -> Value {
+    json!({
+        "address": 4096,
+        "binding": "global",
+        "code_sha256": hex_of(0x71),
+        "instance_ref": "fninst:z:missing",
+        "normalized_code_sha256": hex_of(0x72),
+        "object": "a.o",
+        "relocations": [
+            {"offset": 4, "type": 2, "width": 4},
+            {"offset": 6, "type": 2, "width": 4},
+            {"offset": 20, "type": 4, "width": 2}
+        ],
+        "size": 32,
+        "source": {"file": "a.c", "line": 7},
+        "symbol_ref": SYMBOL_ID
+    })
+}
+
+/// Records in `EntityIx` order: build, implementation, symbol.
+fn records() -> Vec<Value> {
+    let build = json!({
+        "applicability": {"languages": ["c"], "targets": [target()]},
+        "attestation_refs": [],
+        "claim_sha256": hex_of(0x21),
+        "content_sha256": hex_of(0x11),
+        "dataset_id": "ds/O0",
+        "dataset_ids": ["ds/O0"],
+        "domain": "compiler",
+        "entity_id": build_id(),
+        "evidence_refs": [],
+        "language": "c",
+        "members": [{"claim_sha256": hex_of(0x21), "dataset_id": "ds/O0",
+                     "record_id": build_id(), "record_sha256": hex_of(0x31)}],
+        "payload": {"build_role": "library"},
+        "projection": null,
+        "record_id": build_id(),
+        "record_kind": "build",
+        "record_sha256": hex_of(0x31),
+        "schema": "s/1",
+        "sharing": "build_scoped",
+        "trust": trust()
+    });
+    let implementation = json!({
+        "applicability": {"build_refs": [build_id()], "languages": ["c"], "targets": [target()]},
+        "attestation_refs": [att_id()],
+        "claim_sha256": hex_of(0x22),
+        "content_sha256": hex_of(0x12),
+        "dataset_id": "ds/O0",
+        "dataset_ids": ["ds/O0"],
+        "domain": "function",
+        "entity_id": impl_id(),
+        "evidence_refs": [],
+        "language": "c",
+        "legacy_ids": ["function:z:foo"],
+        "members": [{"attestation_refs": [att_id()], "claim_sha256": hex_of(0x22),
+                     "dataset_id": "ds/O0", "fact_attestation_refs": {},
+                     "record_id": impl_id(), "record_sha256": hex_of(0x32)}],
+        "payload": impl_payload(),
+        "record_id": impl_id(),
+        "record_kind": "implementation",
+        "record_sha256": hex_of(0x32),
+        "schema": "s/1",
+        "sharing": "build_scoped",
+        "trust": trust()
+    });
+    let claim = json!({"attestation_refs": [att_id()], "claim_sha256": hex_of(0x23),
+                       "dataset_id": "ds/O0", "fact_attestation_refs": {},
+                       "record_id": SYMBOL_ID, "record_sha256": hex_of(0x33)});
+    let symbol = json!({
+        "applicability": {"languages": ["c"], "targets": [target()]},
+        "applicability_scopes": [{"languages": ["c"], "targets": [target()]}],
+        "attestation_refs": [att_id()],
+        "content_sha256": hex_of(0x13),
+        "dataset_ids": ["ds/O0"],
+        "domain": "symbol",
+        "entity_id": SYMBOL_ID,
+        "evidence_refs": [ev_id()],
+        "language": "c",
+        "library_ref": "lib:z",
+        "members": [claim.clone()],
+        "payload": {"canonical_name": "foo"},
+        "projection": {"claims": [claim]},
+        "record_id": SYMBOL_ID,
+        "record_kind": "symbol",
+        "schema": "s/1",
+        "sharing": "shared",
+        "trust": trust()
+    });
+    vec![build, implementation, symbol]
+}
+
+fn alias_line() -> String {
+    canonical_json(
+        &json!({"dataset_id": "ds/O0", "legacy_id": "function:z:foo",
+                           "target_ref": impl_id()}),
+    )
+    .unwrap()
+}
+
+struct Generation {
+    manifest: Vec<u8>,
+    entities_jsonl: Vec<u8>,
+    aliases_jsonl: Vec<u8>,
+    entity_index_sha256: String,
+    alias_index_sha256: String,
+}
+
+fn generation() -> Generation {
+    let mut sorted = records();
+    sorted.sort_by(|left, right| {
+        left["entity_id"]
+            .as_str()
+            .unwrap()
+            .cmp(right["entity_id"].as_str().unwrap())
+    });
+    let entities_jsonl: String = sorted
+        .iter()
+        .map(|record| canonical_json(record).unwrap() + "\n")
+        .collect();
+    let aliases_jsonl = alias_line() + "\n";
+    let entity_index_sha256 = jcs_sha256(&Value::Array(sorted)).unwrap();
+    let alias_index_sha256 = jcs_sha256(&Value::Array(vec![
+        serde_json::from_str(&alias_line()).unwrap()
+    ]))
+    .unwrap();
+    let manifest = json!({
+        "alias_index_sha256": alias_index_sha256,
+        "conflicts": [],
+        "counts": {},
+        "entity_index_sha256": entity_index_sha256,
+        "files": {
+            "aliases": {"path": "generation-aliases.jsonl", "record_count": 1,
+                        "sha256": sha256_hex(aliases_jsonl.as_bytes())},
+            "entities": {"path": "generation-entities.jsonl", "record_count": 3,
+                         "sha256": sha256_hex(entities_jsonl.as_bytes())}
+        },
+        "generation_id": "test/golden",
+        "projection_schema": "fission-kb/shared-entity-projection/1",
+        "schema": "fission-kb/generation/1",
+        "shards": [{"dataset_id": "ds/O0", "domains": {},
+                    "locator": {"kind": "sibling_directory", "path": "O0"},
+                    "manifest_sha256": hex_of(0x81)}]
+    });
+    Generation {
+        manifest: serde_json::to_vec_pretty(&manifest).unwrap(),
+        entities_jsonl: entities_jsonl.into_bytes(),
+        aliases_jsonl: aliases_jsonl.into_bytes(),
+        entity_index_sha256,
+        alias_index_sha256,
+    }
+}
+
+fn write_generation(directory: &Path, generation: &Generation) {
+    std::fs::create_dir_all(directory).unwrap();
+    std::fs::write(directory.join("generation.json"), &generation.manifest).unwrap();
+    std::fs::write(
+        directory.join("generation-entities.jsonl"),
+        &generation.entities_jsonl,
+    )
+    .unwrap();
+    std::fs::write(
+        directory.join("generation-aliases.jsonl"),
+        &generation.aliases_jsonl,
+    )
+    .unwrap();
+}
+
+fn scratch_dir(name: &str) -> PathBuf {
+    let directory = std::env::temp_dir().join(format!(
+        "fission-kb-fpk3-deep-{}-{name}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&directory);
+    directory
+}
+
+// ---------------------------------------------------------------------------
+// Segment bytes, written out by hand.
+// ---------------------------------------------------------------------------
+
+fn offset_pool(items: &[&[u8]]) -> Vec<u8> {
+    let mut out = Vec::new();
+    out.extend_from_slice(&(items.len() as u64).to_le_bytes());
+    let mut offset = 0_u64;
+    out.extend_from_slice(&offset.to_le_bytes());
+    for item in items {
+        offset += item.len() as u64;
+        out.extend_from_slice(&offset.to_le_bytes());
+    }
+    for item in items {
+        out.extend_from_slice(item);
+    }
+    out
+}
+
+fn meta_json(generation: &Generation, cold_block_target: u64) -> Vec<u8> {
+    let meta = json!({
+        "counts": {
+            "aliases": 1, "applicability": 2, "claims": 3, "cold_blocks": 1, "datasets": 1,
+            "digests": 17, "entities": 3, "function_impls": 1, "mask_groups": 1, "refs": 6,
+            "relocations": 3, "strings": 32, "targets": 1, "trust": 1, "trust_scopes": 1
+        },
+        "enums": {
+            "domain": {"compiler": 6, "function": 1, "library": 5, "pattern": 9, "provenance": 7,
+                       "runtime": 8, "semantic": 3, "symbol": 4, "type": 2},
+            "record_kind": {
+                "compiler": {"build": 2, "compiler": 1},
+                "function": {"definition": 1, "implementation": 3, "instance": 2},
+                "library": {"package": 1, "variant": 2},
+                "pattern": {"rule": 1, "validation": 2},
+                "provenance": {"attestation": 2, "evidence": 1},
+                "runtime": {"observation": 2, "plan": 1},
+                "semantic": {"fact": 2, "record": 1},
+                "symbol": {"definition": 2, "instance": 3, "symbol": 1},
+                "type": {"layout": 2, "structural": 1}
+            },
+            "sharing": {"build_scoped": 2, "shared": 1}
+        },
+        "generation_id": "test/golden",
+        "indexes": [
+            {"key": "enum", "name": "entity.kind", "value": "entity"},
+            {"key": "digest", "name": "function.code_sha256", "value": "impl_row"},
+            {"key": "digest", "name": "function.normalized_code_sha256", "value": "impl_row"},
+            {"key": "str", "name": "semantic.symbol", "value": "entity"},
+            {"key": "str", "name": "symbol.name", "value": "entity"},
+            {"key": "entity", "name": "type.layout_by_type", "value": "entity"},
+            {"key": "str", "name": "type.name", "value": "entity"}
+        ],
+        "schema": "fission-kb/fpk3-meta/1",
+        "source": {
+            "alias_index_sha256": generation.alias_index_sha256,
+            "entity_index_sha256": generation.entity_index_sha256,
+            "generation_manifest_sha256": sha256_hex(&generation.manifest),
+            "shards": [{"dataset_id": "ds/O0", "manifest_sha256": hex_of(0x81)}]
+        },
+        "writer": {
+            "cold_block_target": cold_block_target,
+            "compressor": {"level": 9, "name": "miniz_oxide", "strategy": "default",
+                           "version": "0.9.1"},
+            "name": "fission-kb/fpk3-golden-test",
+            "page_size": PAGE,
+            "version": "0.0.0"
+        }
+    });
+    canonical_json(&meta).unwrap().into_bytes()
+}
+
+fn lists_words() -> Vec<u32> {
+    vec![
+        0, // word 0: the empty list
+        // StrId lists: [c] < [function:z:foo]
+        1,
+        sid::C, //
+        1,
+        sid::LEGACY, //
+        // RefIx lists: [att] < [ev]
+        1,
+        rid::ATT, //
+        1,
+        rid::EV, //
+        // TargetIx, EntityIx, DatasetIx lists
+        1,
+        0, //
+        1,
+        eid::BUILD, //
+        1,
+        0, //
+        // ApplicabilityIx lists
+        1,
+        APPLICABILITY_PLAIN, //
+        // ScopeIx lists
+        1,
+        0, //
+        // ClaimIx lists: [0] < [1] < [2]
+        1,
+        0, //
+        1,
+        1, //
+        1,
+        2,
+    ]
+}
+
+#[allow(clippy::too_many_arguments)]
+fn entity_row(
+    reference: u32,
+    domain: u8,
+    record_kind: u8,
+    sharing: u8,
+    flags: u8,
+    library_ref: u32,
+    applicability: u32,
+    applicability_scopes: u32,
+    content: u32,
+    claim: u32,
+    record: u32,
+    evidence: u32,
+    attestation: u32,
+    legacy: u32,
+    typed_row: u32,
+    dataset_id: u32,
+    claims: u32,
+) -> Vec<u8> {
+    let mut row = Vec::with_capacity(128);
+    row.extend_from_slice(&reference.to_le_bytes()); // 0 ref
+    row.extend_from_slice(&[domain, record_kind, sharing, flags]); // 4..8
+    row.extend_from_slice(&sid::C.to_le_bytes()); // 8 language
+    row.extend_from_slice(&library_ref.to_le_bytes()); // 12 library_ref
+    row.extend_from_slice(&applicability.to_le_bytes()); // 16 applicability
+    row.extend_from_slice(&applicability_scopes.to_le_bytes()); // 20 applicability_scopes
+    row.extend_from_slice(&0_u32.to_le_bytes()); // 24 trust
+    row.extend_from_slice(&lid::DATASET.to_le_bytes()); // 28 dataset_ids
+    row.extend_from_slice(&content.to_le_bytes()); // 32 content_sha256
+    row.extend_from_slice(&claim.to_le_bytes()); // 36 claim_sha256
+    row.extend_from_slice(&record.to_le_bytes()); // 40 record_sha256
+    row.extend_from_slice(&evidence.to_le_bytes()); // 44 evidence_refs
+    row.extend_from_slice(&attestation.to_le_bytes()); // 48 attestation_refs
+    row.extend_from_slice(&legacy.to_le_bytes()); // 52 legacy_ids
+    row.extend_from_slice(&typed_row.to_le_bytes()); // 56 typed_row
+    row.extend_from_slice(&sid::SCHEMA.to_le_bytes()); // 60 schema
+    row.extend_from_slice(&reference.to_le_bytes()); // 64 record_id (= own ref)
+    row.extend_from_slice(&dataset_id.to_le_bytes()); // 68 dataset_id
+    row.extend_from_slice(&claims.to_le_bytes()); // 72 claims
+    row.resize(128, 0); // 76..128 reserved
+    row
+}
+
+fn entities_bytes() -> Vec<u8> {
+    let mut out = Vec::new();
+    // E0: compiler/build (6, 2), build_scoped.
+    out.extend(entity_row(
+        rid::BUILD,
+        6,
+        2,
+        2,
+        0,
+        NONE,
+        APPLICABILITY_PLAIN,
+        0,
+        did::B_CONTENT,
+        did::B_CLAIM,
+        did::B_RECORD,
+        0,
+        0,
+        0,
+        NONE,
+        0,
+        lid::CLAIM_B,
+    ));
+    // E1: function/implementation (1, 3), build_scoped.
+    out.extend(entity_row(
+        rid::IMPL,
+        1,
+        3,
+        2,
+        0,
+        NONE,
+        APPLICABILITY_IMPL,
+        0,
+        did::I_CONTENT,
+        did::I_CLAIM,
+        did::I_RECORD,
+        0,
+        lid::REF_ATT,
+        lid::STR_LEGACY,
+        0,
+        0,
+        lid::CLAIM_I,
+    ));
+    // E2: symbol/symbol (4, 1), shared, with applicability_scopes.
+    out.extend(entity_row(
+        rid::SYMBOL,
+        4,
+        1,
+        1,
+        1,
+        rid::LIB,
+        APPLICABILITY_PLAIN,
+        lid::APPLICABILITY_PLAIN,
+        did::S_CONTENT,
+        NONE,
+        NONE,
+        lid::REF_EV,
+        lid::REF_ATT,
+        0,
+        NONE,
+        NONE,
+        lid::CLAIM_S,
+    ));
+    out
+}
+
+fn impl_bytes() -> Vec<u8> {
+    let mut row = u32s(&[
+        eid::IMPL,       // 0 entity
+        NONE,            // 4 instance: fninst:z:missing is not in the image
+        eid::SYMBOL,     // 8 symbol
+        eid::BUILD,      // 12 build
+        32,              // 16 size
+        did::CODE,       // 20 code_sha256
+        did::NORMALIZED, // 24 normalized_code_sha256
+        0,               // 28 relocs_start
+        3,               // 32 relocs_count
+        0,               // 36 mask_group
+        sid::A_O,        // 40 object
+        sid::GLOBAL,     // 44 binding
+    ]);
+    row.extend_from_slice(&4096_u64.to_le_bytes()); // 48 address
+    row.extend(u32s(&[sid::A_C, 7])); // 56 source_file, 60 source_line
+    row
+}
+
+fn relocation(offset: u32, width: u8, kind: u16) -> Vec<u8> {
+    let mut row = offset.to_le_bytes().to_vec();
+    row.push(width);
+    row.push(0);
+    row.extend_from_slice(&kind.to_le_bytes());
+    row
+}
+
+fn payload_bytes(records: &[Value]) -> Vec<u8> {
+    let payloads: Vec<Vec<u8>> = records
+        .iter()
+        .map(|record| canonical_json(&record["payload"]).unwrap().into_bytes())
+        .collect();
+    let slices: Vec<&[u8]> = payloads.iter().map(Vec::as_slice).collect();
+    offset_pool(&slices)
+}
+
+fn zlib(bytes: &[u8]) -> Vec<u8> {
+    let mut encoder = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::new(9));
+    encoder.write_all(bytes).unwrap();
+    encoder.finish().unwrap()
+}
+
+fn cold_bytes(records: &[Value]) -> Vec<u8> {
+    let raw: String = records
+        .iter()
+        .map(|record| canonical_json(record).unwrap() + "\n")
+        .collect();
+    let compressed = zlib(raw.as_bytes());
+    let mut out = Vec::new();
+    out.extend_from_slice(&1_u64.to_le_bytes()); // block_count
+    out.extend_from_slice(&40_u64.to_le_bytes()); // stored_offset = 8 + 32 * 1
+    out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+    out.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+    out.extend_from_slice(&0_u32.to_le_bytes()); // first_entity
+    out.extend_from_slice(&3_u32.to_le_bytes()); // entity_count
+    out.extend_from_slice(&0_u64.to_le_bytes()); // reserved
+    out.extend_from_slice(&compressed);
+    out
+}
+
+/// One directory entry before layout.
+struct Seg {
+    segment_type: u16,
+    codec: u16,
+    flags: u32,
+    row_size: u32,
+    row_count: u64,
+    name: u32,
+    data: Vec<u8>,
+}
+
+fn seg(segment_type: u16, row_size: u32, data: Vec<u8>) -> Seg {
+    let row_count = if row_size == 0 {
+        0
+    } else {
+        data.len() as u64 / u64::from(row_size)
+    };
+    Seg {
+        segment_type,
+        codec: 0,
+        flags: 1,
+        row_size,
+        row_count,
+        name: NONE,
+        data,
+    }
+}
+
+fn key_index(name: u32, rows: &[(u32, u32)]) -> Seg {
+    let data = rows
+        .iter()
+        .flat_map(|(key, value)| u32s(&[*key, *value]))
+        .collect();
+    Seg {
+        name,
+        ..seg(40, 8, data)
+    }
+}
+
+fn golden_segments(generation: &Generation) -> Vec<Seg> {
+    let records = records();
+    let strings: Vec<&[u8]> = STRINGS.iter().map(|text| text.as_bytes()).collect();
+    let digests: Vec<u8> = DIGEST_BYTES
+        .iter()
+        .flat_map(|byte| digest_of(*byte))
+        .collect();
+    let refs = u32s(&[
+        sid::ATT_PREFIX,
+        did::ATT_TAIL,
+        NONE,
+        0, //
+        sid::BUILD_PREFIX,
+        did::BUILD_TAIL,
+        eid::BUILD,
+        0, //
+        sid::EV_PREFIX,
+        did::EV_TAIL,
+        NONE,
+        0, //
+        sid::FN_PREFIX,
+        did::IMPL_TAIL,
+        eid::IMPL,
+        0, //
+        sid::FN_FOO,
+        NONE,
+        eid::SYMBOL,
+        0, //
+        sid::LIB,
+        NONE,
+        NONE,
+        0,
+    ]);
+    let targets = u32s(&[
+        sid::X86_64,
+        sid::LINUX,
+        sid::ELF,
+        sid::ABI,
+        sid::LP64,
+        sid::LITTLE,
+        64,
+        0,
+    ]);
+    let datasets = u32s(&[sid::DATASET, did::MANIFEST, sid::LOCATOR, 0]);
+    let applicability = u32s(&[
+        lid::STR_C,
+        lid::TARGET,
+        lid::ENTITY_BUILD,
+        NONE, // 0: implementation
+        lid::STR_C,
+        lid::TARGET,
+        NONE,
+        NONE, // 1: plain
+    ]);
+    let trust = u32s(&[sid::SOURCE_VERIFIED, sid::DETERMINISTIC, lid::SCOPE, 0]);
+    let mut scope = u32s(&[
+        sid::TESTED,
+        sid::STRONG_HINT,
+        lid::STR_C,
+        lid::TARGET,
+        NONE, // build_refs absent
+        NONE, // conditions absent
+        lid::REF_ATT,
+        NONE, // conflict_refs absent
+        did::SCOPE_ID,
+    ]);
+    scope.resize(64, 0);
+    let claims = u32s(&[
+        0,
+        rid::BUILD,
+        did::B_CLAIM,
+        did::B_RECORD,
+        0,
+        0,
+        0,
+        0, // no attestation_refs key
+        0,
+        rid::IMPL,
+        did::I_CLAIM,
+        did::I_RECORD,
+        lid::REF_ATT,
+        1,
+        0,
+        0, //
+        0,
+        rid::SYMBOL,
+        did::S_CLAIM,
+        did::S_RECORD,
+        lid::REF_ATT,
+        1,
+        0,
+        0,
+    ]);
+    let relocations = [
+        relocation(4, 4, 2),
+        relocation(6, 4, 2),
+        relocation(20, 2, 4),
+    ]
+    .concat();
+    let mut group = u32s(&[32, 0, 2, 0, 1]);
+    group.resize(32, 0);
+    let members = u32s(&[did::NORMALIZED, 0]);
+    let intervals = u32s(&[4, 6, 20, 2]);
+    let aliases = u32s(&[sid::DATASET, sid::LEGACY, eid::IMPL, 0]);
+    vec![
+        seg(1, 0, meta_json(generation, 65_536)),
+        seg(2, 32, Vec::new()), // filled by `assemble`
+        seg(10, 0, offset_pool(&strings)),
+        seg(11, 32, digests),
+        seg(12, 16, refs),
+        seg(13, 0, u32s(&lists_words())),
+        seg(14, 32, targets),
+        seg(15, 16, datasets),
+        seg(20, 128, entities_bytes()),
+        seg(21, 16, applicability),
+        seg(22, 16, trust),
+        seg(23, 64, scope),
+        seg(24, 32, claims),
+        seg(30, 64, impl_bytes()),
+        seg(31, 8, relocations),
+        seg(32, 32, group),
+        seg(33, 8, members),
+        seg(34, 8, intervals),
+        // entity.kind keys are (domain << 8) | record_kind.
+        key_index(
+            sid::IDX_ENTITY_KIND,
+            &[
+                ((1 << 8) | 3, eid::IMPL),
+                ((4 << 8) | 1, eid::SYMBOL),
+                ((6 << 8) | 2, eid::BUILD),
+            ],
+        ),
+        key_index(sid::IDX_CODE, &[(did::CODE, 0)]),
+        key_index(sid::IDX_NORMALIZED, &[(did::NORMALIZED, 0)]),
+        key_index(sid::IDX_SEMANTIC, &[]),
+        key_index(sid::IDX_SYMBOL, &[(sid::FOO, eid::SYMBOL)]),
+        key_index(sid::IDX_LAYOUT, &[]),
+        key_index(sid::IDX_TYPE_NAME, &[]),
+        seg(50, 0, payload_bytes(&records)),
+        seg(51, 16, aliases),
+        Seg {
+            codec: 1,
+            flags: 3,
+            ..seg(60, 0, cold_bytes(&records))
+        },
+    ]
+}
+
+fn round_up(value: usize) -> usize {
+    value.div_ceil(PAGE) * PAGE
+}
+
+/// Lay segments out after the header and directory, fill `PAGE_DIGESTS`,
+/// write the directory and the header.
+fn assemble(mut segments: Vec<Seg>, entity_count: u64) -> Vec<u8> {
+    let directory_end = round_up(128 + 64 * segments.len());
+    let pages: usize = segments
+        .iter()
+        .filter(|segment| segment.segment_type != 2)
+        .map(|segment| round_up(segment.data.len()) / PAGE)
+        .sum();
+    for segment in &mut segments {
+        if segment.segment_type == 2 {
+            segment.data = vec![0; 32 * pages];
+            segment.row_count = pages as u64;
+        }
+    }
+    let total: usize = directory_end
+        + segments
+            .iter()
+            .map(|segment| round_up(segment.data.len()))
+            .sum::<usize>();
+    let mut file = vec![0_u8; total];
+    let mut offset = directory_end;
+    let mut first_page = 0_u64;
+    let mut placed = Vec::new();
+    for (index, segment) in segments.iter().enumerate() {
+        let page_count = if segment.segment_type == 2 {
+            0
+        } else {
+            (round_up(segment.data.len()) / PAGE) as u64
+        };
+        file[offset..offset + segment.data.len()].copy_from_slice(&segment.data);
+        let entry = 128 + 64 * index;
+        file[entry..entry + 2].copy_from_slice(&segment.segment_type.to_le_bytes());
+        file[entry + 2..entry + 4].copy_from_slice(&segment.codec.to_le_bytes());
+        file[entry + 4..entry + 8].copy_from_slice(&segment.flags.to_le_bytes());
+        file[entry + 8..entry + 16].copy_from_slice(&(offset as u64).to_le_bytes());
+        file[entry + 16..entry + 24].copy_from_slice(&(segment.data.len() as u64).to_le_bytes());
+        file[entry + 24..entry + 32].copy_from_slice(&segment.row_count.to_le_bytes());
+        file[entry + 32..entry + 36].copy_from_slice(&segment.row_size.to_le_bytes());
+        file[entry + 36..entry + 40].copy_from_slice(&segment.name.to_le_bytes());
+        file[entry + 40..entry + 48].copy_from_slice(&first_page.to_le_bytes());
+        file[entry + 48..entry + 56].copy_from_slice(&page_count.to_le_bytes());
+        placed.push((segment.segment_type, offset, page_count, first_page));
+        offset += round_up(segment.data.len());
+        first_page += page_count;
+    }
+    file[0..4].copy_from_slice(b"FPK3");
+    file[4..6].copy_from_slice(&1_u16.to_le_bytes());
+    file[6..8].copy_from_slice(&128_u16.to_le_bytes());
+    file[12..16].copy_from_slice(&(segments.len() as u32).to_le_bytes());
+    file[16..20].copy_from_slice(&(PAGE as u32).to_le_bytes());
+    file[24..32].copy_from_slice(&(total as u64).to_le_bytes());
+    file[32..40].copy_from_slice(&entity_count.to_le_bytes());
+    reseal(&mut file);
+    file
+}
+
+struct Entry {
+    segment_type: u16,
+    offset: usize,
+    stored_len: usize,
+    name: u32,
+    first_page: usize,
+    page_count: usize,
+}
+
+fn directory(file: &[u8]) -> Vec<Entry> {
+    let count = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+    (0..count)
+        .map(|index| {
+            let entry = &file[128 + 64 * index..192 + 64 * index];
+            let u64_at = |at: usize| u64::from_le_bytes(entry[at..at + 8].try_into().unwrap());
+            Entry {
+                segment_type: u16::from_le_bytes(entry[0..2].try_into().unwrap()),
+                offset: u64_at(8) as usize,
+                stored_len: u64_at(16) as usize,
+                name: u32::from_le_bytes(entry[36..40].try_into().unwrap()),
+                first_page: u64_at(40) as usize,
+                page_count: u64_at(48) as usize,
+            }
+        })
+        .collect()
+}
+
+/// Recompute every page digest, `PAGE_DIGESTS` and both header digests from
+/// the (unchanged) directory, so that structural checks are reached.
+fn reseal(file: &mut [u8]) {
+    let entries = directory(file);
+    let table = entries
+        .iter()
+        .find(|entry| entry.segment_type == 2)
+        .unwrap();
+    for entry in &entries {
+        if entry.segment_type == 2 {
+            continue;
+        }
+        for page in 0..entry.page_count {
+            let start = entry.offset + page * PAGE;
+            let digest = sha256(&file[start..start + PAGE]);
+            let row = table.offset + 32 * (entry.first_page + page);
+            file[row..row + 32].copy_from_slice(&digest);
+        }
+    }
+    let table_extent = sha256(&file[table.offset..table.offset + round_up(table.stored_len)]);
+    file[72..104].copy_from_slice(&table_extent);
+    reseal_directory(file);
+}
+
+/// Recompute only `directory_sha256`, for directory corruptions.
+fn reseal_directory(file: &mut [u8]) {
+    let count = u32::from_le_bytes(file[12..16].try_into().unwrap()) as usize;
+    let end = round_up(128 + 64 * count);
+    let digest = sha256(&file[128..end]);
+    file[40..72].copy_from_slice(&digest);
+}
+
+/// Absolute byte range of a segment's stored data.
+fn segment(file: &[u8], segment_type: u16, name: Option<u32>) -> std::ops::Range<usize> {
+    let entries = directory(file);
+    let entry = entries
+        .iter()
+        .find(|entry| entry.segment_type == segment_type && name.is_none_or(|n| n == entry.name))
+        .unwrap();
+    entry.offset..entry.offset + entry.stored_len
+}
+
+fn directory_entry(file: &[u8], segment_type: u16) -> usize {
+    let entries = directory(file);
+    let index = entries
+        .iter()
+        .position(|entry| entry.segment_type == segment_type)
+        .unwrap();
+    128 + 64 * index
+}
+
+fn golden() -> Vec<u8> {
+    assemble(golden_segments(&generation()), 3)
+}
+
+fn put_u32(file: &mut [u8], at: usize, value: u32) {
+    file[at..at + 4].copy_from_slice(&value.to_le_bytes());
+}
+
+fn put_u64(file: &mut [u8], at: usize, value: u64) {
+    file[at..at + 8].copy_from_slice(&value.to_le_bytes());
+}
+
+fn deep(file: &[u8]) -> Result<fission_kb::fpk3::deep::DeepReport, Fpk3Error> {
+    validate_deep(file, &Limits::default())
+}
+
+/// Mutate a golden image, reseal its digests and validate it.
+fn mutated(change: impl FnOnce(&mut Vec<u8>)) -> Result<(), Fpk3Error> {
+    let mut file = golden();
+    change(&mut file);
+    reseal(&mut file);
+    deep(&file).map(|_| ())
+}
+
+// ---------------------------------------------------------------------------
+// Golden vector.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn hand_assigned_ids_follow_the_spec_sort_orders() {
+    assert!(STRINGS
+        .windows(2)
+        .all(|pair| pair[0].as_bytes() < pair[1].as_bytes()));
+    assert!(DIGEST_BYTES.windows(2).all(|pair| pair[0] < pair[1]));
+    // REFS texts: the split rule applies only to the long IDs.
+    assert_eq!(build_id().len(), "build:z:sha256:".len() + 64);
+    assert!(SYMBOL_ID.len() <= 64);
+}
+
+#[test]
+fn golden_image_passes_deep_validation_with_the_pinned_root() {
+    let file = golden();
+    let report = deep(&file).unwrap();
+    assert_eq!(report.root_sha256_hex(), GOLDEN_ROOT);
+    assert_eq!(report.root_sha256, sha256(&file[..128]));
+    assert_eq!(report.page_size, 4096);
+    assert_eq!(report.entity_count, 3);
+    // 24 data pages; plus the directory page and the PAGE_DIGESTS page.
+    assert_eq!(report.page_count, 24);
+    assert_eq!(report.file_size, 26 * 4096);
+    assert_eq!(file.len(), 26 * 4096);
+    assert_eq!(report.cold_block_count, 1);
+    assert_eq!(report.generation_id, "test/golden");
+    assert_eq!(report.segments.len(), 28);
+    let names: Vec<_> = report
+        .segments
+        .iter()
+        .filter(|segment| segment.segment_type == 40)
+        .map(|segment| segment.name.clone().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "entity.kind",
+            "function.code_sha256",
+            "function.normalized_code_sha256",
+            "semantic.symbol",
+            "symbol.name",
+            "type.layout_by_type",
+            "type.name"
+        ]
+    );
+}
+
+#[test]
+fn golden_image_is_a_checked_projection_of_its_generation() {
+    let directory = scratch_dir("projection");
+    write_generation(&directory, &generation());
+    let report = check_projection(&golden(), &directory).unwrap();
+    assert_eq!(report.entities_checked, 3);
+    assert_eq!(report.aliases_checked, 1);
+    assert_eq!(report.datasets_checked, 1);
+    assert_eq!(report.shards_verified, 0);
+    assert_eq!(
+        report.entities_jsonl_sha256,
+        sha256_hex(&generation().entities_jsonl)
+    );
+    // Step 4 runs VerifiedGeneration::load, which needs the shard
+    // directories this synthetic generation does not have.
+    assert!(matches!(
+        check_equivalence(&golden(), &directory),
+        Err(Fpk3Error::Generation { .. })
+    ));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn equivalence_detects_a_hot_field_that_differs_from_the_record() {
+    let directory = scratch_dir("hot-field");
+    write_generation(&directory, &generation());
+    // source_line 7 -> 8: structurally valid, but not the projection.
+    let mut file = golden();
+    let at = segment(&file, 30, None).start + 60;
+    put_u32(&mut file, at, 8);
+    reseal(&mut file);
+    deep(&file).unwrap();
+    let error = check_projection(&file, &directory).unwrap_err();
+    assert!(
+        matches!(&error, Fpk3Error::Equivalence { what, .. } if what.contains("source_line")),
+        "{error}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn equivalence_detects_a_generation_digest_mismatch() {
+    let directory = scratch_dir("digest");
+    let mut generation = generation();
+    write_generation(&directory, &generation);
+    // A different entities file changes generation.json, which META binds.
+    generation.entities_jsonl.push(b'\n');
+    std::fs::write(
+        directory.join("generation-entities.jsonl"),
+        &generation.entities_jsonl,
+    )
+    .unwrap();
+    let mut manifest: Value = serde_json::from_slice(&generation.manifest).unwrap();
+    manifest["files"]["entities"]["sha256"] = json!(sha256_hex(&generation.entities_jsonl));
+    std::fs::write(
+        directory.join("generation.json"),
+        serde_json::to_vec_pretty(&manifest).unwrap(),
+    )
+    .unwrap();
+    assert!(matches!(
+        check_projection(&golden(), &directory),
+        Err(Fpk3Error::Equivalence { .. })
+    ));
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+// ---------------------------------------------------------------------------
+// Targeted corruptions.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn bad_magic_is_rejected() {
+    let mut file = golden();
+    file[0] = b'X';
+    assert!(matches!(deep(&file), Err(Fpk3Error::BadMagic { .. })));
+}
+
+#[test]
+fn wrong_page_digest_is_rejected() {
+    let mut file = golden();
+    let at = segment(&file, 10, None).start + 300;
+    file[at] ^= 0x20;
+    assert!(matches!(
+        deep(&file),
+        Err(Fpk3Error::PageDigestMismatch { .. })
+    ));
+}
+
+#[test]
+fn wrong_directory_and_page_table_digests_are_rejected() {
+    let mut file = golden();
+    file[40] ^= 1;
+    assert!(matches!(
+        deep(&file),
+        Err(Fpk3Error::DirectoryDigestMismatch)
+    ));
+    let mut file = golden();
+    file[72] ^= 1;
+    assert!(matches!(
+        deep(&file),
+        Err(Fpk3Error::PageTableDigestMismatch)
+    ));
+}
+
+#[test]
+fn non_zero_directory_padding_is_rejected() {
+    let mut file = golden();
+    file[128 + 28 * 64 + 5] = 1;
+    reseal_directory(&mut file);
+    assert!(matches!(
+        deep(&file),
+        Err(Fpk3Error::NonZeroPadding {
+            region: "directory padding",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn non_zero_segment_padding_is_rejected() {
+    let result = mutated(|file| {
+        let end = segment(file, 12, None).end;
+        file[end + 1] = 1;
+    });
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::NonZeroPadding {
+            region: "segment padding",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn overlapping_and_misaligned_segments_are_rejected() {
+    let mut file = golden();
+    let entry = directory_entry(&file, 10);
+    let meta_offset = segment(&file, 1, None).start as u64;
+    put_u64(&mut file, entry + 8, meta_offset);
+    reseal_directory(&mut file);
+    assert!(matches!(
+        deep(&file),
+        Err(Fpk3Error::InvalidDirectory { .. })
+    ));
+
+    let mut file = golden();
+    let entry = directory_entry(&file, 10);
+    let offset = segment(&file, 10, None).start as u64;
+    put_u64(&mut file, entry + 8, offset + 8);
+    reseal_directory(&mut file);
+    let error = deep(&file).unwrap_err();
+    assert!(
+        matches!(&error, Fpk3Error::InvalidDirectory { detail, .. } if detail.contains("aligned")),
+        "{error}"
+    );
+}
+
+#[test]
+fn duplicate_missing_and_unknown_required_segments_are_rejected() {
+    // Two STRINGS segments: the DIGESTS entry claims type 10.
+    let mut file = golden();
+    let entry = directory_entry(&file, 11);
+    file[entry..entry + 2].copy_from_slice(&10_u16.to_le_bytes());
+    reseal_directory(&mut file);
+    assert!(matches!(
+        deep(&file),
+        Err(Fpk3Error::DuplicateSegment { .. })
+    ));
+
+    // An unknown type with `required` set.
+    let mut file = golden();
+    let entry = directory_entry(&file, 51);
+    file[entry..entry + 2].copy_from_slice(&52_u16.to_le_bytes());
+    reseal_directory(&mut file);
+    assert!(matches!(
+        deep(&file),
+        Err(Fpk3Error::UnknownRequiredSegment {
+            segment_type: 52,
+            ..
+        })
+    ));
+
+    // The same entry made optional is ignored, so ALIASES is missing.
+    file[entry + 4..entry + 8].copy_from_slice(&0_u32.to_le_bytes());
+    reseal_directory(&mut file);
+    assert!(matches!(
+        deep(&file),
+        Err(Fpk3Error::MissingSegment { segment }) if segment == "ALIASES"
+    ));
+}
+
+#[test]
+fn unsorted_strings_are_rejected() {
+    // "a.c" and "a.o" swap their last bytes.
+    let result = mutated(|file| {
+        let range = segment(file, 10, None);
+        let bytes = 8 + 8 * 33;
+        let start = range.start + bytes + "LP64".len();
+        assert_eq!(&file[start..start + 6], b"a.ca.o");
+        file[start + 2] = b'o';
+        file[start + 5] = b'c';
+    });
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::NotSorted {
+            segment: "STRINGS",
+            row: 2
+        })
+    ));
+}
+
+#[test]
+fn invalid_utf8_is_rejected() {
+    let result = mutated(|file| {
+        let start = segment(file, 10, None).start + 8 + 8 * 33;
+        file[start] = 0xFF;
+    });
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::InvalidUtf8 {
+            segment: "STRINGS",
+            item: 0
+        })
+    ));
+}
+
+#[test]
+fn out_of_range_reference_is_rejected() {
+    let result = mutated(|file| {
+        let at = segment(file, 20, None).start + 8; // E0 language
+        put_u32(file, at, 999);
+    });
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::ReferenceOutOfRange {
+            segment: "ENTITIES",
+            field: "language",
+            value: 999,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn unexpected_none_is_rejected() {
+    let result = mutated(|file| {
+        let at = segment(file, 12, None).start; // REFS row 0 prefix
+        put_u32(file, at, NONE);
+    });
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::UnexpectedNone {
+            segment: "REFS",
+            field: "prefix",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn list_running_past_the_pool_is_rejected() {
+    let result = mutated(|file| {
+        let at = segment(file, 13, None).start + 4 * lid::CLAIM_S as usize;
+        put_u32(file, at, 5);
+    });
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::ListOutOfBounds {
+            list: lid::CLAIM_S,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn broken_list_ordering_is_rejected() {
+    // Swap the items of the two RefIx lists: [ev] now precedes [att].
+    let result = mutated(|file| {
+        let start = segment(file, 13, None).start;
+        put_u32(file, start + 4 * (lid::REF_ATT as usize + 1), rid::EV);
+        put_u32(file, start + 4 * (lid::REF_EV as usize + 1), rid::ATT);
+    });
+    assert!(
+        matches!(result, Err(Fpk3Error::InvalidListLayout { list, .. }) if list == lid::REF_EV),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn list_group_order_and_tiling_are_enforced() {
+    // The ScopeIx list is referenced as ClaimIx: two kinds for one list.
+    let result = mutated(|file| {
+        let at = segment(file, 20, None).start + 72; // E0 claims
+        put_u32(file, at, lid::SCOPE);
+    });
+    assert!(matches!(result, Err(Fpk3Error::InvalidListLayout { .. })));
+}
+
+#[test]
+fn unsorted_entities_are_rejected() {
+    let result = mutated(|file| {
+        let range = segment(file, 20, None);
+        let (first, second) = file[range.start..range.start + 256].split_at_mut(128);
+        first.swap_with_slice(second);
+    });
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::NotSorted {
+            segment: "ENTITIES",
+            row: 1
+        })
+    ));
+}
+
+#[test]
+fn typed_row_mismatch_is_rejected() {
+    let result = mutated(|file| {
+        let at = segment(file, 20, None).start + 128 + 56; // E1 typed_row
+        put_u32(file, at, NONE);
+    });
+    assert!(matches!(result, Err(Fpk3Error::TypedRowMismatch { .. })));
+    let result = mutated(|file| {
+        let at = segment(file, 20, None).start + 56; // E0 typed_row
+        put_u32(file, at, 0);
+    });
+    assert!(matches!(result, Err(Fpk3Error::TypedRowMismatch { .. })));
+}
+
+#[test]
+fn mask_interval_past_size_is_rejected() {
+    let result = mutated(|file| {
+        let at = segment(file, 34, None).start + 12; // interval 1 len
+        put_u32(file, at, 20);
+    });
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::InvalidMask {
+            segment: "MASK_GROUPS",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn mask_that_is_not_the_canonical_mask_is_rejected() {
+    // Interval 0 becomes (4, 5): still in range, but not the merged mask.
+    let result = mutated(|file| {
+        let at = segment(file, 34, None).start + 4;
+        put_u32(file, at, 5);
+    });
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::InvalidMask {
+            segment: "MASK_MEMBERS",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn derived_index_mismatch_is_rejected() {
+    let result = mutated(|file| {
+        let at = segment(file, 40, Some(sid::IDX_ENTITY_KIND)).start + 4;
+        put_u32(file, at, eid::SYMBOL);
+    });
+    assert!(matches!(result, Err(Fpk3Error::InvalidIndex { .. })));
+}
+
+#[test]
+fn unreferenced_pool_entry_is_rejected() {
+    // Drop the only reference to "lib:z" (REFS row 5).
+    let result = mutated(|file| {
+        let at = segment(file, 20, None).start + 256 + 12; // E2 library_ref
+        put_u32(file, at, NONE);
+    });
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::UnreferencedEntry {
+            segment: "REFS",
+            row: 5
+        })
+    ));
+}
+
+#[test]
+fn unsplit_long_identifier_is_rejected() {
+    // STRINGS[31] becomes "{" + 64 hex characters (still the last string),
+    // and REFS row 5 uses it as an unsplit prefix: the split rule requires
+    // it to be stored as prefix "{" plus a digest.
+    let generation = generation();
+    let mut segments = golden_segments(&generation);
+    let long = format!("{{{}", hex_of(0x99));
+    let mut strings: Vec<&[u8]> = STRINGS.iter().map(|text| text.as_bytes()).collect();
+    strings[31] = long.as_bytes();
+    segments[2].data = offset_pool(&strings);
+    let refs = &mut segments[4].data;
+    refs[16 * 5..16 * 5 + 4].copy_from_slice(&sid::LOCATOR.to_le_bytes());
+    let file = assemble(segments, 3);
+    assert!(matches!(
+        deep(&file),
+        Err(Fpk3Error::InvalidValue {
+            segment: "REFS",
+            field: "prefix",
+            row: 5,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn meta_with_wrong_enums_is_rejected() {
+    let result = mutated(|file| {
+        let range = segment(file, 1, None);
+        let text = std::str::from_utf8(&file[range.clone()])
+            .unwrap()
+            .to_owned();
+        let changed = text.replace("\"plan\":1", "\"plan\":3");
+        assert_eq!(changed.len(), text.len());
+        file[range].copy_from_slice(changed.as_bytes());
+    });
+    assert!(matches!(result, Err(Fpk3Error::InvalidMeta { .. })));
+}
+
+#[test]
+fn compression_bomb_is_rejected_before_inflating() {
+    let result = mutated(|file| {
+        let start = segment(file, 60, None).start;
+        put_u32(file, start + 8 + 8, 16); // stored_len 16 ...
+        put_u32(file, start + 8 + 12, 15 << 20); // ... raw_len 15 MiB
+    });
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::ExpansionLimit { block: 0, .. })
+    ));
+}
+
+#[test]
+fn understated_raw_len_is_bounded_and_rejected() {
+    let result = mutated(|file| {
+        let start = segment(file, 60, None).start;
+        let raw = u32::from_le_bytes(file[start + 20..start + 24].try_into().unwrap());
+        put_u32(file, start + 20, raw - 1);
+    });
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::Decompression { block: 0, .. })
+    ));
+}
+
+#[test]
+fn corrupt_and_truncated_zlib_streams_are_rejected() {
+    // A wrong Adler-32 trailer.
+    let result = mutated(|file| {
+        let end = segment(file, 60, None).end;
+        file[end - 1] ^= 0x01;
+    });
+    assert!(
+        matches!(result, Err(Fpk3Error::Decompression { block: 0, .. })),
+        "{result:?}"
+    );
+    // A stream cut before its trailer, with stored_len and the segment
+    // shortened to match: the inflated bytes are complete, the stream is not.
+    let generation = generation();
+    let mut segments = golden_segments(&generation);
+    let cold = &mut segments.last_mut().unwrap().data;
+    cold.truncate(cold.len() - 4);
+    let stored_len = (cold.len() - 40) as u32;
+    cold[16..20].copy_from_slice(&stored_len.to_le_bytes());
+    let file = assemble(segments, 3);
+    let result = deep(&file);
+    assert!(
+        matches!(result, Err(Fpk3Error::Decompression { block: 0, .. })),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn truncated_files_are_rejected() {
+    let file = golden();
+    assert!(matches!(
+        deep(&file[..100]),
+        Err(Fpk3Error::Truncated { .. })
+    ));
+    assert!(matches!(
+        deep(&file[..50_000]),
+        Err(Fpk3Error::FileSizeMismatch { .. })
+    ));
+    assert!(matches!(
+        deep(&file[..file.len() - PAGE]),
+        Err(Fpk3Error::FileSizeMismatch { .. })
+    ));
+}
+
+#[test]
+fn overflowing_offsets_are_rejected() {
+    // A stored_len near u64::MAX overflows the extent computation.
+    let mut file = golden();
+    let entry = directory_entry(&file, 10);
+    put_u64(&mut file, entry + 16, u64::MAX - 10);
+    reseal_directory(&mut file);
+    assert!(matches!(deep(&file), Err(Fpk3Error::Overflow { .. })));
+
+    // An offset near u64::MAX is not where the segment must start.
+    let mut file = golden();
+    let entry = directory_entry(&file, 10);
+    put_u64(&mut file, entry + 8, u64::MAX - 4095);
+    reseal_directory(&mut file);
+    assert!(matches!(
+        deep(&file),
+        Err(Fpk3Error::InvalidDirectory { .. })
+    ));
+
+    // A cold block stored_offset near u64::MAX.
+    let result = mutated(|file| {
+        let start = segment(file, 60, None).start;
+        put_u64(file, start + 8, u64::MAX - 1);
+    });
+    assert!(matches!(result, Err(Fpk3Error::InvalidColdRecords { .. })));
+
+    // A STRINGS offset of u64::MAX.
+    let result = mutated(|file| {
+        let start = segment(file, 10, None).start;
+        put_u64(file, start + 16, u64::MAX);
+    });
+    assert!(result.is_err());
+
+    // A block_count of u64::MAX.
+    let result = mutated(|file| {
+        let start = segment(file, 60, None).start;
+        put_u64(file, start, u64::MAX);
+    });
+    assert!(matches!(result, Err(Fpk3Error::InvalidColdRecords { .. })));
+}
+
+// ---------------------------------------------------------------------------
+// No-panic sweep.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn no_panic_on_flipped_or_truncated_bytes() {
+    let file = golden();
+    // Every header and directory byte, then every 127th byte after it. The
+    // digest chain rejects most of these early.
+    let positions = (0..PAGE).chain((PAGE..file.len()).step_by(127));
+    for position in positions {
+        let mut copy = file.clone();
+        copy[position] ^= 0xFF;
+        assert!(deep(&copy).is_err(), "flipped byte {position} was accepted");
+    }
+    for length in (0..=512).chain((512..file.len()).step_by(509)) {
+        assert!(deep(&file[..length]).is_err());
+    }
+}
+
+/// Recompute the digest of the page holding `position`, `PAGE_DIGESTS`'
+/// extent digest and the header, after a change inside one segment page.
+fn reseal_page(file: &mut [u8], entries: &[Entry], position: usize) {
+    let table = entries
+        .iter()
+        .find(|entry| entry.segment_type == 2)
+        .unwrap();
+    let entry = entries
+        .iter()
+        .find(|entry| entry.offset <= position && position < entry.offset + entry.stored_len)
+        .unwrap();
+    if entry.segment_type != 2 {
+        let page = (position - entry.offset) / PAGE;
+        let start = entry.offset + page * PAGE;
+        let digest = sha256(&file[start..start + PAGE]);
+        let row = table.offset + 32 * (entry.first_page + page);
+        file[row..row + 32].copy_from_slice(&digest);
+    }
+    let extent = sha256(&file[table.offset..table.offset + round_up(table.stored_len)]);
+    file[72..104].copy_from_slice(&extent);
+}
+
+#[test]
+fn no_panic_on_resealed_mutations_of_segment_bytes() {
+    let file = golden();
+    let entries = directory(&file);
+    let mut accepted = 0_usize;
+    let mut rejected = 0_usize;
+    for entry in &entries {
+        // Every byte of the fixed-width tables and LISTS; every 5th byte of
+        // the large pools, META and the compressed cold block.
+        let (step, masks): (usize, &[u8]) = match entry.segment_type {
+            1 | 10 | 11 | 50 | 60 => (5, &[0xFF]),
+            2 => continue,
+            _ => (1, &[0x01, 0xFF]),
+        };
+        for position in (entry.offset..entry.offset + entry.stored_len).step_by(step) {
+            for mask in masks {
+                let mut copy = file.clone();
+                copy[position] ^= mask;
+                reseal_page(&mut copy, &entries, position);
+                match deep(&copy) {
+                    Ok(_) => accepted += 1,
+                    Err(_) => rejected += 1,
+                }
+            }
+        }
+    }
+    // Most single-byte changes break an invariant. Some leave a consistent
+    // image (a META hex digit, a payload character, a digest byte that keeps
+    // DIGESTS sorted); only the equivalence check can reject those.
+    assert!(
+        rejected > accepted,
+        "{accepted} accepted, {rejected} rejected"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Fuzzing seed corpus.
+// ---------------------------------------------------------------------------
+
+/// Seeds for `fuzz/fuzz_targets/fpk3_deep.rs`: the golden image plus one seed
+/// per corruption class the spec names for the fuzzing corpus (FKB-PERF-04):
+/// broken sort orders, out-of-range references, integer overflow,
+/// compression bombs and truncated extents.
+fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
+    let resealed = |change: &dyn Fn(&mut Vec<u8>)| {
+        let mut file = golden();
+        change(&mut file);
+        reseal(&mut file);
+        file
+    };
+    let mut overflowing_stored_len = golden();
+    let entry = directory_entry(&overflowing_stored_len, 10);
+    put_u64(&mut overflowing_stored_len, entry + 16, u64::MAX - 10);
+    reseal_directory(&mut overflowing_stored_len);
+    let mut truncated_extent = golden();
+    truncated_extent.truncate(truncated_extent.len() - PAGE);
+    vec![
+        ("golden.fpk3", golden()),
+        (
+            "unsorted-entities.fpk3",
+            resealed(&|file| {
+                let range = segment(file, 20, None);
+                let (first, second) = file[range.start..range.start + 256].split_at_mut(128);
+                first.swap_with_slice(second);
+            }),
+        ),
+        (
+            "out-of-range-reference.fpk3",
+            resealed(&|file| {
+                let at = segment(file, 20, None).start + 8;
+                put_u32(file, at, 999);
+            }),
+        ),
+        (
+            "compression-bomb.fpk3",
+            resealed(&|file| {
+                let start = segment(file, 60, None).start;
+                put_u32(file, start + 16, 16);
+                put_u32(file, start + 20, 15 << 20);
+            }),
+        ),
+        (
+            "overflowing-cold-offset.fpk3",
+            resealed(&|file| {
+                let start = segment(file, 60, None).start;
+                put_u64(file, start + 8, u64::MAX - 1);
+            }),
+        ),
+        (
+            "overflowing-strings-offset.fpk3",
+            resealed(&|file| {
+                let start = segment(file, 10, None).start;
+                put_u64(file, start + 16, u64::MAX);
+            }),
+        ),
+        ("overflowing-stored-len.fpk3", overflowing_stored_len),
+        ("truncated-extent.fpk3", truncated_extent),
+    ]
+}
+
+#[test]
+fn committed_fuzz_seeds_match_the_golden_builder() {
+    let directory = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fuzz/seeds/fpk3_deep");
+    let seeds = fuzz_seeds();
+    for (name, bytes) in &seeds {
+        let result = deep(bytes);
+        if *name == "golden.fpk3" {
+            assert!(result.is_ok(), "{name}: {result:?}");
+        } else {
+            assert!(result.is_err(), "{name} must be rejected");
+        }
+    }
+    if std::env::var_os("FPK3_UPDATE_FUZZ_SEEDS").is_some() {
+        std::fs::create_dir_all(&directory).unwrap();
+        for (name, bytes) in &seeds {
+            std::fs::write(directory.join(name), bytes).unwrap();
+        }
+    }
+    let mut committed: Vec<String> = std::fs::read_dir(&directory)
+        .expect("run with FPK3_UPDATE_FUZZ_SEEDS=1 to create the seeds")
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    committed.sort();
+    let mut expected: Vec<String> = seeds.iter().map(|(name, _)| (*name).to_owned()).collect();
+    expected.sort();
+    assert_eq!(
+        committed, expected,
+        "fuzz seed files differ from the builder"
+    );
+    for (name, bytes) in &seeds {
+        assert!(
+            std::fs::read(directory.join(name)).unwrap() == *bytes,
+            "{name} is stale; rerun with FPK3_UPDATE_FUZZ_SEEDS=1"
+        );
+    }
+}

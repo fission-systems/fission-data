@@ -13,6 +13,14 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 sha2 = "0.10"
 
+[features]
+# FPK3 image writer (FKB-PERF-04). Off by default: readers do not compile it.
+writer = []
+
+[[bin]]
+name = "fpk3"
+required-features = ["writer"]
+
 [lints.rust]
 unsafe_code = "forbid"
 

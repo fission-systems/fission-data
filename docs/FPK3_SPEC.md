@@ -1,11 +1,22 @@
 # FPK3 format specification (draft)
 
-Status: **Draft, revision 2** (FKB-PERF-03), format version `1`. Nothing
-implements it yet. It is meant to be reviewed before the writer
-(`tools/fpk3.py`) and the Rust reader are built. The normative keywords
-*must*, *must not* and *may* apply once the draft is accepted.
+Status: **Accepted, revision 3** (FKB-PERF-04), format version `1`. The
+writer and the `Deep` validator are implemented in the `fission-kb` crate
+(section 15). The normative keywords *must*, *must not* and *may* apply.
 
-Revision 2 addresses the first design review:
+Revision 3 records the decisions made while implementing the writer:
+- the writer is Rust, not Python, and the `Deep` validator is an independent
+  implementation of this text (section 15);
+- the enum table and the exact `META` content are normative (section 4);
+- a list field in `APPLICABILITY` and `TRUST_SCOPES` is `NONE` when its key is
+  absent, because an absent key and a present list mean different things
+  (section 5.4);
+- the projection of absent and optional source fields is defined for every
+  hot column (sections 6, 7, 10 and 12);
+- the reference compressor is `miniz_oxide`, pinned by `Cargo.lock`
+  (section 16).
+
+Revision 2 addressed the first design review:
 - the digest chain now covers every byte of the file, padding included;
 - page verification is tied to the bytes a reader actually holds, not to
   page numbers;
@@ -99,6 +110,10 @@ The data itself is highly redundant. Measured on the committed zlib generation
 - "Sorted" means strictly ascending with no duplicates, unless a section
   says otherwise. Integer tuples compare element by element. Bytes compare
   unsigned and lexicographically.
+- "Sorted as `u32` tuples" means the tuple of every non-reserved `u32` word
+  of the row, in field order, flag words and `pointer_width` included.
+- **Interned tables** (`TARGETS`, `APPLICABILITY`, `TRUST`, `TRUST_SCOPES`,
+  `CLAIMS`) hold only rows that something in the image refers to.
 
 ## 2. File layout
 
@@ -176,6 +191,14 @@ Directory rules:
 - Pages are numbered consecutively across segments in directory order.
 - A reader must reject a segment type it does not know if that segment has
   `required` set. It may ignore an unknown optional segment.
+- `first_page` is the number of pages in the segments before it, for every
+  segment, `PAGE_DIGESTS` included.
+- Every segment of version 1 has `required` set; only `COLD_RECORDS` has
+  `cold` set. `codec` is 1 for `COLD_RECORDS` and 0 for every other segment.
+- The row tables are the segments with a row size in section 3. `META`,
+  `STRINGS`, `LISTS`, `PAYLOADS` and `COLD_RECORDS` are not row tables and
+  have `row_count = 0` and `row_size = 0`. `PAGE_DIGESTS` is a row table with
+  one row per page.
 
 All of these rules can be checked from the directory alone. The bytes of the
 padding are covered by digests: the directory extent digest, the page table
@@ -225,14 +248,19 @@ verification (section 8) and of I/O for a paging reader.
   - row tables may have `row_count = 0`;
   - an empty `STRINGS` is `count = 0` with `offsets = [0]`;
   - an empty `LISTS` is the single word `0`;
+  - an empty `PAYLOADS` is `count = 0` with `offsets = [0]`;
   - an empty `COLD_RECORDS` is `block_count = 0`.
+
+  `stored_len` is therefore never 0 for `STRINGS`, `LISTS`, `PAYLOADS` or
+  `COLD_RECORDS`.
 - **Never empty.** Only `META`, and `PAGE_DIGESTS` in any file that has
   pages.
 
 ## 4. META
 
-`META` is the generation's canonical JSON (JCS), stored raw, and is at most
-1 MiB. It is the only JSON a reader parses at open.
+`META` is a JSON object, stored raw in the crate's canonical JSON profile
+`fission-fkb-json/1` (a subset of JCS). It is at most 1 MiB and is the only
+JSON a reader parses at open.
 
 ```json
 {
@@ -244,26 +272,73 @@ verification (section 8) and of I/O for a paging reader.
     "alias_index_sha256": "…",
     "shards": [{"dataset_id": "…", "manifest_sha256": "…"}]
   },
-  "rulesets": {"identity": "1.0.0", "layout": "1.0.0", "kind_registry": "…"},
   "enums": {
-    "domain": {"function": 1, "type": 2, "semantic": 3, "symbol": 4, "library": 5,
-               "compiler": 6, "provenance": 7, "runtime": 8, "pattern": 9},
+    "domain": {"function": 1, "type": 2, "…": 0},
     "record_kind": {"function": {"definition": 1, "instance": 2, "implementation": 3}, "…": {}},
     "sharing": {"shared": 1, "build_scoped": 2}
   },
   "indexes": [{"name": "symbol.name", "key": "str", "value": "entity"}],
-  "writer": {"name": "tools/fpk3.py", "version": "…", "page_size": 65536, "cold_block_target": 65536},
-  "counts": {"entities": 1764, "strings": 2937, "digests": 15214}
+  "writer": {
+    "name": "fission-kb/fpk3",
+    "version": "0.1.0",
+    "compressor": {"name": "miniz_oxide", "version": "0.9.1", "level": 9, "strategy": "default"},
+    "page_size": 65536,
+    "cold_block_target": 65536
+  },
+  "counts": {"entities": 1764, "strings": 2937, "digests": 15214, "…": 0}
 }
 ```
 
-- **Fields:** `source` ties the image to the canonical generation it was
-  compiled from. `enums` must equal the reader's compiled copy of the kind
-  registry (`schemas/fpk-kinds.toml`), or the reader rejects the file.
-- **Adding a kind:** a new record kind is a registry change, not a format
-  change.
-- **No cycle:** the generation manifest does not record the FPK3 digest. The
-  runtime archive manifest does (section 9).
+`META` holds exactly these seven top-level keys:
+- **`source`.** Ties the image to the canonical generation it was compiled
+  from:
+  - `generation_manifest_sha256` is the SHA-256 of the `generation.json`
+    bytes;
+  - `entity_index_sha256` and `alias_index_sha256` are copied from it;
+  - `shards` lists each shard's `dataset_id` and `manifest_sha256`, sorted by
+    `dataset_id`.
+- **`enums`.** Must equal the table in section 4.1. A reader rejects a file
+  whose `enums` differ from its compiled copy.
+- **`indexes`.** Lists every `KEY_INDEX` segment in segment order, each with
+  `name`, `key` and `value` (section 11).
+- **`writer`.** Records the writer, its compressor (section 16) and the two
+  layout parameters. `page_size` must equal the header's `page_size`.
+- **`counts`.** Holds the row or item count of `entities`, `strings`,
+  `digests`, `refs`, `targets`, `datasets`, `applicability`, `trust`,
+  `trust_scopes`, `claims`, `function_impls`, `relocations`, `mask_groups`,
+  `aliases` and `cold_blocks`, each equal to the matching segment's count.
+
+Shard rulesets are not repeated in `META`. The shard manifests carry them, and
+`source` binds those manifests by digest.
+
+**No cycle.** The generation manifest does not record the FPK3 digest. The
+runtime archive manifest does (section 9).
+
+### 4.1 Enumerations
+
+The enum values are normative for format version 1. Record kinds come from
+the envelope domain profiles (`schemas/common/domain-profiles.toml`) and are
+numbered within their domain.
+
+| Domain | `domain` | `record_kind` values |
+|---|---:|---|
+| `function` | 1 | `definition` 1, `instance` 2, `implementation` 3 |
+| `type` | 2 | `structural` 1, `layout` 2 |
+| `semantic` | 3 | `record` 1, `fact` 2 |
+| `symbol` | 4 | `symbol` 1, `definition` 2, `instance` 3 |
+| `library` | 5 | `package` 1, `variant` 2 |
+| `compiler` | 6 | `compiler` 1, `build` 2 |
+| `provenance` | 7 | `evidence` 1, `attestation` 2 |
+| `runtime` | 8 | `plan` 1, `observation` 2 |
+| `pattern` | 9 | `rule` 1, `validation` 2 |
+
+`sharing` is `shared` 1 or `build_scoped` 2.
+
+- A writer rejects a record whose `domain`, `record_kind` or `sharing` is
+  missing or not in this table.
+- **Adding a kind** appends a value here and to the reader's compiled copy.
+  Older readers then reject the image instead of misreading it. It does not
+  change `format_version`.
 
 ## 5. Pools
 
@@ -309,6 +384,14 @@ build refs) is stored once as a reference row:
 Because the split is canonical, the encoding is a bijection, and the text of a
 reference is always `STR(prefix) + lowercase_hex(DIGEST(digest))`.
 
+**Pool contents.** Each pool holds exactly the values the image refers to:
+- `REFS` holds every `entity_id` and every identifier a `RefIx` field or list
+  refers to;
+- `STRINGS` holds every string a `StrId` refers to, including the prefixes in
+  `REFS` and the `KEY_INDEX` segment names;
+- `DIGESTS` holds every digest a `DigestId` refers to, including the digest
+  tails in `REFS`.
+
 The rule does not parse the ID grammar, so ADR 0001's version-free IDs encode
 just as today's IDs do. Rows are sorted by `(prefix, digest)` as `u32` pairs.
 Looking up an ID by its text takes three binary searches (string, digest,
@@ -324,6 +407,13 @@ reference); the result gives the `EntityIx` directly.
 
 Identical lists of the same item kind are stored once. Unless a field says
 otherwise, items keep the order of the canonical JSON array they come from.
+
+**Absent versus empty.** A list field is `NONE` in two tables, `APPLICABILITY`
+and `TRUST_SCOPES`, when its key is absent from the source object. There an
+absent key means "unconstrained" and a present list constrains matching, so
+the two must stay distinct. Every other list field is `ListId 0` both for an
+absent key and for an empty array, and the cold record keeps the exact
+shape.
 
 **Construction order.** Integer IDs are positions in sorted tables, and
 some sort keys contain `ListId` values. A writer therefore builds the pools
@@ -343,7 +433,11 @@ in stages, so that every key it sorts by is already final:
 In `LISTS`, lists are laid out grouped by item kind in this order: `StrId`,
 `RefIx`, `TargetIx`, `EntityIx`, `DatasetIx`, `ApplicabilityIx`, `ScopeIx`,
 `ClaimIx`. Within each group they are in ascending lexicographic order of
-their item sequences. Because a list's word offset depends only on the lists
+their item sequences, compared item by item with a prefix first
+(`[1] < [1, 2] < [2]`); the count word takes no part. An empty list is always
+`ListId 0` and is never stored again. Word 0 belongs to no group. A list has
+exactly one item kind; two fields of different item kinds never share a
+`ListId`. Because a list's word offset depends only on the lists
 placed before it, and those lists use only earlier-stage IDs, the layout has
 no circular dependency.
 
@@ -365,21 +459,40 @@ is stated in section 14.
 | 8 | 4 | `language` (`StrId`, or `NONE`) |
 | 12 | 4 | `library_ref` (`RefIx`, or `NONE`) |
 | 16 | 4 | `applicability` (`ApplicabilityIx`, or `NONE` when the record has no `applicability`) |
-| 20 | 4 | `applicability_scopes` (`ListId` of `ApplicabilityIx`; meaningful only when flag bit 0 is set) |
-| 24 | 4 | `trust` (`TrustIx`) |
+| 20 | 4 | `applicability_scopes` (`ListId` of `ApplicabilityIx`; `0` when flag bit 0 is clear) |
+| 24 | 4 | `trust` (`TrustIx`, or `NONE` when the record has none) |
 | 28 | 4 | `dataset_ids` (`ListId` of `DatasetIx`) |
-| 32 | 4 | `content_sha256` (`DigestId`) |
+| 32 | 4 | `content_sha256` (`DigestId`, or `NONE` when the record has none) |
 | 36 | 4 | `claim_sha256` (`DigestId`, or `NONE`) |
 | 40 | 4 | `record_sha256` (`DigestId`, or `NONE`) |
 | 44 | 4 | `evidence_refs` (`ListId` of `RefIx`) |
 | 48 | 4 | `attestation_refs` (`ListId` of `RefIx`) |
 | 52 | 4 | `legacy_ids` (`ListId` of `StrId`) |
 | 56 | 4 | `typed_row` (row in the record kind's typed table, for example `FUNCTION_IMPLS`; `NONE` if the kind has none) |
-| 60 | 4 | `schema` (`StrId`) |
+| 60 | 4 | `schema` (`StrId`, or `NONE` when the record has none) |
 | 64 | 4 | `record_id` (`RefIx`, or `NONE` when the record has none) |
 | 68 | 4 | `dataset_id` (`DatasetIx`, or `NONE` when the record has none) |
 | 72 | 4 | `claims` (`ListId` of `ClaimIx`; section 6.5) |
 | 76 | 52 | reserved |
+
+**Projection from the canonical record.** Each column comes from the
+top-level field of the same name:
+- **Type checks.** A field that is present must have the JSON type its column
+  expects (string, digest string of 64 lowercase hex characters, array of
+  strings, object). The writer rejects any other value, `null` included.
+- **Required fields.** `entity_id`, `domain`, `record_kind` and `sharing` are
+  required, with the enum values of section 4.1.
+- **Optional scalars.** `language`, `schema`, `library_ref`, `record_id`,
+  `dataset_id`, `trust`, `applicability`, `content_sha256`, `claim_sha256` and
+  `record_sha256` are `NONE` when absent.
+- **Lists.** `dataset_ids`, `evidence_refs`, `attestation_refs` and
+  `legacy_ids` are `ListId 0` when absent (section 5.4).
+- **Datasets.** Every `dataset_id` and `dataset_ids` entry must name a row in
+  `DATASETS`.
+- **Typed rows.** `typed_row` is the `FUNCTION_IMPLS` row for
+  `function`/`implementation` records and `NONE` for every other kind.
+- **Applicability.** `applicability` and every `applicability_scopes` entry
+  are applicability objects (section 6.2).
 
 **Target filtering** keeps today's semantics:
 - if flag bit 0 is set, an entity matches when any of its
@@ -403,6 +516,13 @@ on members.
 
 Rows are sorted as `u32` tuples.
 
+An applicability object may contain only these four keys. Each list field is
+`NONE` when its key is absent (section 5.4):
+- `languages` and `conditions` are arrays of strings;
+- `targets` is an array of target objects (section 6.3);
+- `build_refs` is an array of entity IDs. Each must name an entity in the
+  image; the writer rejects a dangling build reference.
+
 ### 6.3 TARGETS (32-byte rows, interned)
 
 The fields are `architecture`, `os`, `binary_format`, `abi_ref`, `data_model`
@@ -411,10 +531,16 @@ reserved `u32`. Rows are sorted as tuples. A reader resolves the consumer's
 target context to `TargetIx` values once, so target matching is an integer
 comparison.
 
+A target object has exactly these seven keys and must pass the same
+validation as a consumer target context (`TargetContext::validate`). The
+writer rejects any other target object.
+
 ### 6.4 DATASETS (16-byte rows)
 
 The fields are `dataset_id` (`StrId`), `manifest_sha256` (`DigestId`),
 `locator` (`StrId`) and a reserved word. Rows are sorted by `dataset_id`.
+There is one row per shard in `generation.json`. `locator` is the canonical
+JSON (JCS) of the shard's `locator` object.
 
 ### 6.5 CLAIMS (32-byte rows)
 
@@ -430,9 +556,14 @@ build-scoped ones. Each row is stored faithfully, with absent fields as
 | 8 | 4 | `claim_sha256` (`DigestId`, or `NONE`) |
 | 12 | 4 | `record_sha256` (`DigestId`, or `NONE`) |
 | 16 | 4 | `attestation_refs` (`ListId` of `RefIx`) |
-| 20 | 4 | flags: bit 0 = `attestation_refs` present; other bits zero |
+| 20 | 4 | flags: bit 0 = `attestation_refs` present; other bits zero. `attestation_refs` is `0` when the bit is clear |
 | 24 | 8 | reserved |
 
+- **Source array.** A `shared` entity's claims are `projection.claims`, and
+  there are none when `projection` is absent or `null`. A `build_scoped`
+  entity's claims are `members`. Each claim is an object. Its `dataset_id`,
+  `record_id`, `claim_sha256`, `record_sha256` and `attestation_refs` become
+  the row. Any other key, for example `fact_attestation_refs`, stays cold.
 - **Order and identity.** Rows are interned and sorted as `u32` tuples. An
   entity's `claims` list holds its claims in the order of the source array.
 - **Readers.** A reader applies the same fallbacks as today's resolver: a
@@ -466,6 +597,20 @@ sorted as `u32` tuples of `(origin, derivation, scopes)`.
 Rows are sorted as `u32` tuples over offsets 0–35 in field order. The lists
 these rows refer to are built in stage 2, so the order is final before
 `ScopeIx` values are assigned (section 5.4).
+
+**Projection.**
+- **Trust object.** It may contain only `origin`, `derivation` and `scopes`.
+  `origin` and `derivation` are `NONE` when absent. `scopes` lists the scopes
+  in source order and is `ListId 0` when absent.
+- **Scope object.** It may contain only the nine fields of the row:
+  - `verification` and `consumer_policy` are `NONE` when absent;
+  - `scope_id` is a digest, `NONE` when absent;
+  - the six list fields are `NONE` when absent (section 5.4);
+  - `languages`, `targets`, `build_refs` and `conditions` follow the
+    applicability rules (section 6.2).
+- **Other keys.** The writer rejects any other key in a trust or scope
+  object, so trust evaluation over the hot tables cannot silently lose a
+  constraint.
 
 **Trust evaluation stays exactly as it is today.** It produces the same
 decision as `trust::resolve_trust`: exactly one matching scope, otherwise
@@ -606,7 +751,31 @@ Rows are sorted by `entity`. `ENTITIES.typed_row` points back to the row.
 
 A `RELOCATIONS` row is `offset u32`, `width u8`, a reserved `u8` and
 `type u16`. Each implementation's relocations are contiguous and keep the
-payload's order.
+payload's order. Rows store their relocations in row order, so
+`relocs_start` is the sum of `relocs_count` over earlier rows.
+
+**Projection from `payload`:**
+- **Size.** `size` is required and must fit in `u32`.
+- **References.** `instance` and `symbol` are the entities named by
+  `instance_ref` and `symbol_ref`. `build` is the single entry of
+  `applicability.build_refs`. `instance` and `symbol` are `NONE` when the
+  field is absent or does not name an entity in the image. `build` is `NONE`
+  when `build_refs` does not have exactly one entry; a dangling build
+  reference is already rejected (section 6.2).
+- **Digests.** `code_sha256` and `normalized_code_sha256` are `NONE` when
+  absent.
+- **Location.** `object`, `binding` and `source.file` are `NONE` when absent.
+  `address` and `source.line` are 0 when absent. `PAYLOADS` stays the
+  authority for these fields.
+- **Relocations.** `relocations` must be absent or an array of objects. Each
+  object has exactly `offset` (`u32`), `width` (1 to 255) and `type` (`u16`).
+  The writer rejects any other relocation list, and any mask that extends
+  past `size` (section 10.2).
+- **Mask group.** `mask_group` is `NONE` when `relocations` or
+  `normalized_code_sha256` is absent. Such an implementation can match by
+  its raw hash only, as in the in-memory resolver. Otherwise its
+  `(size, mask)` group lists it as a member; an empty mask is a group with no
+  intervals.
 
 ### 10.2 Relocation-mask groups: byte identification
 
@@ -631,6 +800,10 @@ relocation's `[offset, offset + width)` set to zero.
 | `MASK_GROUPS` | 32 B | `size u32`, `intervals_start u32`, `intervals_count u32`, `members_start u32`, `members_count u32`, 12 reserved bytes; sorted by `(size, mask)` with the mask compared as a sequence of `(start, len)` |
 | `MASK_INTERVALS` | 8 B | `start u32`, `len u32`; each group's intervals are contiguous and ascending |
 | `MASK_MEMBERS` | 8 B | `normalized_code_sha256 DigestId`, `impl ImplRow`; contiguous per group, sorted by `(DigestId, ImplRow)` within each group |
+
+Groups store their intervals and members in group order, so
+`intervals_start` and `members_start` are the sums of the counts over earlier
+groups, and every group has at least one member.
 
 Identifying input bytes `b` of length `n`:
 
@@ -675,7 +848,24 @@ Version 1 defines the indexes the resolver builds in memory today
 
 `resolve_aggregates` reads the `entity.kind` range for structural types and
 checks each candidate's category. Adding an index is a registry change and
-does not change the format version.
+does not change the format version. As with the enums of section 4.1,
+`META.indexes` must equal the reader's compiled list, so an older reader
+rejects an image with an index it does not know instead of ignoring it.
+
+Every index in this table is present, even when it is empty. The entries
+mirror `ResolverIndex::build`:
+- **`function.code_sha256`, `function.normalized_code_sha256`.** One entry
+  per `FUNCTION_IMPLS` row whose digest is not `NONE`.
+- **`entity.kind`.** One entry per entity.
+- **`type.name`.** For each `type`/`structural` entity, one entry per
+  distinct string in `payload.names` plus `payload.qualified_name` when it is
+  a non-empty string. Entries that are not strings are skipped.
+- **`type.layout_by_type`.** For each `type`/`layout` entity whose
+  `payload.type_ref` names an entity in the image, keyed by that entity.
+- **`symbol.name`.** For each `symbol`/`symbol` entity with a string
+  `payload.canonical_name`.
+- **`semantic.symbol`.** For each `semantic`/`record` entity with a string
+  `payload.symbol`.
 
 ## 12. PAYLOADS
 
@@ -685,8 +875,9 @@ u64 offsets[count + 1]
 u8  bytes[...]        // canonical compact JSON (JCS) of each entity's payload field, in EntityIx order
 ```
 
-Payloads are stored raw in version 1. Domains without typed tables keep their
-payloads here:
+An entity with no `payload` field has a zero-length payload. Payloads are
+stored raw in version 1. Domains without typed tables keep their payloads
+here:
 - SemanticDB facts, including per-fact trust and scope;
 - type members and parameters;
 - symbol, library, compiler, runtime and pattern details.
@@ -703,6 +894,7 @@ block-compressed is decided in FKB-PERF-07.
 
 The fields are `dataset` (`StrId`), `legacy_id` (`StrId`), `entity`
 (`EntityIx`) and a reserved word. Rows are sorted by `(dataset, legacy_id)`.
+`dataset` must name a `DATASETS` row.
 Together they hold exactly the alias index the generation manifest commits to
 (`alias_index_sha256`).
 
@@ -728,9 +920,18 @@ compressed blocks...
   ending in `\n`. Cold data therefore keeps every field (`members`,
   `projection`, `applicability_scopes` and anything new) byte for byte.
 - **Block size:** blocks are filled greedily up to `writer.cold_block_target`
-  raw bytes. A record larger than the target gets a block of its own.
-- **Limits:** the FPK2 expansion-ratio guard applies, and a block's raw length
-  is at most 16 MiB.
+  raw bytes. A record larger than the target gets a block of its own. So
+  every block with more than one record has `raw_len ≤ cold_block_target`,
+  and every block after the first starts with a record that did not fit in
+  the previous block.
+- **Layout:** the compressed blocks follow the block table back to back, in
+  block order. Block 0 starts at `8 + 32 × block_count`, and the last block
+  ends at `stored_len`. Block 0 starts at entity 0, each block has at least
+  one entity and starts where the previous one ends, and the blocks together
+  cover all `entity_count` entities.
+- **Limits:** the FPK2 expansion-ratio guard applies:
+  `raw_len ≤ (stored_len + 64) × 1024`. A block's raw length is at most
+  16 MiB.
 - **Use:** the equivalence check (section 15) and explicit raw-record APIs
   use `COLD_RECORDS`.
 
@@ -764,8 +965,26 @@ image:
    entity-set equality, shared-claim and build-scoped digest matches, and
    alias membership. Record the shard manifest digests in META `source`.
 
-The Rust reader exposes `Deep` mode. Release CI runs both the Python and the
-Rust implementations, and they must agree.
+**Implementations.** The writer and the `Deep` validator both live in the
+`fission-kb` crate:
+- the writer sits behind the `writer` cargo feature, so consumers that only
+  read do not compile it;
+- the `fpk3` binary runs both.
+
+Revision 2 planned a Python writer, so that a second language would catch
+format bugs that a shared encoder and decoder would agree on. The Rust design
+keeps that protection in three other ways:
+- **No shared layout code.** The writer and the validator share no layout
+  code or constants, only this text. A wrong offset or sort order in one is
+  caught by the other.
+- **Golden vectors.** Bytes are written out by hand from this text and pin
+  the layout of a small image.
+- **Python digests.** The equivalence check (step 2) compares against
+  `files.entities.sha256` and `entity_index_sha256`, which the Python
+  pipeline produced.
+
+Writing in Rust also lets the writer reuse `VerifiedGeneration::load` for
+step 4, and makes the compressor part of `Cargo.lock` (section 16).
 
 ## 16. Deterministic writer rules
 
@@ -784,18 +1003,20 @@ byte-identical output:
 can compress the same input to different bytes at the same level (for
 example, zlib versus zlib-ng), and so can two versions of one implementation.
 The determinism contract therefore also covers the compression library:
-- `META.writer` records the compressor's name and version (for Python, the
-  `zlib.ZLIB_RUNTIME_VERSION` of the build), its level and its strategy;
+- `META.writer.compressor` records the compressor's name and version, its
+  level and its strategy;
+- the reference writer uses `flate2` with its pure-Rust `miniz_oxide`
+  backend, so `Cargo.lock` pins the compressor on every platform. A test
+  checks that the recorded version matches `Cargo.lock`;
 - byte-identical output is promised only for the same compressor name and
   version;
-- release CI pins the compressor;
 - reproducing a release with another compressor may produce a different
   root digest, but never different content. The equivalence check
   (section 15) compares decompressed bytes, so correctness does not depend on
   the compressor.
 
-The reference writer is `tools/fpk3.py`. `page_size` defaults to 65,536; tests
-may use 4,096.
+The reference writer is `fission-kb`'s `fpk3` module (feature `writer`).
+`page_size` defaults to 65,536; tests may use 4,096.
 
 ## 17. Reader contract
 
@@ -939,7 +1160,7 @@ Still open:
 | Step | Work | Depends on |
 |---|---|---|
 | FKB-PERF-02 | Mask groups on the current in-memory resolver. Done: [results](FKB_PERF_02_MASK_GROUPS.md) | none; can land first and proves section 10.2 |
-| FKB-PERF-04 | `tools/fpk3.py` writer, `Deep` validator and equivalence check on zlib; a fuzzing corpus for the `Deep` validator covering integer overflow, out-of-range offsets and references, broken sort orders, compression bombs and truncated extents | this spec accepted |
+| FKB-PERF-04 | Done: [results](FKB_PERF_04_WRITER.md). Rust writer (feature `writer`), independent `Deep` validator and equivalence check on zlib; a fuzzing corpus for the `Deep` validator covering integer overflow, out-of-range offsets and references, broken sort orders, compression bombs and truncated extents | this spec accepted |
 | FKB-PERF-05 | Rust reader with `Bytes` and `PagedFile` sources; FPK3 resolver backend; differential test against the current backend | PERF-04 |
 | FKB-PERF-06 | Hot/cold layout tuning, cold LRU, optional `Mmap` | PERF-05 |
 | FKB-PERF-07 | Codec comparison for `PAYLOADS` and `COLD_RECORDS` | PERF-05 |

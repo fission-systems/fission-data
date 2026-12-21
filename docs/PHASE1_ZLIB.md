@@ -13,20 +13,20 @@ variant, pinned catalog/provenance metadata, and real captured fixture artifacts
 |---|---:|---|
 | FunctionDB | 20 | Existing variant FunctionDB records migrated to `fndef` / `fninst` / `fnimpl` envelope v2 records |
 | TypeDB | 21 | Existing variant TypeDB DWARF records split into build-independent structural records and build/target-scoped layout records |
-| SemanticDB | 22 | Existing 94 API records and 146 facts migrated with fact-level claim hashes and unverified/blocked trust; no review is fabricated |
+| SemanticDB | 22 | Existing 94 API records and 1,406 facts migrated with fact-level claim hashes and unverified/blocked trust; no review is fabricated |
 | SymbolDB | 23 | Existing ELF symbols reconciled into C symbol records with definition/instance relations |
 | LibraryDB | 24 | zlib 1.3.1 package, license, object components and 94 public API symbols |
 | CompilerDB | 25 | GCC 13.3.0 descriptor plus two distinct variant build specs: library build and runtime-fixture build |
 | ProvenanceDB | 26 | Content-addressed source archive, toolchain, license, semantic citations, runtime observation and pattern fixture evidence |
 | RuntimeDB | 27 | One captured execution observation per variant from `fixtures/phase1/zlib_fixture.c` linked against pinned zlib built at the variant optimization, bound to that variant's runtime-fixture CompilerDB build |
-| PatternDB | 28 | Positive/negative function-start byte pattern validation from a real gcc:13.3.0-compiled standalone fixture object; no canonical KB entity target is claimed |
+| PatternDB | 28 | Positive/negative function-start byte pattern validation from a real gcc:13.3.0-compiled standalone fixture object (no target), plus one metadata-tier toolchain rule: the ELF `.comment` string `GCC: (GNU) 13.3.0`, captured from the linked runtime fixtures (positive) and absent from the `-fno-ident` pattern object (negative), targeting the CompilerDB `compiler` descriptor |
 | Compatibility | 29 | Dataset-scoped legacy alias table (`compatibility.{jsonl,fpk}`): `function:` -> `fnimpl:` and `type:` -> `typelayout:` with record-level `legacy_ids`, validated for exact bidirectional equality, dataset alignment, namespace prefix and target domain/kind |
 
 Record counts by variant: O0 = 152 functions / 202 structural+layout type pairs
 / 152 symbols; O2 = 130 / 178 / 130; Os = 137 / 185 / 137. SemanticDB has 94
-records and 146 facts in every variant; CompilerDB has 3 records (descriptor,
+records and 1,406 facts in every variant; CompilerDB has 3 records (descriptor,
 library build, runtime-fixture build); RuntimeDB has 2 records (plan +
-`measured` observation); LibraryDB and PatternDB each have 1 record.
+`measured` observation); LibraryDB has 1 record and PatternDB 2.
 
 ## Integrity and cross-build identity
 

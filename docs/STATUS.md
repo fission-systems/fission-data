@@ -19,7 +19,7 @@ separately so documentation does not overstate what is available.
 | TypeDB runtime distribution (`signatures/types`) | yes | yes | `functiondb-1` | no |
 | Fission TypeDB reader + prototype/struct hints | yes | Fission PR #2572 | no | n/a |
 | Evaluation with FunctionDB + TypeDB consumer (`4c1395b84`) | yes | yes | n/a | n/a |
-| SemanticDB model, builder, validator (zlib 1.3.1, 94 entries, 146 facts) | yes | yes | no | no |
+| SemanticDB model, builder, validator (zlib 1.3.1, 94 entries; 88 with facts, 1,406 facts, all AI-assisted and unreviewed) | yes | yes | no | no |
 | SemanticDB independent review round r1 (5 functions) | request prepared | n/a | n/a | n/a |
 | SemanticDB runtime distribution (`signatures/semantics`, FPK kind 22) | yes | yes | no | no |
 | Fission SemanticDB reader + FPK kind registry | no (separate Fission PRs) | no | no | n/a |
@@ -36,7 +36,7 @@ milestones; nothing from FKB v2 is released before `fkb-1.0.0`.
 | Phase 0 remainder: distribution manifest and coverage ledger schemas; Fission FPK kind namespace audit (kinds 23–29 are provisional until then) | no | no | no | no |
 | Phase 1 zlib slices: nine domains plus compatibility table for `O0`/`O2`/`Os` | yes (`datasets/fkb/`, `docs/PHASE1_ZLIB.md`) | yes | no | no |
 | Generation assembler and composite alias index | yes (`tools/build_generation.py`, `generation.json`) | yes | no | no |
-| Rust reference reader and `KnowledgeResolver` | yes (`rust/fission-kb`) | yes | no (consumed as a git dependency) | n/a |
+| Rust reference reader and `KnowledgeResolver` (function, type and prototype queries; semantic, toolchain, library-membership and runtime queries) | yes (`rust/fission-kb`) | yes | no (consumed as a git dependency) | n/a |
 | Fission FKB consumer (`fission-knowledge`): resolver, provenance, legacy opt-in | yes | Fission PRs #2632, #2648, #2662 | no | no (opt-in via `FISSION_FKB_GENERATION`) |
 | C++, Rust and Go Knowledge Packs (Phases 2–4) | no | no | no | no |
 | Single `fkb-*` packaging and release pipeline (Phase 5) | no | no | no | no |

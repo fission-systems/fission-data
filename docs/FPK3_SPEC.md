@@ -1,14 +1,26 @@
 # FPK3 format specification (draft)
 
-Status: **Draft** (FKB-PERF-03), format version `1`. Nothing implements it
-yet. It is meant to be reviewed before the writer (`tools/fpk3.py`) and the
-Rust reader are built. The normative keywords *must*, *must not* and *may*
-apply once the draft is accepted.
+Status: **Draft, revision 2** (FKB-PERF-03), format version `1`. Nothing
+implements it yet. It is meant to be reviewed before the writer
+(`tools/fpk3.py`) and the Rust reader are built. The normative keywords
+*must*, *must not* and *may* apply once the draft is accepted.
 
-FPK3 is a single-file, read-only runtime image of one FKB generation. Readers
-open it in time proportional to its directory, not its content. They look
-records up through typed fixed-width tables and integer references, without
-building JSON trees, and verify integrity page by page on first touch.
+Revision 2 addresses the first design review:
+- the digest chain now covers every byte of the file, padding included;
+- page verification is tied to the bytes a reader actually holds, not to
+  page numbers;
+- reads that cross a page boundary have a defined return contract;
+- required segments may be empty;
+- verification results carry an explicit validation state;
+- relocation masks are canonical byte intervals;
+- the zlib implementation is part of the determinism contract.
+
+FPK3 is a single-file, read-only runtime image of one FKB generation. Opening
+it reads only the header, the directory, the page digest table and `META`, so
+open cost grows with file size at 32 bytes per page, not with the number of
+records. Readers look records up through typed fixed-width tables and integer
+references without building JSON trees, and they verify the bytes they use,
+page by page.
 
 ## 0. Why
 
@@ -36,8 +48,9 @@ The data itself is highly redundant. Measured on the committed zlib generation
 
 ### Goals
 
-1. Open cost is O(segment directory + page digest table), independent of
-   the number of records.
+1. Open cost is O(segment directory + page digest table): 32 bytes per page,
+   which is 0.05% of the file at 64 KiB pages. It does not depend on the
+   number of records.
 2. Point lookups read only the pages they touch, and allocate nothing per
    record on the hot path.
 3. Integrity is never skipped. Every byte a reader uses is covered by a digest
@@ -76,6 +89,12 @@ The data itself is highly redundant. Measured on the committed zlib generation
 - A **row table** is a segment of `row_count` rows of `row_size` bytes each.
   - `row_size` is a power of two from 8 to 256.
   - Segments start on a page boundary, so a row never straddles a page.
+- A segment's **extent** is its `stored_len` rounded up to a whole number of
+  pages, with zero bytes after the stored data. Extents are contiguous, so
+  every byte of the file belongs to exactly one of three regions:
+  - the header;
+  - the directory extent;
+  - one segment's extent.
 - Padding and reserved bytes are zero, and readers reject non-zero values.
 - "Sorted" means strictly ascending with no duplicates, unless a section
   says otherwise. Integer tuples compare element by element. Bytes compare
@@ -87,14 +106,15 @@ The data itself is highly redundant. Measured on the committed zlib generation
 +----------------------------------+ 0
 | Header (128 bytes)               |
 +----------------------------------+ 128
-| Segment directory                | segment_count * 64 bytes
-+----------------------------------+ padded to page_size
-| Segment 0 (META)                 | each segment starts on a page boundary
+| Segment directory                | segment_count * 64 bytes, then zero
+|                                  | padding up to the first page boundary
++----------------------------------+ directory extent ends on a page boundary
+| Segment 0 (META)                 | each segment extent is whole pages
 | Segment 1 (PAGE_DIGESTS)         |
 | Hot segments (pools, tables,     |
 |   indexes, payloads)             |
 | Cold segments (block-compressed) |
-+----------------------------------+ total_file_size
++----------------------------------+ total_file_size (a multiple of page_size)
 ```
 
 Segments are ordered by `(segment_type, name)`. Segment type numbers are
@@ -112,17 +132,21 @@ set physically contiguous.
 | 12 | 4 | `segment_count` | 2 to 1,024 |
 | 16 | 4 | `page_size` | power of two, 4,096 to 1,048,576 |
 | 20 | 4 | `reserved0` | 0 |
-| 24 | 8 | `total_file_size` | exact file length |
+| 24 | 8 | `total_file_size` | exact file length, a multiple of `page_size` |
 | 32 | 8 | `entity_count` | rows in `ENTITIES`; less than `NONE` |
-| 40 | 32 | `directory_sha256` | SHA-256 of the segment directory bytes |
-| 72 | 32 | `page_table_sha256` | SHA-256 of the `PAGE_DIGESTS` segment's stored bytes |
+| 40 | 32 | `directory_sha256` | SHA-256 of the directory extent: bytes `[128, first segment offset)`, padding included |
+| 72 | 32 | `page_table_sha256` | SHA-256 of the `PAGE_DIGESTS` segment's extent, padding included |
 | 104 | 24 | `reserved` | zero |
 
-The file's **root digest** is the SHA-256 of the 128 header bytes. The header
-commits to the directory and to the page digest table, and the page table
-commits to every page of every other segment. The root digest therefore covers
-the whole file. Release manifests bind FPK3 files by their root digest
-(section 9).
+The file's **root digest** is the SHA-256 of the 128 header bytes. It covers
+every byte of the file:
+- the header is the root digest's own input;
+- the header commits to the directory extent and the `PAGE_DIGESTS` extent;
+- `PAGE_DIGESTS` commits to every page of every other segment extent,
+  trailing zero padding included (section 2.3).
+
+There are no unhashed gaps. Release manifests bind FPK3 files by their root
+digest (section 9).
 
 ### 2.2 Segment directory entry (64 bytes)
 
@@ -132,7 +156,7 @@ the whole file. Release manifests bind FPK3 files by their root digest
 | 2 | 2 | `codec` | `0` raw, `1` zlib blocks, `2` reserved for zstd blocks (FKB-PERF-07) |
 | 4 | 4 | `segment_flags` | bit 0 `required`, bit 1 `cold`; other bits zero |
 | 8 | 8 | `offset` | absolute, multiple of `page_size` |
-| 16 | 8 | `stored_len` | bytes on disk |
+| 16 | 8 | `stored_len` | bytes of data; may be 0 |
 | 24 | 8 | `row_count` | row tables only, otherwise 0 |
 | 32 | 4 | `row_size` | row tables only, otherwise 0 |
 | 36 | 4 | `name` | `StrId` of the segment name for named segments (`KEY_INDEX`), otherwise `NONE` |
@@ -142,17 +166,27 @@ the whole file. Release manifests bind FPK3 files by their root digest
 
 Directory rules:
 
-- Segments must not overlap, and the gaps between them must be zero.
+- The first segment starts where the directory extent ends.
+- Each later segment starts exactly where the previous segment's extent
+  ends.
+- The last extent ends at `total_file_size`.
+- An empty segment (`stored_len = 0`) has an empty extent. It takes the
+  offset where the next extent starts and has no pages.
 - Row tables must satisfy `row_count * row_size == stored_len`.
 - Pages are numbered consecutively across segments in directory order.
 - A reader must reject a segment type it does not know if that segment has
   `required` set. It may ignore an unknown optional segment.
 
+All of these rules can be checked from the directory alone. The bytes of the
+padding are covered by digests: the directory extent digest, the page table
+digest, and each segment's last page.
+
 ### 2.3 Pages
 
-A segment's stored bytes are split into `page_size` chunks, counted from the
-segment's own offset; the last chunk may be shorter. `PAGE_DIGESTS` holds one
-32-byte SHA-256 for each page, in page-number order. A page is the unit of
+A segment's extent is split into `page_size` pages, counted from the
+segment's offset. Every page is a full `page_size` bytes, and the last page
+includes the zero padding after the stored data. `PAGE_DIGESTS` holds one
+32-byte SHA-256 per page, in page-number order. A page is the unit of
 verification (section 8) and of I/O for a paging reader.
 
 ## 3. Segment types
@@ -175,14 +209,24 @@ verification (section 8) and of I/O for a paging reader.
 | 31 | `RELOCATIONS` | rows of 8 B | hot | section 10.1 |
 | 32 | `MASK_GROUPS` | rows of 32 B | hot | section 10.2 |
 | 33 | `MASK_MEMBERS` | rows of 8 B | hot | section 10.2 |
+| 34 | `MASK_INTERVALS` | rows of 8 B | hot | section 10.2 |
 | 40 | `KEY_INDEX` (named) | rows of 8 B | hot | section 11 |
 | 50 | `PAYLOADS` | pool | warm | section 12 |
 | 51 | `ALIASES` | rows of 16 B | warm | section 13 |
 | 60 | `COLD_RECORDS` | zlib blocks | cold | section 14 |
 
-Version 1 requires all of these segments, and none of them may be empty.
-Exception: `FUNCTION_IMPLS`, `RELOCATIONS`, `MASK_GROUPS` and `MASK_MEMBERS`
-may have zero rows when a generation has no function implementations.
+"Required" and "non-empty" are separate properties:
+- **Required.** Every segment type in this table, and every `KEY_INDEX` that
+  `META.indexes` declares, must be present with `required` set. Generations
+  with no legacy IDs, no relocations, no semantic records or no types are
+  normal.
+- **Allowed to be empty.** Any of these segments may hold no data:
+  - row tables may have `row_count = 0`;
+  - an empty `STRINGS` is `count = 0` with `offsets = [0]`;
+  - an empty `LISTS` is the single word `0`;
+  - an empty `COLD_RECORDS` is `block_count = 0`.
+- **Never empty.** Only `META`, and `PAGE_DIGESTS` in any file that has
+  pages.
 
 ## 4. META
 
@@ -373,46 +417,87 @@ applies to them.
 
 ```text
 release manifest --pins--> root digest = SHA-256(header)
-  header --commits--> directory_sha256, page_table_sha256
-    PAGE_DIGESTS --commits--> SHA-256 of every page of every other segment
+  header --commits--> directory extent, PAGE_DIGESTS extent
+    PAGE_DIGESTS --commits--> every page of every other segment extent
 ```
+
+Every byte of the file is on this chain (section 2.1).
+
+The installer's `file_sha256` check (section 9) is a separate, whole-file
+check made once, at install time. Readers rely on the root digest.
 
 ### 8.2 Opening a file
 
 1. Read the 128-byte header and check magic, version, sizes, flags and the
    reserved bytes.
-2. Compute the root digest and compare it with the expected root that the
-   caller passes in from the verified release manifest.
-3. Read the directory and check `directory_sha256` and every directory rule
-   (section 2.2).
-4. Read `PAGE_DIGESTS` and check `page_table_sha256` and the page counts.
+2. Compute the root digest. If the caller supplied an expected root, compare
+   the two.
+3. Read the directory extent, check `directory_sha256`, and check every
+   directory rule (section 2.2), including that the directory padding is
+   zero.
+4. Read the `PAGE_DIGESTS` extent and check `page_table_sha256` and the page
+   counts.
 5. Read and verify `META`'s pages. Parse `META` and check its enums against
    the reader's registry.
 
-Steps 1–5 read about `128 + 64 × segments + 32 × pages` bytes, plus `META`.
-At a 64 KiB page size the page table is 0.05% of the file.
+Steps 1–5 read about `page_size × 2 + 32 × pages` bytes plus `META`.
 
-### 8.3 Verification modes
+### 8.3 Page verification is tied to the bytes a reader holds
 
-| Mode | Work | Use |
-|---|---|---|
-| `Lazy` (default) | Open as above. Each page is verified the first time it is read, and an atomic bitset records verified pages | Production, when an expected root is supplied |
-| `Full` | `Lazy`, then verify every page at open in a single pass | Paranoid or offline use |
-| `Deep` | `Full` plus every structural invariant: sort orders, every reference in range, list bounds, UTF-8, `row_size` rules, block decompression, `typed_row` and `ENTITIES` consistency, index ordering | Release validation, fuzzing, and any open without an expected root |
+Whether a page is "verified" is a property of a specific buffer of bytes the
+reader holds, not of a page number. The rule differs by byte source
+(section 17):
 
-### 8.4 Why Lazy is safe
+| Source | Rule |
+|---|---|
+| `Bytes` (immutable owned buffer) | A page is verified the first time it is read. A per-file bitset may then skip re-verification, because the buffer cannot change |
+| `PagedFile` | Every read from disk is verified before the page enters the cache. A cached page stays verified for as long as it is cached. After eviction, the page must be read **and verified** again. No page-number bitset may outlive the buffer it describes |
+| `Mmap` | Same as `Bytes`, but only under the immutability contract in section 17. This contract cannot be enforced against other processes that can write the file, so `Mmap` is opt-in and documented as trusting the local filesystem after first touch |
 
-`Lazy` mode does not re-check structural invariants such as sortedness. It
-depends on the root digest naming a file that passed `Deep` validation and the
-equivalence check (section 15) at release time. Two rules follow:
+### 8.4 Verification modes and validation state
 
-- **Without an expected root, a reader must run `Deep`.** Otherwise it must
-  mark every result as unverified.
-- **A corrupt file must never cause undefined behaviour or a panic, in any
-  mode.** Every access is bounds-checked, and every violation is a typed
-  format error (`Fpk3Error`). At worst a binary search over an unverified,
-  unsorted table returns not-found or an error. It never returns a record that
-  fails the page digest check, because the page is verified before use.
+| Mode | Work |
+|---|---|
+| `Lazy` (default) | Open as in 8.2, then verify each page when it is used (8.3) |
+| `Full` | `Lazy`, then verify every page at open in a single pass |
+| `Deep` | `Full`, plus every structural invariant: sort orders, every reference in range, list bounds, UTF-8, `row_size` rules, the empty-segment forms, block decompression and expansion limits, `typed_row` and `ENTITIES` consistency, index ordering |
+
+Integrity, structural validity and authenticity are different properties.
+Every opened image carries a **validation state**:
+
+```rust
+enum ValidationState {
+    /// Digests not checked against an expected root, structure not checked.
+    Unverified,
+    /// Self-consistent: digest chain intact and Deep validation passed.
+    /// Proves nothing about who produced the file.
+    StructurallyValid,
+    /// The root digest equals the root pinned by a release manifest that the
+    /// installer verified, and that release passed Deep validation and the
+    /// equivalence check (section 15).
+    ReleaseAuthenticated,
+}
+```
+
+- **With an expected root from a verified manifest:** the reader opens in
+  `Lazy` (or `Full`) mode and the state is `ReleaseAuthenticated`. Structural
+  invariants are not re-checked; the pinned release already passed `Deep`.
+- **Without an expected root:** the reader must run `Deep`, and the state is
+  at most `StructurallyValid`. Anyone can produce a self-consistent file with
+  its own digests, so `Deep` alone is not authentication.
+- **Exposing the state:** the resolver reports the state with its results.
+- **Effect on trust:** consumers must not treat knowledge from an image below
+  `ReleaseAuthenticated` as analysis-usable unless the user opts in, for
+  example for a locally built development generation. This sits on top of the
+  per-entity trust policy (section 7) and never raises it.
+
+### 8.5 Failure behaviour
+
+A corrupt file must never cause undefined behaviour or a panic, in any mode
+or state:
+- every access is bounds-checked;
+- every violation is a typed format error (`Fpk3Error`);
+- a page whose digest does not match is never returned.
 
 ## 9. Binding to the release
 
@@ -460,14 +545,23 @@ payload's order.
 Today `normalized_code_sha256` is the SHA-256 of the code bytes with every
 relocation's `[offset, offset + width)` set to zero.
 
-- **What a mask is:** an implementation's **mask** is the sorted, de-duplicated
-  set of its `(offset, width)` pairs. Two implementations with the same `size`
-  and the same mask normalize any input in the same way.
+- **What a mask is:** an implementation's **mask** is the canonical set of
+  byte intervals that normalization zeroes:
+  1. take every relocation's `[offset, offset + width)`;
+  2. sort the intervals;
+  3. merge any that overlap or touch;
+  4. store the result as disjoint, non-adjacent intervals in ascending order.
+
+  Two implementations with the same `size` and the same mask normalize any
+  input identically, even if their relocation lists differ: they may
+  overlap, repeat, or use different widths. The writer must reject a mask
+  that extends past `size`.
 - **What a group is:** a mask group is one `(size, mask)` pair.
 
 | Table | Row | Content |
 |---|---|---|
-| `MASK_GROUPS` | 32 B | `size u32`, `relocs_start u32`, `relocs_count u32` (the mask, stored as `RELOCATIONS` rows with `type = 0`), `members_start u32`, `members_count u32`, 12 reserved bytes; sorted by `(size, mask)` with the mask compared as a sequence of `(offset, width)` |
+| `MASK_GROUPS` | 32 B | `size u32`, `intervals_start u32`, `intervals_count u32`, `members_start u32`, `members_count u32`, 12 reserved bytes; sorted by `(size, mask)` with the mask compared as a sequence of `(start, len)` |
+| `MASK_INTERVALS` | 8 B | `start u32`, `len u32`; each group's intervals are contiguous and ascending |
 | `MASK_MEMBERS` | 8 B | `normalized_code_sha256 DigestId`, `impl ImplRow`; contiguous per group, sorted by `(DigestId, ImplRow)` within each group |
 
 Identifying input bytes `b` of length `n`:
@@ -475,12 +569,21 @@ Identifying input bytes `b` of length `n`:
 1. Hash `b` once, find the digest in `DIGESTS`, then look it up in the
    `function.code_sha256` index (section 11). This finds raw hits.
 2. Find the groups with `size == n` by binary search on `MASK_GROUPS`. For
-   each group, zero its mask in a scratch copy of `b`, hash it once, and look
-   the digest up among that group's members.
+   each group, zero its intervals in a scratch copy of `b`, hash it once, and
+   look the digest up among that group's members.
 
-The cost is `1 + (distinct masks of size n)` hashes plus `O(log N)` searches,
-independent of how many candidates share the size. Matching semantics are
-unchanged: a raw hash is never compared with a normalized one.
+**Cost.** Let `C_n` be the number of candidates of size `n` and `M_n` the
+number of distinct masks among them.
+- Today's resolver does `O(C_n · n)` hashing work.
+- Mask groups do `O((1 + M_n) · n)`, plus `O(log N)` searches and the cost of
+  returning matches.
+
+Lookup cost therefore follows the mask distribution, not the candidate
+count. It stays flat as the corpus grows only as long as `M_n` does.
+FKB-PERF-08 must report the `M_n` distribution.
+
+Matching semantics are unchanged: a raw hash is never compared with a
+normalized one.
 
 ## 11. KEY_INDEX: named secondary indexes
 
@@ -599,6 +702,20 @@ byte-identical output:
 - zlib blocks use level 9 with the default wrapper, as in FPK2;
 - the image contains no timestamps, host data or absolute paths.
 
+**Compression is not reproducible on its own.** Two zlib implementations
+can compress the same input to different bytes at the same level (for
+example, zlib versus zlib-ng), and so can two versions of one implementation.
+The determinism contract therefore also covers the compression library:
+- `META.writer` records the compressor's name and version (for Python, the
+  `zlib.ZLIB_RUNTIME_VERSION` of the build), its level and its strategy;
+- byte-identical output is promised only for the same compressor name and
+  version;
+- release CI pins the compressor;
+- reproducing a release with another compressor may produce a different
+  root digest, but never different content. The equivalence check
+  (section 15) compares decompressed bytes, so correctness does not depend on
+  the compressor.
+
 The reference writer is `tools/fpk3.py`. `page_size` defaults to 65,536; tests
 may use 4,096.
 
@@ -616,18 +733,50 @@ may use 4,096.
   | `PagedFile` (positional reads via `FileExt::read_exact_at` / `seek_read`, bounded LRU of verified pages) | none | one copy per page, amortized | default |
   | `Mmap` (cargo feature `mmap`) | one isolated module | zero-copy | large images |
 
-  `Mmap` requires an immutability contract: files sit in an immutable,
-  atomically activated generation directory and are opened read-only. To make
-  that possible, the crate lint changes from `unsafe_code = "forbid"` to
-  `"deny"`, with a single `#[allow(unsafe_code)]` module documenting the
-  contract.
+  - **What `Mmap` assumes.** The file sits in an immutable, atomically
+    activated generation directory and is opened read-only.
+  - **What that does not cover.** It does not stop another process that has
+    write access from modifying or truncating the file. With `Mmap`, a page
+    verified at first touch is trusted for the lifetime of the mapping. That
+    is why `Mmap` is off by default and opt-in.
+  - **Lint change.** The crate lint changes from `unsafe_code = "forbid"` to
+    `"deny"`, with a single `#[allow(unsafe_code)]` module that documents the
+    contract.
+  - **When to add it.** The change is made only when `Mmap` lands
+    (FKB-PERF-06), and only if measurements justify it.
+- **Read spans.** Fixed-width rows never cross a page boundary, but
+  variable-length items can (strings, lists, payloads). Accessors therefore
+  return a span instead of always borrowing:
+
+  ```rust
+  enum ReadSpan<'a> {
+      /// Contiguous bytes in an immutable source (`Bytes`, `Mmap`).
+      Borrowed(&'a [u8]),
+      /// Bytes inside one cached page; holds a reference-counted handle,
+      /// so evicting the page from the LRU cannot invalidate the span.
+      Pinned(PageSlice),
+      /// An item that crosses page boundaries in `PagedFile`, copied from
+      /// verified pages.
+      Owned(Vec<u8>),
+  }
+  ```
+
+  - **Where copies happen.** Zero-copy is the fast path: always for `Bytes` and
+    `Mmap`, and within a single page for `PagedFile`. Copying is the fallback
+    only for cross-page items in `PagedFile`.
+  - **Strings.** String accessors return the same three forms over `str` after
+    a UTF-8 check. `Deep` validates every string; `Lazy` checks a string when it
+    is read.
 - **No per-record allocation on hot paths.** Rows are read through checked
-  `from_le_bytes` accessors over borrowed slices. Strings are borrowed `&str`
-  that have been UTF-8 checked; `Deep` validates them, and `Lazy` checks them
-  on access.
-- **Memory.** After open, retained memory is the directory, the page table,
-  `META`, the verified-page bitset and bounded caches: the page LRU, the
-  cold-block LRU and the trust memo. It does not grow with the entity count.
+  `from_le_bytes` accessors. The only allocation is the `Owned` fallback
+  above.
+- **Memory.** After open, retained memory is:
+  - the directory, the page table and `META`;
+  - for `Bytes` and `Mmap` only, the verified-page bitset;
+  - bounded caches: the page LRU, the cold-block LRU and the trust memo.
+
+  The page table and the bitset grow with file size (32 bytes and 1 bit per
+  page). Nothing grows with the entity count.
 - **Concurrency.** Readers are `Send + Sync`. Page verification is idempotent,
   so two threads verifying the same page is harmless.
 - **Default limits** (configurable):
@@ -657,7 +806,9 @@ the FKB-PERF-00 harness. They are not results.
 
 **Open cost**
 - With `Lazy` verification, open reads the header, directory, page table and
-  `META`. That is under 1 MB even for an image of 1 GB.
+  `META`. At 64 KiB pages the page table is 32 bytes per page: about 0.5 MB
+  for a 1 GiB image and 32 MiB for 64 GiB. At 4 KiB pages it is 16 times
+  larger, which is why 4 KiB pages are for tests and small images.
 - The baseline at 60k implementations was 50 s and 10.2 GiB of retained heap.
 - The target is milliseconds and a retained heap independent of the number of
   entities.
@@ -672,38 +823,47 @@ Estimates from the zlib pool statistics in section 0:
 For comparison, the open path reads 25 MB today.
 
 **Byte identification**
-- Cost is one hash per distinct mask in the size class, plus binary searches.
-- The baseline was 579 µs per miss at 60k, growing linearly. The target is to
-  stay flat as the corpus grows.
+- Cost is `1 + M_n` hashes per lookup, plus binary searches (section 10.2).
+- The baseline was 579 µs per miss at 60k, growing linearly with `C_n`.
+- The target is cost that follows `M_n`. For example, 5,000 candidates that
+  share 50 masks would need 51 hashes instead of 5,000. That is a reduction
+  in hash count, not a measured speed-up.
 
-## 20. Open questions
+## 20. Decisions and open questions
 
-1. **Digest algorithm.** Should pages keep SHA-256 or move to BLAKE3? SHA-256
-   ran at 0.57 GB/s without `sha2/asm`, and lazy verification makes it matter
-   less.
-2. **Payload codec.** Raw, or zstd blocks with a dictionary (FKB-PERF-07)?
-   Should zstd use a pure-Rust decoder for Windows installers?
-3. **Faster ID lookup.** Should `REFS` lookup use a minimal perfect hash
-   instead of three binary searches (FKB-PERF-04)?
-4. **Typed tables.** When should TypeDB and SemanticDB get typed tables,
-   judged by query profiles after Fission integration?
-5. **Layered generations.** Should there be base plus delta images for the
-   incremental generations ADR 0001 envisions? That needs a cross-file
-   reference scheme, so it is deferred to format version 2.
-6. **Shard records.** Do explanation APIs ever need physical shard records? If
-   so, should they go into an optional cold segment, or stay in the release's
+The first design review recommended these decisions for version 1:
+
+| Topic | Decision for version 1 |
+|---|---|
+| Page digest | SHA-256. Revisit only if measurements show hashing is a bottleneck. Build with hardware SHA where available (`sha2/asm`) |
+| `PAYLOADS` codec | Raw |
+| `COLD_RECORDS` codec | zlib; zstd is compared in FKB-PERF-07 |
+| `REFS` lookup | Binary search; add a minimal perfect hash only if profiling shows lookup is a bottleneck |
+| Typed tables beyond FunctionDB | TypeDB and SemanticDB are the first candidates, added only after query profiling in Fission |
+| Layered or delta generations | Deferred to format version 2 |
+| `Mmap` | Off by default |
+| Byte order | Little-endian only |
+| Integer references | `u32` |
+| Page digest scaling | One flat table at 64 KiB pages; a hierarchical or Merkle table only if images reach hundreds of GiB |
+
+Still open:
+
+1. **Explanation APIs.** Do they ever need the physical shard records? If so,
+   should those go into an optional cold segment, or stay in the release's
    JSONL artifacts?
+2. **Windows installers.** If zstd is adopted for cold data, should they use
+   a pure-Rust zstd decoder?
 
 ## 21. Implementation plan
 
 | Step | Work | Depends on |
 |---|---|---|
 | FKB-PERF-02 | Mask groups on the current in-memory resolver | none; can land first and proves section 10.2 |
-| FKB-PERF-04 | `tools/fpk3.py` writer, `Deep` validator and equivalence check on zlib | this spec accepted |
+| FKB-PERF-04 | `tools/fpk3.py` writer, `Deep` validator and equivalence check on zlib; a fuzzing corpus for the `Deep` validator covering integer overflow, out-of-range offsets and references, broken sort orders, compression bombs and truncated extents | this spec accepted |
 | FKB-PERF-05 | Rust reader with `Bytes` and `PagedFile` sources; FPK3 resolver backend; differential test against the current backend | PERF-04 |
 | FKB-PERF-06 | Hot/cold layout tuning, cold LRU, optional `Mmap` | PERF-05 |
 | FKB-PERF-07 | Codec comparison for `PAYLOADS` and `COLD_RECORDS` | PERF-05 |
-| FKB-PERF-08 | Re-run the PERF-00 harness at 10k, 60k, 100k and 1M | PERF-05 |
+| FKB-PERF-08 | Re-run the PERF-00 harness at 10k, 60k, 100k and 1M. Measure cold and warm lookups, RSS, page faults, p99 latency and the `M_n` distribution | PERF-05 |
 | FKB-PERF-09 | Fission integration and FreshBench A/B | PERF-08 |
 
 The old FKB-PERF-01 (lazy generation reader) is folded into PERF-05. Moving

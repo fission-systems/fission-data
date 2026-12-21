@@ -6,3 +6,168 @@ category = "checksum.update"
 platforms = ["linux-x86_64"]
 architectures = ["x86_64"]
 build_conditions = []
+
+# Without ARMCRC32 (x86_64) crc32_z is the generic braided implementation at crc32.c:694-1010.
+# In the default configuration (no DYNAMIC_CRC_TABLE) the CRC tables are the const arrays
+# from crc32.h (crc32.c:140-146), so crc32_z only reads them.
+[[fact]]
+predicate = "return.kind"
+certainty = "must"
+value = "value"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 694, line_end = 1010, sha256 = "2551306aa3d3433a2b2763b44c339d5a2db1e0f6d45024107e2bd40955568531" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1748, line_end = 1752, sha256 = "0115c8d10c7818e4861ea8fd40e77aba72ac485556e567eb958e578bedd9e55c" },
+]
+
+[[fact]]
+predicate = "return.range"
+certainty = "must"
+value = { min = 0, max = 4294967295 }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1731, line_end = 1736, sha256 = "7923d12f8202df1ee8971df51e65423868ac69ca891bf765184d0627929aab13" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1008, line_end = 1009, sha256 = "6566845c580af53beda91d908dc020ff37bf9bd0aef93143c3f830de06fb1d3b" },
+]
+
+[[fact]]
+predicate = "return.range"
+certainty = "must"
+value = { min = 0, max = 0 }
+condition = { param = "buf", op = "is_null" }
+condition_tag = "buf_null"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 694, line_end = 696, sha256 = "dd45369a63deccc24b0c8e65c31e0572a3e0feb70e9991b079cbed9d7ab90073" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1734, line_end = 1735, sha256 = "cc9a096679c515a36564ce73f40d2a26b4f27f70744c186b9613c8b39ce81c65" },
+]
+
+[[fact]]
+predicate = "memory.reads"
+certainty = "may"
+value = { target = "param:buf", extent = "param:len" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 694, line_end = 1010, sha256 = "2551306aa3d3433a2b2763b44c339d5a2db1e0f6d45024107e2bd40955568531" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1748, line_end = 1752, sha256 = "0115c8d10c7818e4861ea8fd40e77aba72ac485556e567eb958e578bedd9e55c" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1732, line_end = 1733, sha256 = "c7c49f18bb69b77f3f862be8f3953fe0cfe822c1b6d5cba22d0418dc5c2ca405" },
+]
+
+# Reads buf and the const crc32.h tables.
+[[fact]]
+predicate = "effects.memory_read"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 694, line_end = 1010, sha256 = "2551306aa3d3433a2b2763b44c339d5a2db1e0f6d45024107e2bd40955568531" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 140, line_end = 146, sha256 = "92a1bcb3ee9c8700fbcad3e3eb7b5cded08f9915702889eb4b1bae546271af00" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.h", line_start = 5, line_end = 5, sha256 = "d1b928e0b1c4c657b725e3837d0adc5f20c785ebd704438a4b7adaa3da7e0725" },
+]
+
+[[fact]]
+predicate = "effects.memory_read"
+certainty = "never"
+condition = { param = "buf", op = "is_null" }
+condition_tag = "buf_null"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 694, line_end = 696, sha256 = "dd45369a63deccc24b0c8e65c31e0572a3e0feb70e9991b079cbed9d7ab90073" },
+]
+
+[[fact]]
+predicate = "effects.memory_write"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 694, line_end = 1010, sha256 = "2551306aa3d3433a2b2763b44c339d5a2db1e0f6d45024107e2bd40955568531" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 140, line_end = 146, sha256 = "92a1bcb3ee9c8700fbcad3e3eb7b5cded08f9915702889eb4b1bae546271af00" },
+]
+
+[[fact]]
+predicate = "effects.global_state_write"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 694, line_end = 1010, sha256 = "2551306aa3d3433a2b2763b44c339d5a2db1e0f6d45024107e2bd40955568531" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 140, line_end = 146, sha256 = "92a1bcb3ee9c8700fbcad3e3eb7b5cded08f9915702889eb4b1bae546271af00" },
+]
+
+[[fact]]
+predicate = "effects.allocation"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 694, line_end = 1010, sha256 = "2551306aa3d3433a2b2763b44c339d5a2db1e0f6d45024107e2bd40955568531" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 140, line_end = 146, sha256 = "92a1bcb3ee9c8700fbcad3e3eb7b5cded08f9915702889eb4b1bae546271af00" },
+]
+
+[[fact]]
+predicate = "effects.deallocation"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 694, line_end = 1010, sha256 = "2551306aa3d3433a2b2763b44c339d5a2db1e0f6d45024107e2bd40955568531" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 140, line_end = 146, sha256 = "92a1bcb3ee9c8700fbcad3e3eb7b5cded08f9915702889eb4b1bae546271af00" },
+]
+
+[[fact]]
+predicate = "effects.external_io"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 694, line_end = 1010, sha256 = "2551306aa3d3433a2b2763b44c339d5a2db1e0f6d45024107e2bd40955568531" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 140, line_end = 146, sha256 = "92a1bcb3ee9c8700fbcad3e3eb7b5cded08f9915702889eb4b1bae546271af00" },
+]
+
+# The result depends on the bytes at buf, so the call is pure only on the buf == Z_NULL path.
+[[fact]]
+predicate = "properties.pure"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 694, line_end = 1010, sha256 = "2551306aa3d3433a2b2763b44c339d5a2db1e0f6d45024107e2bd40955568531" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 694, line_end = 696, sha256 = "dd45369a63deccc24b0c8e65c31e0572a3e0feb70e9991b079cbed9d7ab90073" },
+]
+
+[[fact]]
+predicate = "properties.deterministic"
+certainty = "must"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 694, line_end = 1010, sha256 = "2551306aa3d3433a2b2763b44c339d5a2db1e0f6d45024107e2bd40955568531" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1731, line_end = 1736, sha256 = "7923d12f8202df1ee8971df51e65423868ac69ca891bf765184d0627929aab13" },
+]
+
+[[fact]]
+predicate = "properties.returns_normally"
+certainty = "must"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 694, line_end = 1010, sha256 = "2551306aa3d3433a2b2763b44c339d5a2db1e0f6d45024107e2bd40955568531" },
+]
+
+# With DYNAMIC_CRC_TABLE the first call generates the global CRC tables (no locking).
+[[fact]]
+predicate = "effects.global_state_write"
+certainty = "may"
+value = "global"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = ["zlib.dynamic_crc_table"] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 698, line_end = 701, sha256 = "a8853e31055b44bcd9a4568ec3314d25e71e399245d012e7c918fc326d8cf769" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 11, line_end = 17, sha256 = "ad6acb28eee8f6712f46a8e282f0b432c52a31b5fb21c34f78edcd50d54ea8b1" },
+]

@@ -2,8 +2,10 @@
 # Re-capture the real Phase 1 fixture artifacts in the pinned gcc:13.3.0
 # container: executables linking pinned zlib 1.3.1 built at O0/O2/Os that run
 # compress2/uncompress/crc32, and one object file exposing positive/negative
-# function byte fixtures for PatternDB. Writes deterministic JSON files under
-# fixtures/phase1/. Requires Docker and upstream/inputs/zlib-1.3.1.tar.gz.
+# function byte fixtures for PatternDB, plus the toolchain .comment strings of
+# the linked executables for metadata-tier toolchain detection. Writes
+# deterministic JSON files under fixtures/phase1/. Requires Docker and
+# upstream/inputs/zlib-1.3.1.tar.gz.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
@@ -100,6 +102,45 @@ pat = {
 }
 pathlib.Path("/work/fixtures/phase1/pattern/pattern_fixture.raw.json").write_text(
     json.dumps(pat, indent=2, sort_keys=True) + "\n"
+)
+
+def comment_section(path):
+    out = pathlib.Path("/tmp/phase1/comment.bin")
+    out.unlink(missing_ok=True)
+    result = subprocess.run(
+        ["objcopy", "-O", "binary", "--only-section=.comment", "--set-section-flags", ".comment=alloc", path, str(out)],
+        capture_output=True,
+    )
+    if result.returncode != 0 or not out.exists() or out.stat().st_size == 0:
+        return None
+    return out.read_bytes()
+
+linked = {}
+for opt in ("O0", "O2", "Os"):
+    data = comment_section(f"/tmp/phase1/zlib_fixture-{opt}")
+    if data is None:
+        raise SystemExit(f"zlib_fixture-{opt} has no .comment section")
+    linked[opt] = {
+        "artifact": f"zlib_fixture-{opt}",
+        "comment_hex": data.hex(),
+        "comment_sha256": hashlib.sha256(data).hexdigest(),
+        "comment_strings": [s.decode() for s in data.split(b"\0") if s],
+    }
+if comment_section("/tmp/phase1/pattern_fixture.o") is not None:
+    raise SystemExit("pattern_fixture.o unexpectedly carries a .comment section")
+toolchain = {
+    "compiler": {"family": "gcc", "version": gcc_version},
+    "image": "pinned function_toolchain_image",
+    "section": ".comment",
+    "positive": linked,
+    "negative": {
+        "artifact": "pattern_fixture.o",
+        "flags": ["-O2", "-fno-ident"],
+        "comment_present": False,
+    },
+}
+pathlib.Path("/work/fixtures/phase1/pattern/toolchain_comment.raw.json").write_text(
+    json.dumps(toolchain, indent=2, sort_keys=True) + "\n"
 )
 PY
 '

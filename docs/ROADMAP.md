@@ -146,7 +146,8 @@ builds, and toolchain-detection patterns are derived from it.
 - [ ] Generate CompilerDB descriptor and build records for each pinned
       toolchain and optimization variant
 - [ ] PatternDB metadata-tier toolchain detection for GCC, Clang, rustc and
-      gc, with positive and negative fixtures from the build matrix
+      gc, with positive and negative fixtures from the build matrix (GCC
+      13.3.0 ELF `.comment` rule done; Clang, rustc and gc pending)
       (matches target CompilerDB `compiler` descriptors, which
       `tools/kb_references.py` accepts; builds stay rejected)
 - [ ] After 1.0.0: PatternDB code-generation-tier toolchain detection for

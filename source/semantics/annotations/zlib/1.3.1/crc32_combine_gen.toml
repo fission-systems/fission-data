@@ -6,3 +6,164 @@ category = "checksum.combine"
 platforms = ["linux-x86_64"]
 architectures = ["x86_64"]
 build_conditions = []
+
+# crc32_combine_gen forwards to crc32_combine_gen64 (crc32.c:1042-1044); z_off_t and z_off64_t
+# are both 64-bit on linux-x86_64. crc32_combine_gen64 returns x2nmodp(len2, 3) (crc32.c:1034-1039), which in the default
+# configuration reads only the const x2n_table from crc32.h.
+[[fact]]
+predicate = "return.kind"
+certainty = "must"
+value = "value"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1042, line_end = 1044, sha256 = "e70a0a8130e339f7e619eaff6a12f8f76b91ab2881dfddc9dc74992ab6629efe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1034, line_end = 1039, sha256 = "f62ac31638c9c59c669d6159b04570fcb776f29562e106a3fbe89db2143f92a4" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1764, line_end = 1769, sha256 = "684623b7a69864c77f62d405bca24ed7b169265e05b26748dfeff8aac45c5f25" },
+]
+
+# x2nmodp starts from x^0 and only multiplies by powers of x modulo the CRC polynomial,
+# whose constant term is 1, so the result is a nonzero 32-bit value.
+[[fact]]
+predicate = "return.range"
+certainty = "must"
+value = { min = 1, max = 4294967295 }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1042, line_end = 1044, sha256 = "e70a0a8130e339f7e619eaff6a12f8f76b91ab2881dfddc9dc74992ab6629efe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1034, line_end = 1039, sha256 = "f62ac31638c9c59c669d6159b04570fcb776f29562e106a3fbe89db2143f92a4" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 176, line_end = 187, sha256 = "1c03e77ffd5abb4fe2ba2de70097a0a4e21ce444c93c7ab406518e9f346a57fe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+[[fact]]
+predicate = "effects.memory_read"
+certainty = "may"
+value = "global"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1042, line_end = 1044, sha256 = "e70a0a8130e339f7e619eaff6a12f8f76b91ab2881dfddc9dc74992ab6629efe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1034, line_end = 1039, sha256 = "f62ac31638c9c59c669d6159b04570fcb776f29562e106a3fbe89db2143f92a4" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 176, line_end = 187, sha256 = "1c03e77ffd5abb4fe2ba2de70097a0a4e21ce444c93c7ab406518e9f346a57fe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 140, line_end = 146, sha256 = "92a1bcb3ee9c8700fbcad3e3eb7b5cded08f9915702889eb4b1bae546271af00" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.h", line_start = 9439, line_end = 9439, sha256 = "f854e6b0bd9d973099eaebdc63782aa38afba2c5b0e8cfd461f2f17c16ddeb32" },
+]
+
+[[fact]]
+predicate = "effects.memory_write"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1042, line_end = 1044, sha256 = "e70a0a8130e339f7e619eaff6a12f8f76b91ab2881dfddc9dc74992ab6629efe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1034, line_end = 1039, sha256 = "f62ac31638c9c59c669d6159b04570fcb776f29562e106a3fbe89db2143f92a4" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 176, line_end = 187, sha256 = "1c03e77ffd5abb4fe2ba2de70097a0a4e21ce444c93c7ab406518e9f346a57fe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+[[fact]]
+predicate = "effects.global_state_write"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1042, line_end = 1044, sha256 = "e70a0a8130e339f7e619eaff6a12f8f76b91ab2881dfddc9dc74992ab6629efe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1034, line_end = 1039, sha256 = "f62ac31638c9c59c669d6159b04570fcb776f29562e106a3fbe89db2143f92a4" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 176, line_end = 187, sha256 = "1c03e77ffd5abb4fe2ba2de70097a0a4e21ce444c93c7ab406518e9f346a57fe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+[[fact]]
+predicate = "effects.allocation"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1042, line_end = 1044, sha256 = "e70a0a8130e339f7e619eaff6a12f8f76b91ab2881dfddc9dc74992ab6629efe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1034, line_end = 1039, sha256 = "f62ac31638c9c59c669d6159b04570fcb776f29562e106a3fbe89db2143f92a4" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 176, line_end = 187, sha256 = "1c03e77ffd5abb4fe2ba2de70097a0a4e21ce444c93c7ab406518e9f346a57fe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+[[fact]]
+predicate = "effects.deallocation"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1042, line_end = 1044, sha256 = "e70a0a8130e339f7e619eaff6a12f8f76b91ab2881dfddc9dc74992ab6629efe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1034, line_end = 1039, sha256 = "f62ac31638c9c59c669d6159b04570fcb776f29562e106a3fbe89db2143f92a4" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 176, line_end = 187, sha256 = "1c03e77ffd5abb4fe2ba2de70097a0a4e21ce444c93c7ab406518e9f346a57fe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+[[fact]]
+predicate = "effects.external_io"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1042, line_end = 1044, sha256 = "e70a0a8130e339f7e619eaff6a12f8f76b91ab2881dfddc9dc74992ab6629efe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1034, line_end = 1039, sha256 = "f62ac31638c9c59c669d6159b04570fcb776f29562e106a3fbe89db2143f92a4" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 176, line_end = 187, sha256 = "1c03e77ffd5abb4fe2ba2de70097a0a4e21ce444c93c7ab406518e9f346a57fe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+# Pure apart from reading the constant x2n_table.
+[[fact]]
+predicate = "properties.pure"
+certainty = "must"
+condition = { param = "len2", op = "ge", value = 0 }
+condition_tag = "len2_nonneg"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1042, line_end = 1044, sha256 = "e70a0a8130e339f7e619eaff6a12f8f76b91ab2881dfddc9dc74992ab6629efe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1034, line_end = 1039, sha256 = "f62ac31638c9c59c669d6159b04570fcb776f29562e106a3fbe89db2143f92a4" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 176, line_end = 187, sha256 = "1c03e77ffd5abb4fe2ba2de70097a0a4e21ce444c93c7ab406518e9f346a57fe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.h", line_start = 9439, line_end = 9439, sha256 = "f854e6b0bd9d973099eaebdc63782aa38afba2c5b0e8cfd461f2f17c16ddeb32" },
+]
+
+[[fact]]
+predicate = "properties.deterministic"
+certainty = "must"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1042, line_end = 1044, sha256 = "e70a0a8130e339f7e619eaff6a12f8f76b91ab2881dfddc9dc74992ab6629efe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1034, line_end = 1039, sha256 = "f62ac31638c9c59c669d6159b04570fcb776f29562e106a3fbe89db2143f92a4" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 176, line_end = 187, sha256 = "1c03e77ffd5abb4fe2ba2de70097a0a4e21ce444c93c7ab406518e9f346a57fe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+# x2nmodp shifts a signed len2 right until zero, so a negative len2 never terminates
+# (left unclaimed: the loop condition is not constant, so a C11 compiler may assume it ends).
+[[fact]]
+predicate = "properties.returns_normally"
+certainty = "must"
+condition = { param = "len2", op = "ge", value = 0 }
+condition_tag = "len2_nonneg"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1042, line_end = 1044, sha256 = "e70a0a8130e339f7e619eaff6a12f8f76b91ab2881dfddc9dc74992ab6629efe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1034, line_end = 1039, sha256 = "f62ac31638c9c59c669d6159b04570fcb776f29562e106a3fbe89db2143f92a4" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 176, line_end = 187, sha256 = "1c03e77ffd5abb4fe2ba2de70097a0a4e21ce444c93c7ab406518e9f346a57fe" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1764, line_end = 1769, sha256 = "684623b7a69864c77f62d405bca24ed7b169265e05b26748dfeff8aac45c5f25" },
+]
+
+# With DYNAMIC_CRC_TABLE the first call generates the global tables.
+[[fact]]
+predicate = "effects.global_state_write"
+certainty = "may"
+value = "global"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = ["zlib.dynamic_crc_table"] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1042, line_end = 1044, sha256 = "e70a0a8130e339f7e619eaff6a12f8f76b91ab2881dfddc9dc74992ab6629efe" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1035, line_end = 1037, sha256 = "97fe101392c69088465cb7e7c8eff87b23129a6f6e0095cf48403383cb903649" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 11, line_end = 17, sha256 = "ad6acb28eee8f6712f46a8e282f0b432c52a31b5fb21c34f78edcd50d54ea8b1" },
+]

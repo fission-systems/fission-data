@@ -6,3 +6,137 @@ category = "checksum.combine"
 platforms = ["linux-x86_64"]
 architectures = ["x86_64"]
 build_conditions = []
+
+# crc32_combine_op is multmodp(op, crc1) ^ (crc2 & 0xffffffff) (crc32.c:1047-1049). multmodp takes
+# z_crc_t (32-bit unsigned) operands and is pure arithmetic; it reads no tables.
+[[fact]]
+predicate = "return.kind"
+certainty = "must"
+value = "value"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1047, line_end = 1049, sha256 = "349eac684cf6b26a119d5230cf4d03927099001cfb8a4932299af288f2ab4a7e" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1771, line_end = 1776, sha256 = "11e6aed88937252509126db2fff61795ca2d19157b2757c1b0271e8861fe2e91" },
+]
+
+[[fact]]
+predicate = "return.range"
+certainty = "must"
+value = { min = 0, max = 4294967295 }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1047, line_end = 1049, sha256 = "349eac684cf6b26a119d5230cf4d03927099001cfb8a4932299af288f2ab4a7e" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+[[fact]]
+predicate = "effects.memory_read"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1047, line_end = 1049, sha256 = "349eac684cf6b26a119d5230cf4d03927099001cfb8a4932299af288f2ab4a7e" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+[[fact]]
+predicate = "effects.memory_write"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1047, line_end = 1049, sha256 = "349eac684cf6b26a119d5230cf4d03927099001cfb8a4932299af288f2ab4a7e" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+[[fact]]
+predicate = "effects.global_state_write"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1047, line_end = 1049, sha256 = "349eac684cf6b26a119d5230cf4d03927099001cfb8a4932299af288f2ab4a7e" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+[[fact]]
+predicate = "effects.allocation"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1047, line_end = 1049, sha256 = "349eac684cf6b26a119d5230cf4d03927099001cfb8a4932299af288f2ab4a7e" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+[[fact]]
+predicate = "effects.deallocation"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1047, line_end = 1049, sha256 = "349eac684cf6b26a119d5230cf4d03927099001cfb8a4932299af288f2ab4a7e" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+[[fact]]
+predicate = "effects.external_io"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1047, line_end = 1049, sha256 = "349eac684cf6b26a119d5230cf4d03927099001cfb8a4932299af288f2ab4a7e" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+[[fact]]
+predicate = "properties.pure"
+certainty = "must"
+condition = { all_of = [{ param = "op", op = "gt", value = 0 }, { param = "op", op = "le", value = 4294967295 }] }
+condition_tag = "op_nonzero"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1047, line_end = 1049, sha256 = "349eac684cf6b26a119d5230cf4d03927099001cfb8a4932299af288f2ab4a7e" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+[[fact]]
+predicate = "properties.deterministic"
+certainty = "must"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1047, line_end = 1049, sha256 = "349eac684cf6b26a119d5230cf4d03927099001cfb8a4932299af288f2ab4a7e" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+# multmodp(a, b) breaks out of its for (;;) loop only at the lowest set bit of the 32-bit a,
+# so it terminates exactly when (z_crc_t)op != 0; values from crc32_combine_gen are never 0.
+[[fact]]
+predicate = "properties.returns_normally"
+certainty = "must"
+condition = { all_of = [{ param = "op", op = "gt", value = 0 }, { param = "op", op = "le", value = 4294967295 }] }
+condition_tag = "op_nonzero"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1047, line_end = 1049, sha256 = "349eac684cf6b26a119d5230cf4d03927099001cfb8a4932299af288f2ab4a7e" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]
+
+# With op == 0, multmodp spins in for (;;) forever (constant loop condition, so no
+# termination assumption applies).
+[[fact]]
+predicate = "properties.returns_normally"
+certainty = "never"
+condition = { param = "op", op = "eq", value = 0 }
+condition_tag = "op_zero"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 1047, line_end = 1049, sha256 = "349eac684cf6b26a119d5230cf4d03927099001cfb8a4932299af288f2ab4a7e" },
+  { kind = "source", source = "zlib-1.3.1", file = "crc32.c", line_start = 155, line_end = 170, sha256 = "8a85068975d9ef5afc709d275e547083dad4f1a13dfb64d7ea83cc8ddf910d5a" },
+]

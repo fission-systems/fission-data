@@ -76,6 +76,20 @@ original shard claims, evidence and attestation refs, trust decision) through
 (`FISSION_KNOWLEDGE_PROVENANCE_LEGACY=1`) to report legacy FunctionDB/TypeDB
 application records alongside it.
 
+The resolver also answers SemanticDB (`resolve_semantics`, with a trust
+decision per fact), PatternDB toolchain detection (`detect_toolchain`),
+LibraryDB/SymbolDB membership (`library_membership`) and RuntimeDB
+(`runtime_observations`) queries. Fission does not consume these yet. A local
+experiment against the zlib fixtures found:
+
+- **Call-site prototypes.** Feeding TypeDB prototypes into call sites changed
+  the output most: the "inferred from calls" extern declarations dropped from
+  95 to 35 at `O2` (Fission #2761).
+- **Related gaps.** A tail-call thunk drops call arguments (#2762), and callee
+  parameter types are not propagated back into callers (#2763).
+- **SemanticDB call effects** changed no function body. Fission's own callee
+  preview overwrites them for callees whose body is in the binary (#2764).
+
 ## Measured effectiveness
 
 `benchmarks/functiondb_effectiveness.py` builds zlib 1.3.1 `O0`, `O2` and `Os`

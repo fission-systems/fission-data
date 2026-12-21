@@ -14,7 +14,11 @@ produced by `fission-data`:
 - KnowledgeResolver API (`src/resolver.rs`): real function identification by
   code hash/fingerprint and type/prototype layout recovery with target
   applicability filtering and per-candidate trust policy decisions
-  (`TrustDecision::is_analysis_usable` gates analysis use);
+  (`TrustDecision::is_analysis_usable` gates analysis use). It also resolves
+  SemanticDB records with a trust decision per fact (`resolve_semantics`),
+  PatternDB metadata-tier toolchain rules against a binary section
+  (`detect_toolchain`), LibraryDB/SymbolDB membership of a symbol
+  (`library_membership`) and RuntimeDB observations (`runtime_observations`);
 - Target Context validation/matching and fail-closed trust
   projection/policy resolution with shared Python/Rust golden vectors
   (`src/target.rs`, `src/trust.rs`, `tests/golden/fkb_trust_vectors.json`);

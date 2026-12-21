@@ -6,3 +6,120 @@ category = "checksum.combine"
 platforms = ["linux-x86_64"]
 architectures = ["x86_64"]
 build_conditions = []
+
+# adler32_combine forwards to adler32_combine_ (adler32.c:158-160), which is integer arithmetic
+# on its arguments only (adler32.c:133-155; MOD63/MOD use % in the default build).
+[[fact]]
+predicate = "return.kind"
+certainty = "must"
+value = "value"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 158, line_end = 160, sha256 = "861a5997dd6f7476d4a7d16e83ec34bcc8a623a580ea76845a271c80183aa7ae" },
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 133, line_end = 155, sha256 = "f19409fd5ed46d07c940a9ab2ca26a0fd2f903e1987910d5838256ba667c954d" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1718, line_end = 1728, sha256 = "13fe45bd723b3370c7234790c7b2da74ad6b7ffc59dbc2a852ab5d358c20f08b" },
+]
+
+[[fact]]
+predicate = "return.range"
+certainty = "must"
+value = { min = 4294967295, max = 4294967295 }
+condition = { param = "len2", op = "lt", value = 0 }
+condition_tag = "len2_negative"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 158, line_end = 160, sha256 = "861a5997dd6f7476d4a7d16e83ec34bcc8a623a580ea76845a271c80183aa7ae" },
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 138, line_end = 140, sha256 = "6a6f6fcb1faad3a0ed6faaff164848399d848698d1cb2658982d0ea5181bd256" },
+]
+
+[[fact]]
+predicate = "effects.memory_read"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 158, line_end = 160, sha256 = "861a5997dd6f7476d4a7d16e83ec34bcc8a623a580ea76845a271c80183aa7ae" },
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 133, line_end = 155, sha256 = "f19409fd5ed46d07c940a9ab2ca26a0fd2f903e1987910d5838256ba667c954d" },
+]
+
+[[fact]]
+predicate = "effects.memory_write"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 158, line_end = 160, sha256 = "861a5997dd6f7476d4a7d16e83ec34bcc8a623a580ea76845a271c80183aa7ae" },
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 133, line_end = 155, sha256 = "f19409fd5ed46d07c940a9ab2ca26a0fd2f903e1987910d5838256ba667c954d" },
+]
+
+[[fact]]
+predicate = "effects.global_state_write"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 158, line_end = 160, sha256 = "861a5997dd6f7476d4a7d16e83ec34bcc8a623a580ea76845a271c80183aa7ae" },
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 133, line_end = 155, sha256 = "f19409fd5ed46d07c940a9ab2ca26a0fd2f903e1987910d5838256ba667c954d" },
+]
+
+[[fact]]
+predicate = "effects.allocation"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 158, line_end = 160, sha256 = "861a5997dd6f7476d4a7d16e83ec34bcc8a623a580ea76845a271c80183aa7ae" },
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 133, line_end = 155, sha256 = "f19409fd5ed46d07c940a9ab2ca26a0fd2f903e1987910d5838256ba667c954d" },
+]
+
+[[fact]]
+predicate = "effects.deallocation"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 158, line_end = 160, sha256 = "861a5997dd6f7476d4a7d16e83ec34bcc8a623a580ea76845a271c80183aa7ae" },
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 133, line_end = 155, sha256 = "f19409fd5ed46d07c940a9ab2ca26a0fd2f903e1987910d5838256ba667c954d" },
+]
+
+[[fact]]
+predicate = "effects.external_io"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 158, line_end = 160, sha256 = "861a5997dd6f7476d4a7d16e83ec34bcc8a623a580ea76845a271c80183aa7ae" },
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 133, line_end = 155, sha256 = "f19409fd5ed46d07c940a9ab2ca26a0fd2f903e1987910d5838256ba667c954d" },
+]
+
+[[fact]]
+predicate = "properties.pure"
+certainty = "must"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 158, line_end = 160, sha256 = "861a5997dd6f7476d4a7d16e83ec34bcc8a623a580ea76845a271c80183aa7ae" },
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 133, line_end = 155, sha256 = "f19409fd5ed46d07c940a9ab2ca26a0fd2f903e1987910d5838256ba667c954d" },
+]
+
+[[fact]]
+predicate = "properties.deterministic"
+certainty = "must"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 158, line_end = 160, sha256 = "861a5997dd6f7476d4a7d16e83ec34bcc8a623a580ea76845a271c80183aa7ae" },
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 133, line_end = 155, sha256 = "f19409fd5ed46d07c940a9ab2ca26a0fd2f903e1987910d5838256ba667c954d" },
+]
+
+[[fact]]
+predicate = "properties.returns_normally"
+certainty = "must"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 158, line_end = 160, sha256 = "861a5997dd6f7476d4a7d16e83ec34bcc8a623a580ea76845a271c80183aa7ae" },
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 133, line_end = 155, sha256 = "f19409fd5ed46d07c940a9ab2ca26a0fd2f903e1987910d5838256ba667c954d" },
+]

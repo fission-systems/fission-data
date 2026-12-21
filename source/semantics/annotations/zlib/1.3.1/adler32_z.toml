@@ -6,3 +6,148 @@ category = "checksum.update"
 platforms = ["linux-x86_64"]
 architectures = ["x86_64"]
 build_conditions = []
+
+# adler32_z is plain arithmetic over buf (adler32.c:61-125); every return path reduces both
+# sums below 65536, so the result fits in 32 bits even for an out-of-range adler.
+[[fact]]
+predicate = "return.kind"
+certainty = "must"
+value = "value"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 61, line_end = 125, sha256 = "dc8774693928e751c9a90dfb676277dd7061e33df3533e362091825e9e2be1f3" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1712, line_end = 1716, sha256 = "703ad9c36de891f61dd0e40b9a081987641c39d66a1d5fa70c368a5e9aa49b51" },
+]
+
+[[fact]]
+predicate = "return.range"
+certainty = "must"
+value = { min = 0, max = 4294967295 }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 61, line_end = 125, sha256 = "dc8774693928e751c9a90dfb676277dd7061e33df3533e362091825e9e2be1f3" },
+]
+
+# The len == 1 fast path reads buf[0] before the Z_NULL check, so the initial-value
+# return of 1 is only guaranteed when len != 1.
+[[fact]]
+predicate = "return.range"
+certainty = "must"
+value = { min = 1, max = 1 }
+condition = { all_of = [{ param = "buf", op = "is_null" }, { param = "len", op = "ne", value = 1 }] }
+condition_tag = "buf_null"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 70, line_end = 82, sha256 = "ab6a11aa8700b1af7400d9c082da6c9e4bcc7e7ef88df77fd15dafcd28fb5a86" },
+]
+
+[[fact]]
+predicate = "memory.reads"
+certainty = "may"
+value = { target = "param:buf", extent = "param:len" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 61, line_end = 125, sha256 = "dc8774693928e751c9a90dfb676277dd7061e33df3533e362091825e9e2be1f3" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1712, line_end = 1716, sha256 = "703ad9c36de891f61dd0e40b9a081987641c39d66a1d5fa70c368a5e9aa49b51" },
+]
+
+[[fact]]
+predicate = "effects.memory_read"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 61, line_end = 125, sha256 = "dc8774693928e751c9a90dfb676277dd7061e33df3533e362091825e9e2be1f3" },
+]
+
+[[fact]]
+predicate = "effects.memory_read"
+certainty = "never"
+condition = { all_of = [{ param = "buf", op = "is_null" }, { param = "len", op = "ne", value = 1 }] }
+condition_tag = "buf_null"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 66, line_end = 82, sha256 = "ae0c3884e228209f68a332bf76602f822dedb510fb0fd062aaf48d6ba107bd26" },
+]
+
+[[fact]]
+predicate = "effects.memory_write"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 61, line_end = 125, sha256 = "dc8774693928e751c9a90dfb676277dd7061e33df3533e362091825e9e2be1f3" },
+]
+
+[[fact]]
+predicate = "effects.global_state_write"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 61, line_end = 125, sha256 = "dc8774693928e751c9a90dfb676277dd7061e33df3533e362091825e9e2be1f3" },
+]
+
+[[fact]]
+predicate = "effects.allocation"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 61, line_end = 125, sha256 = "dc8774693928e751c9a90dfb676277dd7061e33df3533e362091825e9e2be1f3" },
+]
+
+[[fact]]
+predicate = "effects.deallocation"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 61, line_end = 125, sha256 = "dc8774693928e751c9a90dfb676277dd7061e33df3533e362091825e9e2be1f3" },
+]
+
+[[fact]]
+predicate = "effects.external_io"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 61, line_end = 125, sha256 = "dc8774693928e751c9a90dfb676277dd7061e33df3533e362091825e9e2be1f3" },
+]
+
+# The result depends on the bytes at buf, so the call is pure only on the buf == Z_NULL path.
+[[fact]]
+predicate = "properties.pure"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 61, line_end = 125, sha256 = "dc8774693928e751c9a90dfb676277dd7061e33df3533e362091825e9e2be1f3" },
+]
+
+[[fact]]
+predicate = "properties.deterministic"
+certainty = "must"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 61, line_end = 125, sha256 = "dc8774693928e751c9a90dfb676277dd7061e33df3533e362091825e9e2be1f3" },
+]
+
+# With buf == Z_NULL and len == 1, adler32_z dereferences buf[0] before its NULL check.
+[[fact]]
+predicate = "properties.returns_normally"
+certainty = "must"
+condition = { any_of = [{ param = "buf", op = "not_null" }, { param = "len", op = "ne", value = 1 }] }
+condition_tag = "no_null_byte_read"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 70, line_end = 82, sha256 = "ab6a11aa8700b1af7400d9c082da6c9e4bcc7e7ef88df77fd15dafcd28fb5a86" },
+  { kind = "source", source = "zlib-1.3.1", file = "adler32.c", line_start = 61, line_end = 125, sha256 = "dc8774693928e751c9a90dfb676277dd7061e33df3533e362091825e9e2be1f3" },
+]

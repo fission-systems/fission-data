@@ -6,3 +6,248 @@ category = "compression.decode"
 platforms = ["linux-x86_64"]
 architectures = ["x86_64"]
 build_conditions = []
+
+# inflateBack drives the caller's in()/out() callbacks until the last block ends or an
+# error occurs. The callbacks are arbitrary caller code outside the baseline assumptions,
+# so effects they may cause (I/O, allocation, global writes, not returning) are 'may'.
+# Every exit after the entry checks goes through inf_leave, which stores next_in/avail_in.
+# It never returns Z_OK or Z_MEM_ERROR despite the comment at infback.c:237-238.
+[[fact]]
+predicate = "return.kind"
+certainty = "must"
+value = "status_code"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 242, line_end = 619, sha256 = "180d7e9c732b88d9cc17c044dfa73737e02761d61d0224cf966f77d3d525eeca" },
+]
+
+[[fact]]
+predicate = "return.status_values"
+certainty = "must"
+value = ["Z_BUF_ERROR", "Z_DATA_ERROR", "Z_STREAM_END", "Z_STREAM_ERROR"]
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 259, line_end = 275, sha256 = "00b30230c0e44b5311cff90ec2a0b1f6b105e043d93b46d5149db5e036b0fcac" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 150, line_end = 160, sha256 = "d6b2cfc3427b713546e3d73c517b0ad4033cb09c9a34de6f9e3b813c8c8533bd" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 202, line_end = 213, sha256 = "23f433f49c627a575ba43554adb987047cf19df46b11335b4b87f525a6d10662" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 594, line_end = 618, sha256 = "e0369b36af89f80f7f0378474ca05c2ad8b1a3a3b930b89c2f29c233c703bfab" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1157, line_end = 1168, sha256 = "0c00b382345dc499eb28df8191d9bf619d1673260fb379b69aa8d4204b744d15" },
+]
+
+[[fact]]
+predicate = "return.status_values"
+certainty = "must"
+value = ["Z_STREAM_ERROR"]
+condition = { param = "strm", op = "is_null" }
+condition_tag = "strm_null"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 259, line_end = 261, sha256 = "4498fbc3c58acf11f45abb656c7ac0d44c6f8b4393de37c87d07467f6af34d1a" },
+]
+
+[[fact]]
+predicate = "lifecycle.requires_live"
+certainty = "must"
+value = { resource = "zlib.z_stream_state", handle = "param:strm" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 259, line_end = 275, sha256 = "00b30230c0e44b5311cff90ec2a0b1f6b105e043d93b46d5149db5e036b0fcac" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1127, line_end = 1142, sha256 = "e911e53b6cf070b812ccd5202a4fc09e043d66983acb96dd1ee649e80f92bcb2" },
+]
+
+[[fact]]
+predicate = "memory.writes"
+certainty = "must"
+value = { target = "param:strm.msg", extent = "bytes:8" }
+condition = { return = "value", op = "ne", value = "Z_STREAM_ERROR" }
+condition_tag = "state_valid"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 259, line_end = 275, sha256 = "00b30230c0e44b5311cff90ec2a0b1f6b105e043d93b46d5149db5e036b0fcac" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 594, line_end = 618, sha256 = "e0369b36af89f80f7f0378474ca05c2ad8b1a3a3b930b89c2f29c233c703bfab" },
+]
+
+[[fact]]
+predicate = "memory.writes"
+certainty = "must"
+value = { target = "param:strm.next_in", extent = "bytes:8" }
+condition = { return = "value", op = "ne", value = "Z_STREAM_ERROR" }
+condition_tag = "state_valid"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 259, line_end = 275, sha256 = "00b30230c0e44b5311cff90ec2a0b1f6b105e043d93b46d5149db5e036b0fcac" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 594, line_end = 618, sha256 = "e0369b36af89f80f7f0378474ca05c2ad8b1a3a3b930b89c2f29c233c703bfab" },
+]
+
+[[fact]]
+predicate = "memory.writes"
+certainty = "must"
+value = { target = "param:strm.avail_in", extent = "bytes:4" }
+condition = { return = "value", op = "ne", value = "Z_STREAM_ERROR" }
+condition_tag = "state_valid"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 259, line_end = 275, sha256 = "00b30230c0e44b5311cff90ec2a0b1f6b105e043d93b46d5149db5e036b0fcac" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 594, line_end = 618, sha256 = "e0369b36af89f80f7f0378474ca05c2ad8b1a3a3b930b89c2f29c233c703bfab" },
+]
+
+# With strm == Z_NULL the call returns Z_STREAM_ERROR without touching memory.
+[[fact]]
+predicate = "properties.pure"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 259, line_end = 261, sha256 = "4498fbc3c58acf11f45abb656c7ac0d44c6f8b4393de37c87d07467f6af34d1a" },
+]
+
+[[fact]]
+predicate = "properties.pure"
+certainty = "never"
+condition = { return = "value", op = "ne", value = "Z_STREAM_ERROR" }
+condition_tag = "state_valid"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 259, line_end = 275, sha256 = "00b30230c0e44b5311cff90ec2a0b1f6b105e043d93b46d5149db5e036b0fcac" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 594, line_end = 618, sha256 = "e0369b36af89f80f7f0378474ca05c2ad8b1a3a3b930b89c2f29c233c703bfab" },
+]
+
+[[fact]]
+predicate = "properties.deterministic"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 242, line_end = 619, sha256 = "180d7e9c732b88d9cc17c044dfa73737e02761d61d0224cf966f77d3d525eeca" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 150, line_end = 160, sha256 = "d6b2cfc3427b713546e3d73c517b0ad4033cb09c9a34de6f9e3b813c8c8533bd" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 202, line_end = 213, sha256 = "23f433f49c627a575ba43554adb987047cf19df46b11335b4b87f525a6d10662" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1127, line_end = 1142, sha256 = "e911e53b6cf070b812ccd5202a4fc09e043d66983acb96dd1ee649e80f92bcb2" },
+]
+
+[[fact]]
+predicate = "properties.returns_normally"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 242, line_end = 619, sha256 = "180d7e9c732b88d9cc17c044dfa73737e02761d61d0224cf966f77d3d525eeca" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 150, line_end = 160, sha256 = "d6b2cfc3427b713546e3d73c517b0ad4033cb09c9a34de6f9e3b813c8c8533bd" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 202, line_end = 213, sha256 = "23f433f49c627a575ba43554adb987047cf19df46b11335b4b87f525a6d10662" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1127, line_end = 1142, sha256 = "e911e53b6cf070b812ccd5202a4fc09e043d66983acb96dd1ee649e80f92bcb2" },
+]
+
+[[fact]]
+predicate = "effects.memory_read"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 242, line_end = 619, sha256 = "180d7e9c732b88d9cc17c044dfa73737e02761d61d0224cf966f77d3d525eeca" },
+]
+
+[[fact]]
+predicate = "effects.memory_read"
+certainty = "must"
+condition = { param = "strm", op = "not_null" }
+condition_tag = "strm_set"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 259, line_end = 261, sha256 = "4498fbc3c58acf11f45abb656c7ac0d44c6f8b4393de37c87d07467f6af34d1a" },
+]
+
+[[fact]]
+predicate = "effects.memory_read"
+certainty = "never"
+condition = { param = "strm", op = "is_null" }
+condition_tag = "strm_null"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 259, line_end = 261, sha256 = "4498fbc3c58acf11f45abb656c7ac0d44c6f8b4393de37c87d07467f6af34d1a" },
+]
+
+[[fact]]
+predicate = "effects.memory_write"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 242, line_end = 619, sha256 = "180d7e9c732b88d9cc17c044dfa73737e02761d61d0224cf966f77d3d525eeca" },
+]
+
+[[fact]]
+predicate = "effects.memory_write"
+certainty = "never"
+condition = { param = "strm", op = "is_null" }
+condition_tag = "strm_null"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 259, line_end = 261, sha256 = "4498fbc3c58acf11f45abb656c7ac0d44c6f8b4393de37c87d07467f6af34d1a" },
+]
+
+[[fact]]
+predicate = "effects.memory_write"
+certainty = "must"
+condition = { all_of = [{ param = "strm", op = "not_null" }, { return = "value", op = "ne", value = "Z_STREAM_ERROR" }] }
+condition_tag = "state_valid"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 259, line_end = 275, sha256 = "00b30230c0e44b5311cff90ec2a0b1f6b105e043d93b46d5149db5e036b0fcac" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 594, line_end = 618, sha256 = "e0369b36af89f80f7f0378474ca05c2ad8b1a3a3b930b89c2f29c233c703bfab" },
+]
+
+[[fact]]
+predicate = "effects.allocation"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 150, line_end = 160, sha256 = "d6b2cfc3427b713546e3d73c517b0ad4033cb09c9a34de6f9e3b813c8c8533bd" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 202, line_end = 213, sha256 = "23f433f49c627a575ba43554adb987047cf19df46b11335b4b87f525a6d10662" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1127, line_end = 1142, sha256 = "e911e53b6cf070b812ccd5202a4fc09e043d66983acb96dd1ee649e80f92bcb2" },
+]
+
+[[fact]]
+predicate = "effects.deallocation"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 150, line_end = 160, sha256 = "d6b2cfc3427b713546e3d73c517b0ad4033cb09c9a34de6f9e3b813c8c8533bd" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 202, line_end = 213, sha256 = "23f433f49c627a575ba43554adb987047cf19df46b11335b4b87f525a6d10662" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1127, line_end = 1142, sha256 = "e911e53b6cf070b812ccd5202a4fc09e043d66983acb96dd1ee649e80f92bcb2" },
+]
+
+[[fact]]
+predicate = "effects.external_io"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 150, line_end = 160, sha256 = "d6b2cfc3427b713546e3d73c517b0ad4033cb09c9a34de6f9e3b813c8c8533bd" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 202, line_end = 213, sha256 = "23f433f49c627a575ba43554adb987047cf19df46b11335b4b87f525a6d10662" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1127, line_end = 1142, sha256 = "e911e53b6cf070b812ccd5202a4fc09e043d66983acb96dd1ee649e80f92bcb2" },
+]
+
+[[fact]]
+predicate = "effects.global_state_write"
+certainty = "may"
+value = "global"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 150, line_end = 160, sha256 = "d6b2cfc3427b713546e3d73c517b0ad4033cb09c9a34de6f9e3b813c8c8533bd" },
+  { kind = "source", source = "zlib-1.3.1", file = "infback.c", line_start = 202, line_end = 213, sha256 = "23f433f49c627a575ba43554adb987047cf19df46b11335b4b87f525a6d10662" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1127, line_end = 1142, sha256 = "e911e53b6cf070b812ccd5202a4fc09e043d66983acb96dd1ee649e80f92bcb2" },
+]

@@ -6,3 +6,214 @@ category = "io.file.write"
 platforms = ["linux-x86_64"]
 architectures = ["x86_64"]
 build_conditions = []
+
+# gzwrite rejects a NULL or non-writing handle, then gz_write buffers or compresses the
+# input, allocating buffers on first use (gz_init) and writing output with write(2).
+[[fact]]
+predicate = "return.kind"
+certainty = "must"
+value = "value"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 173, line_end = 234, sha256 = "ea5c1a2c4331880b09b5dc806c7998f3db2ba6b9e8267855179a5b21021615c4" },
+]
+
+[[fact]]
+predicate = "return.range"
+certainty = "must"
+value = { min = 0, max = 2147483647 }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 173, line_end = 234, sha256 = "ea5c1a2c4331880b09b5dc806c7998f3db2ba6b9e8267855179a5b21021615c4" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1451, line_end = 1455, sha256 = "58623d74e263bd74665041bb698a83d93825b0952281d6f4cc29267f296edcf5" },
+]
+
+[[fact]]
+predicate = "return.range"
+certainty = "must"
+value = { min = 0, max = 0 }
+condition = { any_of = [{ param = "file", op = "is_null" }, { param = "len", op = "eq", value = 0 }] }
+condition_tag = "no_op"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 176, line_end = 178, sha256 = "ebf337905ff725e55513680e917534efb1bda4d0ce4359e84c4d681fec040a07" },
+]
+
+# A NULL buf reaches memcpy or deflate reading from NULL.
+[[fact]]
+predicate = "properties.returns_normally"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 173, line_end = 234, sha256 = "ea5c1a2c4331880b09b5dc806c7998f3db2ba6b9e8267855179a5b21021615c4" },
+]
+
+[[fact]]
+predicate = "properties.returns_normally"
+certainty = "must"
+condition = { param = "buf", op = "not_null" }
+condition_tag = "buf_set"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 173, line_end = 234, sha256 = "ea5c1a2c4331880b09b5dc806c7998f3db2ba6b9e8267855179a5b21021615c4" },
+]
+
+[[fact]]
+predicate = "effects.memory_read"
+certainty = "must"
+value = "param:file"
+condition = { param = "file", op = "not_null" }
+condition_tag = "file_set"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 241, line_end = 247, sha256 = "37886c77babcf6099752259538759a0ca146aeba249b42377d58ca1f5d787073" },
+]
+
+[[fact]]
+predicate = "properties.pure"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 173, line_end = 234, sha256 = "ea5c1a2c4331880b09b5dc806c7998f3db2ba6b9e8267855179a5b21021615c4" },
+]
+
+# The result depends on whether write(2) and malloc succeed.
+[[fact]]
+predicate = "properties.deterministic"
+certainty = "never"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 74, line_end = 114, sha256 = "f86edab3a0c7a5ee5e4c9b35bcd7e678492faaaf8b957d9b99a4d4c03a19e31b" },
+]
+
+[[fact]]
+predicate = "effects.memory_write"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 173, line_end = 234, sha256 = "ea5c1a2c4331880b09b5dc806c7998f3db2ba6b9e8267855179a5b21021615c4" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 529, line_end = 564, sha256 = "518a7d86cec00129a651235ec3719fc30e438cb397708cc00274dc4cae442c82" },
+]
+
+[[fact]]
+predicate = "effects.memory_write"
+certainty = "never"
+condition = { any_of = [{ param = "file", op = "is_null" }, { param = "len", op = "eq", value = 0 }] }
+condition_tag = "no_op"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 176, line_end = 178, sha256 = "ebf337905ff725e55513680e917534efb1bda4d0ce4359e84c4d681fec040a07" },
+]
+
+[[fact]]
+predicate = "effects.allocation"
+certainty = "may"
+value = "heap"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 11, line_end = 57, sha256 = "4ef37b859acd20900eea23775ab3a7f0c48525cb6c43e874aff2ea7051f66fa2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 550, line_end = 555, sha256 = "e3aab3b8c51eb57ca28527dfcbfd27304ec5e74c02c041b4fd1dd9fc50d1c326" },
+]
+
+[[fact]]
+predicate = "effects.deallocation"
+certainty = "may"
+value = "heap"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 26, line_end = 43, sha256 = "18fbf71210ad307c77ee55c9bfd0ed180745b98878f9860c914df16bf7707548" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 530, line_end = 535, sha256 = "411b0e6faa140a264f7923566f1b85442439e87c53ec759ed233cb125753da10" },
+]
+
+[[fact]]
+predicate = "effects.external_io"
+certainty = "may"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 74, line_end = 114, sha256 = "f86edab3a0c7a5ee5e4c9b35bcd7e678492faaaf8b957d9b99a4d4c03a19e31b" },
+]
+
+[[fact]]
+predicate = "effects.external_io"
+certainty = "never"
+condition = { any_of = [{ param = "file", op = "is_null" }, { param = "len", op = "eq", value = 0 }] }
+condition_tag = "no_op"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 176, line_end = 178, sha256 = "ebf337905ff725e55513680e917534efb1bda4d0ce4359e84c4d681fec040a07" },
+]
+
+# Failed read(2)/write(2) set errno, and malloc/free update allocator state;
+# no zlib global is written in the default configuration.
+[[fact]]
+predicate = "effects.global_state_write"
+certainty = "may"
+value = "global"
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 74, line_end = 114, sha256 = "f86edab3a0c7a5ee5e4c9b35bcd7e678492faaaf8b957d9b99a4d4c03a19e31b" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzlib.c", line_start = 529, line_end = 564, sha256 = "518a7d86cec00129a651235ec3719fc30e438cb397708cc00274dc4cae442c82" },
+]
+
+[[fact]]
+predicate = "effects.global_state_write"
+certainty = "never"
+condition = { any_of = [{ param = "file", op = "is_null" }, { param = "len", op = "eq", value = 0 }] }
+condition_tag = "no_op"
+scope = { inputs = "condition", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 176, line_end = 178, sha256 = "ebf337905ff725e55513680e917534efb1bda4d0ce4359e84c4d681fec040a07" },
+]
+
+[[fact]]
+predicate = "memory.reads"
+certainty = "may"
+value = { target = "param:buf", extent = "param:len" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 173, line_end = 234, sha256 = "ea5c1a2c4331880b09b5dc806c7998f3db2ba6b9e8267855179a5b21021615c4" },
+]
+
+[[fact]]
+predicate = "lifecycle.requires_live"
+certainty = "must"
+value = { resource = "zlib.gz_state", handle = "param:file" }
+scope = { inputs = "all", platforms = ["linux-x86_64"], build_conditions = [] }
+author = { name = "Claude (Anthropic)", kind = "ai-assisted" }
+evidence = [
+  { kind = "source", source = "zlib-1.3.1", file = "gzwrite.c", line_start = 237, line_end = 258, sha256 = "a077d5e75dcedf936a9f4b9bc96db90cc63f17dc05f73d9df47c22e095f40df2" },
+  { kind = "documentation", source = "zlib-1.3.1", file = "zlib.h", line_start = 1451, line_end = 1455, sha256 = "58623d74e263bd74665041bb698a83d93825b0952281d6f4cc29267f296edcf5" },
+]

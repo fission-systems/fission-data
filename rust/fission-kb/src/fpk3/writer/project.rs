@@ -37,10 +37,10 @@ pub(super) const DOMAINS: &[(&str, u8, EnumTable)] = &[
 ];
 pub(super) const SHARINGS: &[(&str, u8)] = &[("shared", 1), ("build_scoped", 2)];
 
-const DOMAIN_FUNCTION: u8 = 1;
-const DOMAIN_TYPE: u8 = 2;
+pub(super) const DOMAIN_FUNCTION: u8 = 1;
+pub(super) const DOMAIN_TYPE: u8 = 2;
 const DOMAIN_SEMANTIC: u8 = 3;
-const DOMAIN_SYMBOL: u8 = 4;
+pub(super) const DOMAIN_SYMBOL: u8 = 4;
 const SHARING_SHARED: u8 = 1;
 
 const APPLICABILITY_KEYS: &[&str] = &["languages", "targets", "build_refs", "conditions"];
@@ -174,11 +174,7 @@ pub(super) struct EntitySrc {
     pub legacy_ids: Vec<String>,
     pub claims: Vec<ClaimSrc>,
     pub implementation: Option<ImplSrc>,
-    /// `type.name` keys (section 11).
-    pub type_names: Vec<String>,
     pub layout: Option<LayoutSrc>,
-    /// `symbol.name` key.
-    pub symbol_name: Option<String>,
     /// `semantic.symbol` key.
     pub semantic_symbol: Option<String>,
     /// `payload.symbol_ref` and `payload.type_ref`, which place the entity
@@ -193,7 +189,7 @@ pub(super) struct EntitySrc {
     pub qualified_name: Option<String>,
     pub names: Vec<String>,
     /// JCS of `payload`, empty when the record has none.
-    pub payload_jcs: Vec<u8>,
+    pub payload_jcs: String,
 }
 
 fn invalid(entity_id: &str, message: impl std::fmt::Display) -> WriteError {
@@ -591,10 +587,9 @@ pub(super) fn entity(record: &Value) -> Result<EntitySrc, WriteError> {
         Some(value) => Some(object(value, id, "payload")?),
     };
     let payload_jcs = match map.get("payload") {
-        None => Vec::new(),
+        None => String::new(),
         Some(value) => crate::canonical::canonical_json(value)
-            .map_err(|error| invalid(id, format!("payload: {error}")))?
-            .into_bytes(),
+            .map_err(|error| invalid(id, format!("payload: {error}")))?,
     };
 
     let mut source = EntitySrc {
@@ -625,9 +620,7 @@ pub(super) fn entity(record: &Value) -> Result<EntitySrc, WriteError> {
             .map(|value| claim(value, id))
             .collect::<Result<Vec<_>, _>>()?,
         implementation: None,
-        type_names: Vec::new(),
         layout: None,
-        symbol_name: None,
         semantic_symbol: None,
         anchor_refs: [None, None],
         canonical_name: None,
@@ -672,19 +665,8 @@ pub(super) fn entity(record: &Value) -> Result<EntitySrc, WriteError> {
                 })
                 .unwrap_or_default();
             source.qualified_name = text("qualified_name");
-            let mut names = source.names.clone();
-            names.extend(
-                source
-                    .qualified_name
-                    .clone()
-                    .filter(|name| !name.is_empty()),
-            );
-            names.sort();
-            names.dedup();
-            source.type_names = names;
         }
         (DOMAIN_TYPE, 2) => source.layout = Some(layout(payload, id)?),
-        (DOMAIN_SYMBOL, 1) => source.symbol_name = text("canonical_name"),
         (DOMAIN_SEMANTIC, 1) => source.semantic_symbol = text("symbol"),
         _ => {}
     }

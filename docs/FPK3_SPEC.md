@@ -952,7 +952,9 @@ number of distinct masks among them.
 
 Lookup cost therefore follows the mask distribution, not the candidate
 count. It stays flat as the corpus grows only as long as `M_n` does.
-FKB-PERF-08 must report the `M_n` distribution.
+[FKB-PERF-08](FKB_PERF_08_SCALE.md#identification-by-bytes-and-m_n) measured
+that it does not: across 159 real static libraries, `M_n` grows almost in
+proportion to the corpus and is about half of `C_n`.
 
 Matching semantics are unchanged: a raw hash is never compared with a
 normalized one.
@@ -1254,10 +1256,10 @@ The reference writer is `fission-kb`'s `fpk3` module (feature `writer`).
   ADR 0001 needs no FPK3 revision. With version-free IDs, the `REFS`,
   `STRINGS` and `DIGESTS` pools simply deduplicate across versions.
 
-## 19. Expected effect (estimates to be measured)
+## 19. Expected effect and measurements
 
-The figures below are estimates for FKB-PERF-08, which will measure them with
-the FKB-PERF-00 harness. They are not results.
+These were estimates until [FKB-PERF-08](FKB_PERF_08_SCALE.md) measured them on
+images of up to a million implementations.
 
 **Open cost**
 - With `Lazy` verification, open reads the header, directory, page table and
@@ -1268,6 +1270,8 @@ the FKB-PERF-00 harness. They are not results.
 - The baseline at 60k implementations was 50 s and 10.2 GiB of retained heap.
 - The target is milliseconds and a retained heap independent of the number of
   entities.
+- Measured: 2.4 ms cold and 12 MiB of resident memory at 60k; 11.4 ms and 39 MiB
+  at a million (6.4 GiB image). What grows is the page table.
 
 **Image size**
 
@@ -1278,12 +1282,18 @@ Estimates from the zlib pool statistics in section 0:
 
 For comparison, the open path reads 25 MB today.
 
+Measured: 3.29 MB for zlib, with `PAYLOADS` compressed since revision 4, and
+6.9 KB per implementation in synthetic images.
+
 **Byte identification**
 - Cost is `1 + M_n` hashes per lookup, plus binary searches (section 10.2).
 - The baseline was 579 µs per miss at 60k, growing linearly with `C_n`.
 - The target is cost that follows `M_n`. For example, 5,000 candidates that
   share 50 masks would need 51 hashes instead of 5,000. That is a reduction
   in hash count, not a measured speed-up.
+- Measured: 1 µs per miss while masks are shared, up to 100k implementations.
+  With almost no shared masks a miss takes 108 µs at 100k and 16.5 ms at a
+  million. Real libraries are closer to the second case.
 
 ## 20. Decisions and open questions
 
@@ -1309,6 +1319,9 @@ Still open:
    JSONL artifacts?
 2. **Windows installers.** If zstd is adopted for cold data, should they use
    a pure-Rust zstd decoder?
+3. **Byte identification at scale.** Eight unmasked bytes per `MASK_MEMBERS` row
+   would let a lookup skip almost every hash
+   ([proposal](FKB_PERF_08_SCALE.md#what-should-change)).
 
 ## 21. Implementation plan
 
@@ -1319,7 +1332,7 @@ Still open:
 | FKB-PERF-05 | Done: [results](FKB_PERF_05_READER.md). Rust reader with `Bytes` and `PagedFile` sources; FPK3 resolver backend; differential test against the current backend | PERF-04 |
 | FKB-PERF-06 | Done: [results](FKB_PERF_06_QUERIES.md). Column reads instead of rebuilt records, 16 KiB pages, cheaper page misses, [read-ahead from a cold start](FKB_PERF_06_COLD_START.md). `Mmap`, row reordering and a cold LRU were not needed | PERF-05 |
 | FKB-PERF-07 | Layout and `PAYLOADS` compression done: [results](FKB_PERF_07_LAYOUT.md). Type queries without payloads done: [results](FKB_PERF_07_TYPES.md). The zstd comparison is still open | PERF-05 |
-| FKB-PERF-08 | Re-run the PERF-00 harness at 10k, 60k, 100k and 1M. Measure cold and warm lookups, RSS, page faults, p99 latency and the `M_n` distribution | PERF-05 |
+| FKB-PERF-08 | Done: [results](FKB_PERF_08_SCALE.md) at 10k, 60k, 100k and 1M: cold and warm lookups, RSS, page faults, p99 latency and the `M_n` distribution. Byte identification does not scale with real masks; a filter in `MASK_MEMBERS` is proposed | PERF-05 |
 | FKB-PERF-09 | Fission integration and FreshBench A/B | PERF-08 |
 
 The old FKB-PERF-01 (lazy generation reader) is folded into PERF-05. Moving

@@ -6,7 +6,10 @@
 use std::path::PathBuf;
 
 use fission_kb::fpk3::deep::{check_equivalence, validate_deep, Limits};
-use fission_kb::fpk3::writer::{write_generation, WriterOptions, COMPRESSOR_VERSION};
+use fission_kb::fpk3::writer::{
+    write_generation, ImageBuilder, ImageSource, PreparedRecord, ScratchSpace, ShardSource,
+    WriteError, WriterOptions, COMPRESSOR_VERSION,
+};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -186,4 +189,116 @@ fn deep_validation_and_equivalence_accept_writer_output() {
         assert_eq!(report.aliases_checked, 984);
         assert_eq!(report.shards_verified, 3);
     }
+}
+
+/// The committed generation without its verification: what a caller of
+/// [`ImageBuilder`] supplies.
+fn source() -> (ImageSource, Vec<String>, Vec<[String; 3]>) {
+    let read = |name: &str| std::fs::read_to_string(zlib_generation().join(name)).unwrap();
+    let manifest_text = read("generation.json");
+    let manifest: Value = serde_json::from_str(&manifest_text).unwrap();
+    let text = |value: &Value| value.as_str().unwrap().to_owned();
+    let source = ImageSource {
+        generation_id: text(&manifest["generation_id"]),
+        generation_manifest_sha256: fission_kb::canonical::sha256_hex(manifest_text.as_bytes()),
+        entity_index_sha256: text(&manifest["entity_index_sha256"]),
+        alias_index_sha256: text(&manifest["alias_index_sha256"]),
+        shards: manifest["shards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|shard| ShardSource {
+                dataset_id: text(&shard["dataset_id"]),
+                manifest_sha256: text(&shard["manifest_sha256"]),
+                locator: shard["locator"].clone(),
+            })
+            .collect(),
+    };
+    let lines = |name: &str| -> Vec<String> { read(name).lines().map(str::to_owned).collect() };
+    let aliases = lines("generation-aliases.jsonl")
+        .iter()
+        .map(|line| {
+            let alias: Value = serde_json::from_str(line).unwrap();
+            ["dataset_id", "legacy_id", "target_ref"].map(|key| text(&alias[key]))
+        })
+        .collect();
+    (source, lines("generation-entities.jsonl"), aliases)
+}
+
+fn prepared(line: &str) -> PreparedRecord {
+    PreparedRecord::new(&serde_json::from_str(line).unwrap(), line).unwrap()
+}
+
+#[test]
+fn input_order_and_scratch_space_do_not_change_the_image() {
+    let expected = write_generation(&zlib_generation(), &small_pages()).unwrap();
+    let (mut source, mut lines, mut aliases) = source();
+    source.shards.reverse();
+    lines.reverse();
+    aliases.reverse();
+
+    let directory = std::env::temp_dir().join(format!("fpk3-writer-test-{}", std::process::id()));
+    std::fs::create_dir(&directory).unwrap();
+    let mut file = std::fs::File::create(directory.join("image.fpk3")).unwrap();
+    let mut builder =
+        ImageBuilder::new(&small_pages(), &ScratchSpace::Directory(directory.clone())).unwrap();
+    for [dataset_id, legacy_id, target] in &aliases {
+        builder.alias(dataset_id, legacy_id, target).unwrap();
+    }
+    for line in &lines {
+        builder.add(prepared(line)).unwrap();
+    }
+    let root = builder.finish(&source, &mut file).unwrap();
+
+    let written = std::fs::read(directory.join("image.fpk3")).unwrap();
+    let left_over = std::fs::read_dir(&directory).unwrap().count();
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert_eq!(root, expected.root_sha256);
+    assert!(written == expected.bytes, "the images differ");
+    assert_eq!(left_over, 1, "scratch files are removed");
+}
+
+#[test]
+fn a_builder_rejects_records_that_do_not_fit_together() {
+    let (source, lines, _) = source();
+    let build = |lines: &[&str], alias: Option<[&str; 3]>| {
+        let mut builder = ImageBuilder::new(&small_pages(), &ScratchSpace::Memory).unwrap();
+        for line in lines {
+            builder.add(prepared(line)).unwrap();
+        }
+        if let Some([dataset_id, legacy_id, target]) = alias {
+            builder.alias(dataset_id, legacy_id, target).unwrap();
+        }
+        builder.finish(&source, &mut std::io::Cursor::new(Vec::new()))
+    };
+    let message = |result: Result<[u8; 32], WriteError>| result.unwrap_err().to_string();
+    let find = |kind: &str| {
+        lines
+            .iter()
+            .find(|line| line.contains(&format!("\"record_kind\":\"{kind}\"")))
+            .unwrap()
+            .as_str()
+    };
+    let evidence_free = find("package");
+    let dataset = source.shards[0].dataset_id.as_str();
+
+    assert!(message(build(&[evidence_free, evidence_free], None)).contains("not unique"));
+    // An implementation applies to a build, which is missing here.
+    assert!(message(build(&[find("implementation")], None)).contains("build_ref build:"));
+    assert!(
+        message(build(&[evidence_free], Some([dataset, "old", "gone"])))
+            .contains("alias target gone")
+    );
+    assert!(
+        message(build(&[evidence_free], Some(["elsewhere", "old", "gone"])))
+            .contains("is not in DATASETS")
+    );
+}
+
+#[test]
+fn a_prepared_record_needs_its_canonical_line() {
+    let (_, lines, _) = source();
+    let record: Value = serde_json::from_str(&lines[0]).unwrap();
+    let pretty = serde_json::to_string_pretty(&record).unwrap();
+    assert!(PreparedRecord::new(&record, &pretty).is_err());
 }

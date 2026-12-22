@@ -37,6 +37,10 @@ FPK3 runtime images (`docs/FPK3_SPEC.md`, FKB-PERF-04) live in `src/fpk3/`:
 
   Output is byte-identical for the same generation, writer version, layout
   parameters and `miniz_oxide` version (pinned exactly in `Cargo.toml`).
+  `ImageBuilder` takes records one at a time and can keep their text in a
+  scratch file, for images larger than memory. The `scale_image` example uses it
+  to write synthetic images of up to a million functions
+  (`docs/FKB_PERF_08_SCALE.md`).
 - the `Deep` validator and build-time equivalence check (`src/fpk3/deep/`),
   an independent implementation of the spec that shares no layout code with
   the writer. `fpk3 verify <image> [--generation <dir>]` runs them. The
@@ -72,3 +76,4 @@ memory and latency measurements described in
 modes, and `queries --fpk3 IMAGE` or `--fpk3-bytes IMAGE` (with
 `--page-cache-mib N`), measure the FPK3 reader. `cold-probes` and `cold` serve
 `benchmarks/fpk3_cold_start.py`, which measures queries from a cold start.
+`image-queries` needs no generation and serves `benchmarks/fpk3_scale.py`.

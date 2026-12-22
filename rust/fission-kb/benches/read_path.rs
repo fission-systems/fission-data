@@ -27,6 +27,9 @@
 //!   `DIR` run against the FPK3 image of the same generation instead, as a
 //!   `PagedFile` source with the default page cache; with `--fpk3-bytes`, as
 //!   a `Bytes` source. `--page-cache-mib N` sets the `PagedFile` cache.
+//! - `image-queries IMAGE PROBES [--budget-ms N] [--page-cache-mib N]`: the
+//!   same queries on an image without its generation. The `scale_image`
+//!   example writes both files.
 //! - `cold-probes DIR` prints query inputs, and `cold IMAGE PROBES SCENARIO`
 //!   opens the image in this process and runs them once each. Scenarios:
 //!   `open`, `functions`, `misses`, `types`, `prototypes`, `aggregates` and
@@ -666,6 +669,8 @@ struct ImplInfo {
 }
 
 struct LatencyReport {
+    /// The first call of every input, in nanoseconds.
+    first_ns: Vec<u64>,
     calls: usize,
     hits: usize,
     total: Duration,
@@ -674,15 +679,11 @@ struct LatencyReport {
 
 impl LatencyReport {
     fn to_json(&self, queries: usize) -> Value {
+        let mut first = self.first_ns.clone();
+        first.sort_unstable();
         let mut sorted = self.samples_ns.clone();
         sorted.sort_unstable();
-        let pick = |q: f64| -> u64 {
-            if sorted.is_empty() {
-                return 0;
-            }
-            let index = ((sorted.len() as f64 - 1.0) * q).round() as usize;
-            sorted[index]
-        };
+        let pick = |q: f64| quantile_us(&sorted, q);
         let mean = if sorted.is_empty() {
             0.0
         } else {
@@ -692,13 +693,24 @@ impl LatencyReport {
             "distinct_queries": queries,
             "calls": self.calls,
             "hit_calls": self.hits,
-            "p50_us": pick(0.50) as f64 / 1000.0,
-            "p99_us": pick(0.99) as f64 / 1000.0,
-            "max_us": pick(1.0) as f64 / 1000.0,
+            "first_p50_us": quantile_us(&first, 0.50),
+            "first_p99_us": quantile_us(&first, 0.99),
+            "first_max_us": quantile_us(&first, 1.0),
+            "p50_us": pick(0.50),
+            "p99_us": pick(0.99),
+            "max_us": pick(1.0),
             "mean_us": mean / 1000.0,
             "throughput_per_s": self.calls as f64 / self.total.as_secs_f64().max(f64::EPSILON),
         })
     }
+}
+
+fn quantile_us(sorted_ns: &[u64], q: f64) -> f64 {
+    if sorted_ns.is_empty() {
+        return 0.0;
+    }
+    let index = ((sorted_ns.len() as f64 - 1.0) * q).round() as usize;
+    sorted_ns[index] as f64 / 1000.0
 }
 
 /// Whether every input of a query is expected to hit or to miss.
@@ -710,8 +722,9 @@ enum Expect {
 
 /// Run `query` cyclically over `inputs` until the time budget is spent.
 ///
-/// The untimed warm-up pass checks every input against `expect`, so a
-/// matching regression fails the run instead of making it look faster.
+/// The warm-up pass is reported on its own (`first_*`). It checks every input
+/// against `expect`, so a matching regression fails the run instead of making
+/// it look faster.
 fn measure<T>(
     name: &str,
     inputs: &[T],
@@ -720,6 +733,7 @@ fn measure<T>(
     mut query: impl FnMut(&T) -> bool,
 ) -> BenchResult<LatencyReport> {
     let mut report = LatencyReport {
+        first_ns: Vec::with_capacity(inputs.len()),
         calls: 0,
         hits: 0,
         total: Duration::ZERO,
@@ -728,9 +742,11 @@ fn measure<T>(
     if inputs.is_empty() {
         return Ok(report);
     }
-    // Warm-up pass, untimed: verify the expected outcome of every input.
+    // Warm-up pass: verify the expected outcome of every input.
     for (index, input) in inputs.iter().enumerate() {
+        let call = Instant::now();
         let hit = black_box(query(input));
+        report.first_ns.push(call.elapsed().as_nanos() as u64);
         if hit != (expect == Expect::Hit) {
             let wanted = if expect == Expect::Hit { "hit" } else { "miss" };
             return Err(format!("{name}: input {index} did not {wanted} during warm-up").into());
@@ -749,6 +765,231 @@ fn measure<T>(
     }
     report.total = started.elapsed();
     Ok(report)
+}
+
+/// Inputs of the warm queries, one list per kind.
+struct QueryInputs {
+    fingerprints: Vec<FunctionFingerprint>,
+    /// Code bytes and the implementation they must find.
+    raw_probes: Vec<(Vec<u8>, String)>,
+    /// The same with the relocated fields filled in, as after linking.
+    linked_probes: Vec<(Vec<u8>, String)>,
+    /// Unknown bytes at sizes that some implementation has.
+    occupied_misses: Vec<Vec<u8>>,
+    /// Unknown bytes at sizes that no implementation has.
+    empty_misses: Vec<Vec<u8>>,
+    types: Vec<String>,
+    prototypes: Vec<String>,
+}
+
+/// Measure every kind of query; also returns the number of aggregates.
+fn run_queries(
+    resolver: &KnowledgeResolver,
+    context: &ConsumerContext,
+    inputs: &QueryInputs,
+    budget: Duration,
+) -> BenchResult<(Map<String, Value>, usize)> {
+    let missing_types: Vec<String> = (0..SAMPLE_SIZE)
+        .map(|index| format!("fkb_bench_missing_type_{index}"))
+        .collect();
+    let mut results = Map::new();
+    results.insert(
+        "identify_function_hit".into(),
+        measure(
+            "identify_function_hit",
+            &inputs.fingerprints,
+            budget,
+            Expect::Hit,
+            |fingerprint| {
+                !black_box(resolver.identify_function(fingerprint, context).unwrap()).is_empty()
+            },
+        )?
+        .to_json(inputs.fingerprints.len()),
+    );
+    results.insert(
+        "identify_function_bytes_hit_raw".into(),
+        measure(
+            "identify_function_bytes_hit_raw",
+            &inputs.raw_probes,
+            budget,
+            Expect::Hit,
+            |(bytes, entity)| {
+                let matches = resolver.identify_function_bytes(bytes, context).unwrap();
+                black_box(&matches)
+                    .iter()
+                    .any(|found| found.entity_id == *entity)
+            },
+        )?
+        .to_json(inputs.raw_probes.len()),
+    );
+    results.insert(
+        "identify_function_bytes_hit_linked".into(),
+        measure(
+            "identify_function_bytes_hit_linked",
+            &inputs.linked_probes,
+            budget,
+            Expect::Hit,
+            |(bytes, entity)| {
+                let matches = resolver.identify_function_bytes(bytes, context).unwrap();
+                black_box(&matches)
+                    .iter()
+                    .any(|found| found.entity_id == *entity)
+            },
+        )?
+        .to_json(inputs.linked_probes.len()),
+    );
+    results.insert(
+        "identify_function_bytes_miss_occupied_bucket".into(),
+        measure(
+            "identify_function_bytes_miss_occupied_bucket",
+            &inputs.occupied_misses,
+            budget,
+            Expect::Miss,
+            |bytes| {
+                !black_box(resolver.identify_function_bytes(bytes, context).unwrap()).is_empty()
+            },
+        )?
+        .to_json(inputs.occupied_misses.len()),
+    );
+    results.insert(
+        "identify_function_bytes_miss_empty_bucket".into(),
+        measure(
+            "identify_function_bytes_miss_empty_bucket",
+            &inputs.empty_misses,
+            budget,
+            Expect::Miss,
+            |bytes| {
+                !black_box(resolver.identify_function_bytes(bytes, context).unwrap()).is_empty()
+            },
+        )?
+        .to_json(inputs.empty_misses.len()),
+    );
+    results.insert(
+        "resolve_type_hit".into(),
+        measure(
+            "resolve_type_hit",
+            &inputs.types,
+            budget,
+            Expect::Hit,
+            |name| black_box(resolver.resolve_type(name, context).unwrap()).is_some(),
+        )?
+        .to_json(inputs.types.len()),
+    );
+    results.insert(
+        "resolve_type_miss".into(),
+        measure(
+            "resolve_type_miss",
+            &missing_types,
+            budget,
+            Expect::Miss,
+            |name| black_box(resolver.resolve_type(name, context).unwrap()).is_some(),
+        )?
+        .to_json(missing_types.len()),
+    );
+    results.insert(
+        "resolve_prototype_hit".into(),
+        measure(
+            "resolve_prototype_hit",
+            &inputs.prototypes,
+            budget,
+            Expect::Hit,
+            |name| black_box(resolver.resolve_prototype(name, context).unwrap()).is_some(),
+        )?
+        .to_json(inputs.prototypes.len()),
+    );
+    let mut aggregate_count = 0;
+    results.insert(
+        "resolve_aggregates".into(),
+        measure("resolve_aggregates", &[()], budget, Expect::Hit, |()| {
+            let aggregates = resolver.resolve_aggregates(context).unwrap();
+            aggregate_count = aggregates.len();
+            !black_box(aggregates).is_empty()
+        })?
+        .to_json(1),
+    );
+    Ok((results, aggregate_count))
+}
+
+/// Warm queries on an image alone, for images too large to have a generation
+/// directory. The inputs come from the probe file of the `scale_image` example.
+fn image_queries_mode(
+    image: &Path,
+    probes: &Path,
+    budget: Duration,
+    cache_mib: Option<u64>,
+) -> BenchResult<Value> {
+    let probes: Value = serde_json::from_slice(&std::fs::read(probes)?)?;
+    let context = ConsumerContext::new("c", TargetContext::from_value(&probes["target"])?);
+    let list = |name: &str| probes[name].as_array().cloned().unwrap_or_default();
+    let names = |name: &str| -> Vec<String> {
+        let names = list(name);
+        names
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect()
+    };
+    let functions = list("functions");
+    let sizes: BTreeSet<u64> = list("sizes").iter().filter_map(Value::as_u64).collect();
+    let byte_probes = |field: &str| -> BenchResult<Vec<(Vec<u8>, String)>> {
+        functions
+            .iter()
+            .filter_map(|probe| Some((probe[field].as_str()?, probe["entity_id"].as_str()?)))
+            .map(|(bytes, entity)| Ok((decode_hex(bytes)?, entity.to_owned())))
+            .collect()
+    };
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    let inputs = QueryInputs {
+        fingerprints: functions.iter().map(fingerprint).collect(),
+        raw_probes: byte_probes("raw_hex")?,
+        linked_probes: byte_probes("linked_hex")?,
+        occupied_misses: functions
+            .iter()
+            .filter_map(|probe| probe["size"].as_u64())
+            // Among a million functions, a few random bytes can be a real one.
+            .filter(|size| *size >= 16)
+            .map(|size| rng.bytes(size as usize))
+            .collect(),
+        empty_misses: empty_misses(&sizes, &mut rng),
+        types: names("types"),
+        prototypes: names("prototypes"),
+    };
+
+    let started = Instant::now();
+    let resolver = open_fpk3(image, false, cache_mib)?;
+    let open_ms = ms(started.elapsed());
+    let (results, aggregate_count) = run_queries(&resolver, &context, &inputs, budget)?;
+    Ok(json!({
+        "mode": "image-queries",
+        "open_ms": open_ms,
+        "budget_ms": ms(budget),
+        "aggregates_returned": aggregate_count,
+        "page_verifications": resolver.fpk3().map(Fpk3Reader::page_verifications),
+        "disk_reads": resolver.fpk3().map(Fpk3Reader::disk_reads),
+        "rss_kib": rss_kib(),
+        "queries": results,
+    }))
+}
+
+/// Random bytes at sizes that no implementation has.
+fn empty_misses(sizes: &BTreeSet<u64>, rng: &mut Rng) -> Vec<Vec<u8>> {
+    let largest = sizes.last().copied().unwrap_or(0);
+    (1..=largest + SAMPLE_SIZE as u64 + 1)
+        .filter(|size| !sizes.contains(size))
+        .take(SAMPLE_SIZE)
+        .map(|size| rng.bytes(size as usize))
+        .collect()
+}
+
+/// The fingerprint of an entry in a probe file.
+fn fingerprint(function: &Value) -> FunctionFingerprint {
+    let digest = |field: &str| function[field].as_str().map(str::to_owned);
+    FunctionFingerprint {
+        code_sha256: digest("code_sha256"),
+        normalized_code_sha256: digest("normalized_code_sha256"),
+        size: function["size"].as_u64(),
+        symbol: None,
+    }
 }
 
 fn queries_mode(
@@ -906,17 +1147,9 @@ fn queries_mode(
         .iter()
         .map(|&index| rng.bytes(impls[index].size as usize))
         .collect();
-    let max_size = sizes.iter().next_back().copied().unwrap_or(0);
-    let empty_misses: Vec<Vec<u8>> = (1..=max_size + SAMPLE_SIZE as u64 + 1)
-        .filter(|size| !sizes.contains(size))
-        .take(SAMPLE_SIZE)
-        .map(|size| rng.bytes(size as usize))
-        .collect();
+    let empty_misses = empty_misses(&sizes, &mut rng);
     let sampled_types = sample(&type_names, SAMPLE_SIZE, &mut rng);
     let sampled_prototypes = sample(&prototype_names, SAMPLE_SIZE, &mut rng);
-    let missing_types: Vec<String> = (0..SAMPLE_SIZE)
-        .map(|index| format!("fkb_bench_missing_type_{index}"))
-        .collect();
 
     // Synthetic generations carry byte probes for byte-level hits.
     let mut raw_probes = Vec::new();
@@ -935,122 +1168,16 @@ fn queries_mode(
         }
     }
 
-    let expect_entity = |matches: &[fission_kb::resolver::FunctionMatch], entity: &str| {
-        matches
-            .iter()
-            .any(|candidate| candidate.entity_id == entity)
+    let inputs = QueryInputs {
+        fingerprints,
+        raw_probes,
+        linked_probes,
+        occupied_misses,
+        empty_misses,
+        types: sampled_types,
+        prototypes: sampled_prototypes,
     };
-    let mut results = Map::new();
-    results.insert(
-        "identify_function_hit".into(),
-        measure(
-            "identify_function_hit",
-            &fingerprints,
-            budget,
-            Expect::Hit,
-            |fingerprint| {
-                !black_box(resolver.identify_function(fingerprint, &context).unwrap()).is_empty()
-            },
-        )?
-        .to_json(fingerprints.len()),
-    );
-    results.insert(
-        "identify_function_bytes_hit_raw".into(),
-        measure(
-            "identify_function_bytes_hit_raw",
-            &raw_probes,
-            budget,
-            Expect::Hit,
-            |(bytes, entity)| {
-                let matches = resolver.identify_function_bytes(bytes, &context).unwrap();
-                expect_entity(black_box(&matches), entity)
-            },
-        )?
-        .to_json(raw_probes.len()),
-    );
-    results.insert(
-        "identify_function_bytes_hit_linked".into(),
-        measure(
-            "identify_function_bytes_hit_linked",
-            &linked_probes,
-            budget,
-            Expect::Hit,
-            |(bytes, entity)| {
-                let matches = resolver.identify_function_bytes(bytes, &context).unwrap();
-                expect_entity(black_box(&matches), entity)
-            },
-        )?
-        .to_json(linked_probes.len()),
-    );
-    results.insert(
-        "identify_function_bytes_miss_occupied_bucket".into(),
-        measure(
-            "identify_function_bytes_miss_occupied_bucket",
-            &occupied_misses,
-            budget,
-            Expect::Miss,
-            |bytes| {
-                !black_box(resolver.identify_function_bytes(bytes, &context).unwrap()).is_empty()
-            },
-        )?
-        .to_json(occupied_misses.len()),
-    );
-    results.insert(
-        "identify_function_bytes_miss_empty_bucket".into(),
-        measure(
-            "identify_function_bytes_miss_empty_bucket",
-            &empty_misses,
-            budget,
-            Expect::Miss,
-            |bytes| {
-                !black_box(resolver.identify_function_bytes(bytes, &context).unwrap()).is_empty()
-            },
-        )?
-        .to_json(empty_misses.len()),
-    );
-    results.insert(
-        "resolve_type_hit".into(),
-        measure(
-            "resolve_type_hit",
-            &sampled_types,
-            budget,
-            Expect::Hit,
-            |name| black_box(resolver.resolve_type(name, &context).unwrap()).is_some(),
-        )?
-        .to_json(sampled_types.len()),
-    );
-    results.insert(
-        "resolve_type_miss".into(),
-        measure(
-            "resolve_type_miss",
-            &missing_types,
-            budget,
-            Expect::Miss,
-            |name| black_box(resolver.resolve_type(name, &context).unwrap()).is_some(),
-        )?
-        .to_json(missing_types.len()),
-    );
-    results.insert(
-        "resolve_prototype_hit".into(),
-        measure(
-            "resolve_prototype_hit",
-            &sampled_prototypes,
-            budget,
-            Expect::Hit,
-            |name| black_box(resolver.resolve_prototype(name, &context).unwrap()).is_some(),
-        )?
-        .to_json(sampled_prototypes.len()),
-    );
-    let mut aggregate_count = 0;
-    results.insert(
-        "resolve_aggregates".into(),
-        measure("resolve_aggregates", &[()], budget, Expect::Hit, |()| {
-            let aggregates = resolver.resolve_aggregates(&context).unwrap();
-            aggregate_count = aggregates.len();
-            !black_box(aggregates).is_empty()
-        })?
-        .to_json(1),
-    );
+    let (results, aggregate_count) = run_queries(resolver, &context, &inputs, budget)?;
 
     Ok(json!({
         "mode": "queries",
@@ -1073,7 +1200,7 @@ fn queries_mode(
             "mask_groups": group_hashes,
         },
         "aggregates_returned": aggregate_count,
-        "byte_probes": {"raw": raw_probes.len(), "linked": linked_probes.len()},
+        "byte_probes": {"raw": inputs.raw_probes.len(), "linked": inputs.linked_probes.len()},
         "queries": results,
     }))
 }
@@ -1142,17 +1269,8 @@ fn cold_mode(
     let probes: Value = serde_json::from_slice(&std::fs::read(probes)?)?;
     let context = ConsumerContext::new("c", TargetContext::from_value(&probes["target"])?);
     let list = |name: &str| probes[name].as_array().cloned().unwrap_or_default();
-    let fingerprints: Vec<FunctionFingerprint> = list("functions")
-        .iter()
-        .map(|function| FunctionFingerprint {
-            code_sha256: function["code_sha256"].as_str().map(str::to_owned),
-            normalized_code_sha256: function["normalized_code_sha256"]
-                .as_str()
-                .map(str::to_owned),
-            size: function["size"].as_u64(),
-            symbol: None,
-        })
-        .collect();
+    let fingerprints: Vec<FunctionFingerprint> =
+        list("functions").iter().map(fingerprint).collect();
     let mut rng = Rng(0x2545_F491_4F6C_DD1D);
     // Bytes that no implementation has, at sizes that some have.
     let misses: Vec<Vec<u8>> = fingerprints
@@ -1258,7 +1376,7 @@ fn decode_hex(text: &str) -> BenchResult<Vec<u8>> {
 
 fn usage() -> String {
     "usage: read_path <noop|open|open-fpk3|open-fpk3-bytes|generation|shards|shards-jsonl-only|\
-     verified|phases|queries|cold-probes|cold> [DIR|IMAGE] [PROBES SCENARIO] [--repeat N] [--budget-ms N] \
+     verified|phases|queries|image-queries|cold-probes|cold> [DIR|IMAGE] [PROBES SCENARIO] [--repeat N] [--budget-ms N] \
      [--fpk3 IMAGE | --fpk3-bytes IMAGE] [--page-cache-mib N] [--heap]"
         .to_owned()
 }
@@ -1305,6 +1423,12 @@ fn run() -> BenchResult<Value> {
             &directory,
             Path::new(args.get(2).ok_or_else(usage)?),
             args.get(3).ok_or_else(usage)?,
+            cache_mib,
+        ),
+        "image-queries" => image_queries_mode(
+            &directory,
+            Path::new(args.get(2).ok_or_else(usage)?),
+            Duration::from_millis(option("--budget-ms", 1000)?),
             cache_mib,
         ),
         "phases" => phases_mode(&directory, option("--repeat", 5)? as usize),

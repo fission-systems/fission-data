@@ -91,3 +91,8 @@ image into memory instead of reading pages on demand.
 `fpk3_cold_start.py` measures queries in a fresh process with the image not
 in the operating system's cache; see
 [`docs/FKB_PERF_06_COLD_START.md`](../docs/FKB_PERF_06_COLD_START.md).
+
+`fpk3_scale.py` measures images of growing size, written by the `scale_image`
+example of `rust/fission-kb`, and `relocation_masks.py` measures how many
+relocation masks the functions of real static libraries have; see
+[`docs/FKB_PERF_08_SCALE.md`](../docs/FKB_PERF_08_SCALE.md).

@@ -22,7 +22,18 @@
 //!   SHA-256, canonical parse, entity map), without the FPK2 half.
 //! - `verified DIR`: `VerifiedGeneration::load`.
 //! - `phases DIR [--repeat N]`: in-process time breakdown of the open path.
-//! - `queries DIR [--budget-ms N]`: warm query latency after one open.
+//! - `queries DIR [--budget-ms N] [--fpk3 IMAGE | --fpk3-bytes IMAGE]`: warm
+//!   query latency after one open. With `--fpk3`, the queries sampled from
+//!   `DIR` run against the FPK3 image of the same generation instead, as a
+//!   `PagedFile` source with the default page cache; with `--fpk3-bytes`, as
+//!   a `Bytes` source. `--page-cache-pages N` sets the `PagedFile` cache.
+//! - `open-fpk3 IMAGE`: open an FPK3 image as a `PagedFile` source.
+//! - `open-fpk3-bytes IMAGE`: read an FPK3 image into memory and open it as a
+//!   `Bytes` source.
+//!
+//! FPK3 images are opened `Lazy` with their root pinned, as a consumer does
+//! with the root from a verified release manifest; the bench takes the root
+//! from the image's own header.
 //!
 //! Memory modes accept `--heap` to also report live malloc bytes after the
 //! load, read with the macOS `heap` tool. Without a mode (plain
@@ -37,6 +48,7 @@ use std::time::{Duration, Instant};
 
 use fission_kb::canonical::{canonical_json, parse_canonical_json, sha256_hex};
 use fission_kb::fpk2::Fpk2Reader;
+use fission_kb::fpk3::reader::{Fpk3Reader, OpenOptions};
 use fission_kb::generation::{
     GenerationManifest, GenerationReader, ShardReader, VerifiedGeneration,
 };
@@ -49,6 +61,30 @@ type BenchResult<T> = Result<T, Box<dyn std::error::Error>>;
 
 const SAMPLE_SIZE: usize = 512;
 const MAX_CALLS_PER_QUERY: usize = 200_000;
+
+/// An FPK3 image opened `Lazy` with the root of its own header pinned.
+fn open_fpk3(
+    image: &Path,
+    in_memory: bool,
+    cache_pages: Option<usize>,
+) -> BenchResult<KnowledgeResolver> {
+    let header = {
+        use std::io::Read as _;
+        let mut header = [0; 128];
+        std::fs::File::open(image)?.read_exact(&mut header)?;
+        header
+    };
+    let mut options = OpenOptions::with_expected_root_hex(&sha256_hex(&header))?;
+    if let Some(pages) = cache_pages {
+        options.page_cache_pages = pages;
+    }
+    let reader = if in_memory {
+        Fpk3Reader::from_bytes(std::fs::read(image)?, &options)?
+    } else {
+        Fpk3Reader::open_file(image, &options)?
+    };
+    Ok(KnowledgeResolver::from_fpk3(reader))
+}
 
 /// Resident set size of this process in KiB, sampled with `ps`.
 fn rss_kib() -> Option<u64> {
@@ -136,7 +172,19 @@ fn memory_mode(mode: &str, directory: &Path, with_heap: bool) -> BenchResult<Val
             let resolver = KnowledgeResolver::open(directory)?;
             report.insert(
                 "entities".into(),
-                json!(resolver.generation().generation().entities().count()),
+                json!(resolver
+                    .generation()
+                    .map_or(0, |generation| generation.generation().entities().count())),
+            );
+            Box::new(resolver)
+        }
+        "open-fpk3" | "open-fpk3-bytes" => {
+            let resolver = open_fpk3(directory, mode == "open-fpk3-bytes", None)?;
+            let reader = resolver.fpk3().ok_or("an FPK3 resolver")?;
+            report.insert("entities".into(), json!(reader.entity_count()));
+            report.insert(
+                "page_verifications".into(),
+                json!(reader.page_verifications()),
             );
             Box::new(resolver)
         }
@@ -699,11 +747,37 @@ fn measure<T>(
     Ok(report)
 }
 
-fn queries_mode(directory: &Path, budget: Duration) -> BenchResult<Value> {
+fn queries_mode(
+    directory: &Path,
+    budget: Duration,
+    image: Option<(&Path, bool)>,
+    cache_pages: Option<usize>,
+) -> BenchResult<Value> {
     let started = Instant::now();
-    let resolver = KnowledgeResolver::open(directory)?;
-    let open_ms = ms(started.elapsed());
-    let generation = resolver.generation().generation();
+    let jsonl = KnowledgeResolver::open(directory)?;
+    let jsonl_open_ms = ms(started.elapsed());
+    let fpk3 = match image {
+        Some((image, in_memory)) => {
+            let started = Instant::now();
+            let resolver = open_fpk3(image, in_memory, cache_pages)?;
+            let backend = if in_memory {
+                "fpk3-bytes"
+            } else {
+                "fpk3-paged"
+            };
+            Some((resolver, ms(started.elapsed()), backend))
+        }
+        None => None,
+    };
+    // Queries are sampled from the generation and run on `resolver`.
+    let (resolver, open_ms, backend) = match &fpk3 {
+        Some((resolver, open_ms, backend)) => (resolver, *open_ms, *backend),
+        None => (&jsonl, jsonl_open_ms, "jsonl"),
+    };
+    let generation = jsonl
+        .generation()
+        .ok_or("the resolver was opened from a generation directory")?
+        .generation();
     // `ResolverIndex::build` is private; time the same loop over the same
     // entities (median of 5) to isolate the index-build share of open.
     let mut index_runs: Vec<f64> = (0..5)
@@ -976,6 +1050,7 @@ fn queries_mode(directory: &Path, budget: Duration) -> BenchResult<Value> {
 
     Ok(json!({
         "mode": "queries",
+        "backend": backend,
         "open_ms": open_ms,
         "index_build_equivalent_ms": index_build_ms,
         "budget_ms": ms(budget),
@@ -1010,8 +1085,9 @@ fn decode_hex(text: &str) -> BenchResult<Vec<u8>> {
 }
 
 fn usage() -> String {
-    "usage: read_path <noop|open|generation|shards|shards-jsonl-only|verified|phases|queries> \
-     [DIR] [--repeat N] [--budget-ms N] [--heap]"
+    "usage: read_path <noop|open|open-fpk3|open-fpk3-bytes|generation|shards|shards-jsonl-only|\
+     verified|phases|queries> [DIR|IMAGE] [--repeat N] [--budget-ms N] \
+     [--fpk3 IMAGE | --fpk3-bytes IMAGE] [--page-cache-pages N] [--heap]"
         .to_owned()
 }
 
@@ -1033,7 +1109,7 @@ fn run() -> BenchResult<Value> {
         return Ok(json!({
             "generation": directory,
             "phases": phases_mode(&directory, 3)?,
-            "queries": queries_mode(&directory, Duration::from_millis(200))?,
+            "queries": queries_mode(&directory, Duration::from_millis(200), None, None)?,
         }));
     };
     let option = |name: &str, default: u64| -> BenchResult<u64> {
@@ -1048,10 +1124,32 @@ fn run() -> BenchResult<Value> {
     let directory = PathBuf::from(args.get(1).ok_or_else(usage)?);
     match mode {
         "phases" => phases_mode(&directory, option("--repeat", 5)? as usize),
-        "queries" => queries_mode(
-            &directory,
-            Duration::from_millis(option("--budget-ms", 1000)?),
-        ),
+        "queries" => {
+            let image = |flag: &str| {
+                args.iter()
+                    .position(|arg| arg == flag)
+                    .map(|index| args.get(index + 1).map(PathBuf::from).ok_or_else(usage))
+                    .transpose()
+            };
+            let image = match (image("--fpk3")?, image("--fpk3-bytes")?) {
+                (Some(path), None) => Some((path, false)),
+                (None, Some(path)) => Some((path, true)),
+                (None, None) => None,
+                (Some(_), Some(_)) => return Err(usage().into()),
+            };
+            queries_mode(
+                &directory,
+                Duration::from_millis(option("--budget-ms", 1000)?),
+                image
+                    .as_ref()
+                    .map(|(path, in_memory)| (path.as_path(), *in_memory)),
+                if args.iter().any(|arg| arg == "--page-cache-pages") {
+                    Some(usize::try_from(option("--page-cache-pages", 0)?)?)
+                } else {
+                    None
+                },
+            )
+        }
         _ => memory_mode(mode, &directory, args.iter().any(|arg| arg == "--heap")),
     }
 }

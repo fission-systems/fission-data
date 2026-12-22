@@ -7,11 +7,15 @@
 
 use serde::Serialize;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+mod fpk3;
+
 use crate::byte_identification::ByteIdentificationIndex;
 use crate::error::{Error, Result};
+use crate::fpk3::reader::{Fpk3Reader, OpenOptions, ValidationState};
 use crate::generation::VerifiedGeneration;
 use crate::provenance::{KnowledgeClaimProvenance, KnowledgeProvenance};
 use crate::target::{parse_targets, ConsumerContext};
@@ -160,10 +164,147 @@ pub struct RuntimeObservation {
     pub provenance: KnowledgeProvenance,
 }
 
-/// Verified generation wrapper exposing Fission knowledge queries.
+/// Fission knowledge queries over a verified generation or an FPK3 image.
+///
+/// Both backends run the same query code and return identical results for
+/// the same generation (FPK3 spec, section 17).
 pub struct KnowledgeResolver {
+    backend: Backend,
+}
+
+enum Backend {
+    /// A generation directory loaded and cross-verified into memory.
+    Generation(Box<GenerationBackend>),
+    /// An FPK3 image, read on demand.
+    Fpk3(Box<fpk3::Fpk3Backend>),
+}
+
+struct GenerationBackend {
     generation: VerifiedGeneration,
     index: ResolverIndex,
+}
+
+type Ids<'a> = Cow<'a, [String]>;
+
+impl Backend {
+    fn entity(&self, entity_id: &str) -> Result<Option<Cow<'_, Value>>> {
+        match self {
+            Self::Generation(backend) => Ok(backend
+                .generation
+                .generation()
+                .entity(entity_id)
+                .map(Cow::Borrowed)),
+            Self::Fpk3(backend) => Ok(backend.entity(entity_id)?.map(Cow::Owned)),
+        }
+    }
+
+    fn generation_id(&self) -> &str {
+        match self {
+            Self::Generation(backend) => &backend.generation.generation().manifest().generation_id,
+            Self::Fpk3(backend) => backend.reader.generation_id(),
+        }
+    }
+
+    fn generation_manifest_sha256(&self) -> &str {
+        match self {
+            Self::Generation(backend) => backend.generation.generation().manifest_sha256(),
+            Self::Fpk3(backend) => backend.reader.generation_manifest_sha256(),
+        }
+    }
+
+    fn shard_manifest_sha256(&self, dataset_id: &str) -> Result<Option<String>> {
+        match self {
+            Self::Generation(backend) => Ok(backend
+                .generation
+                .shard(dataset_id)
+                .map(|shard| shard.manifest_sha256().to_owned())),
+            Self::Fpk3(backend) => backend.shard_manifest_sha256(dataset_id),
+        }
+    }
+
+    fn function_candidates(&self, fingerprint: &FunctionFingerprint) -> Result<Ids<'_>> {
+        match self {
+            Self::Generation(backend) => Ok(Cow::Borrowed(match fingerprint.size {
+                Some(size) => backend
+                    .index
+                    .function_impls_by_size
+                    .get(&size)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]),
+                None => &backend.index.function_impls,
+            })),
+            Self::Fpk3(backend) => backend.function_candidates(fingerprint).map(Cow::Owned),
+        }
+    }
+
+    /// Implementations matching `bytes`, sorted by entity id.
+    fn function_bytes(&self, bytes: &[u8]) -> Result<Vec<String>> {
+        match self {
+            Self::Generation(backend) => Ok(backend
+                .index
+                .function_bytes
+                .lookup(bytes)
+                .into_iter()
+                .map(str::to_owned)
+                .collect()),
+            Self::Fpk3(backend) => backend.function_bytes(bytes),
+        }
+    }
+
+    fn structural_by_name(&self, name: &str) -> Result<Ids<'_>> {
+        match self {
+            Self::Generation(backend) => Ok(borrowed(backend.index.structural_by_name.get(name))),
+            Self::Fpk3(backend) => backend.structural_by_name(name).map(Cow::Owned),
+        }
+    }
+
+    fn aggregate_structural_ids(&self) -> Result<Ids<'_>> {
+        match self {
+            Self::Generation(backend) => Ok(Cow::Borrowed(&backend.index.aggregate_structural_ids)),
+            Self::Fpk3(backend) => backend.aggregate_structural_ids().map(Cow::Owned),
+        }
+    }
+
+    fn layouts_by_type(&self, structural_id: &str) -> Result<Ids<'_>> {
+        match self {
+            Self::Generation(backend) => Ok(borrowed(
+                backend.index.layouts_by_type_ref.get(structural_id),
+            )),
+            Self::Fpk3(backend) => backend.layouts_by_type(structural_id).map(Cow::Owned),
+        }
+    }
+
+    fn semantic_by_symbol(&self, symbol: &str) -> Result<Ids<'_>> {
+        match self {
+            Self::Generation(backend) => Ok(borrowed(backend.index.semantic_by_symbol.get(symbol))),
+            Self::Fpk3(backend) => backend.semantic_by_symbol(symbol).map(Cow::Owned),
+        }
+    }
+
+    fn symbols_by_name(&self, name: &str) -> Result<Ids<'_>> {
+        match self {
+            Self::Generation(backend) => Ok(borrowed(backend.index.symbols_by_name.get(name))),
+            Self::Fpk3(backend) => backend.symbols_by_name(name).map(Cow::Owned),
+        }
+    }
+
+    fn toolchain_patterns(&self) -> Result<Ids<'_>> {
+        match self {
+            Self::Generation(backend) => Ok(Cow::Borrowed(&backend.index.toolchain_patterns)),
+            Self::Fpk3(backend) => backend.toolchain_patterns().map(Cow::Owned),
+        }
+    }
+
+    fn runtime_observations(&self) -> Result<Ids<'_>> {
+        match self {
+            Self::Generation(backend) => Ok(Cow::Borrowed(&backend.index.runtime_observations)),
+            Self::Fpk3(backend) => backend.runtime_observations().map(Cow::Owned),
+        }
+    }
+}
+
+fn borrowed(ids: Option<&Vec<String>>) -> Ids<'_> {
+    Cow::Borrowed(ids.map(Vec::as_slice).unwrap_or(&[]))
 }
 
 /// Entity-id indexes built once when the resolver opens a generation, so
@@ -418,18 +559,61 @@ impl KnowledgeResolver {
     pub fn open(directory: &Path) -> Result<Self> {
         let generation = VerifiedGeneration::load(directory)?;
         let index = ResolverIndex::build(&generation);
-        Ok(Self { generation, index })
+        Ok(Self {
+            backend: Backend::Generation(Box::new(GenerationBackend { generation, index })),
+        })
     }
 
+    /// Open an FPK3 image file, read on demand through a bounded cache of
+    /// verified pages.
+    pub fn open_fpk3(path: &Path, options: &OpenOptions) -> Result<Self> {
+        Ok(Self::from_fpk3(Fpk3Reader::open_file(path, options)?))
+    }
+
+    /// Query an opened FPK3 image.
     #[must_use]
-    pub fn generation(&self) -> &VerifiedGeneration {
-        &self.generation
+    pub fn from_fpk3(reader: Fpk3Reader) -> Self {
+        Self {
+            backend: Backend::Fpk3(Box::new(fpk3::Fpk3Backend { reader })),
+        }
     }
 
-    fn symbol_name(&self, symbol_ref: &str) -> Option<String> {
-        let entity = self.generation.generation().entity(symbol_ref)?;
-        let payload = entity.get("payload")?;
-        string_field(payload, "canonical_name").or_else(|| string_field(payload, "mangled"))
+    /// The verified generation, when the resolver was opened from a
+    /// generation directory.
+    #[must_use]
+    pub fn generation(&self) -> Option<&VerifiedGeneration> {
+        match &self.backend {
+            Backend::Generation(backend) => Some(&backend.generation),
+            Backend::Fpk3(_) => None,
+        }
+    }
+
+    /// The FPK3 image, when the resolver was opened from one.
+    #[must_use]
+    pub fn fpk3(&self) -> Option<&Fpk3Reader> {
+        match &self.backend {
+            Backend::Generation(_) => None,
+            Backend::Fpk3(backend) => Some(&backend.reader),
+        }
+    }
+
+    /// The validation state of an FPK3 image (spec section 8.4). Consumers
+    /// must not treat knowledge from an image below `ReleaseAuthenticated` as
+    /// analysis-usable unless the user opts in. `None` for a generation
+    /// directory, whose shards are verified against its own manifest.
+    #[must_use]
+    pub fn validation_state(&self) -> Option<ValidationState> {
+        self.fpk3().map(Fpk3Reader::validation_state)
+    }
+
+    fn symbol_name(&self, symbol_ref: &str) -> Result<Option<String>> {
+        let Some(entity) = self.backend.entity(symbol_ref)? else {
+            return Ok(None);
+        };
+        let Some(payload) = entity.get("payload") else {
+            return Ok(None);
+        };
+        Ok(string_field(payload, "canonical_name").or_else(|| string_field(payload, "mangled")))
     }
 
     fn knowledge_provenance(
@@ -438,8 +622,6 @@ impl KnowledgeResolver {
         context: &ConsumerContext,
         trust: &TrustDecision,
     ) -> Result<KnowledgeProvenance> {
-        let generation = self.generation.generation();
-        let manifest = generation.manifest();
         let entity_id = string_field(entity, "entity_id")
             .ok_or_else(|| Error::Generation("entity missing entity_id".into()))?;
         let record_id = string_field(entity, "record_id").unwrap_or_else(|| entity_id.clone());
@@ -474,10 +656,7 @@ impl KnowledgeResolver {
             // member claim attestation list is preserved as empty; never
             // borrow the merged entity's attestations from other claims.
             let attestation_refs = string_array(raw, "attestation_refs");
-            let shard_manifest_sha256 = self
-                .generation
-                .shard(&dataset_id)
-                .map(|shard| shard.manifest_sha256().to_owned());
+            let shard_manifest_sha256 = self.backend.shard_manifest_sha256(&dataset_id)?;
             claims.push(KnowledgeClaimProvenance {
                 dataset_id,
                 record_id,
@@ -492,10 +671,7 @@ impl KnowledgeResolver {
                 .or_else(|| string_array(entity, "dataset_ids").into_iter().next())
                 .unwrap_or_else(|| "<unknown>".into());
             claims.push(KnowledgeClaimProvenance {
-                shard_manifest_sha256: self
-                    .generation
-                    .shard(&dataset_id)
-                    .map(|shard| shard.manifest_sha256().to_owned()),
+                shard_manifest_sha256: self.backend.shard_manifest_sha256(&dataset_id)?,
                 dataset_id,
                 record_id: record_id.clone(),
                 claim_sha256: string_field(entity, "claim_sha256"),
@@ -531,8 +707,8 @@ impl KnowledgeResolver {
         build_refs.sort();
         build_refs.dedup();
         Ok(KnowledgeProvenance {
-            generation_id: manifest.generation_id.clone(),
-            generation_manifest_sha256: generation.manifest_sha256().to_owned(),
+            generation_id: self.backend.generation_id().to_owned(),
+            generation_manifest_sha256: self.backend.generation_manifest_sha256().to_owned(),
             entity_id,
             record_id,
             domain: string_field(entity, "domain"),
@@ -563,15 +739,19 @@ impl KnowledgeResolver {
         let code_sha = string_field(payload, "code_sha256");
         let normalized_sha = string_field(payload, "normalized_code_sha256");
         let symbol_ref = string_field(payload, "symbol_ref");
-        let symbol_name = symbol_ref.as_deref().and_then(|id| self.symbol_name(id));
+        let symbol_name = match symbol_ref.as_deref() {
+            Some(id) => self.symbol_name(id)?,
+            None => None,
+        };
         let instance_ref = string_field(payload, "instance_ref");
-        let definition_ref = instance_ref.as_deref().and_then(|instance_id| {
-            self.generation
-                .generation()
-                .entity(instance_id)
-                .and_then(|instance| instance.get("payload"))
-                .and_then(|instance_payload| string_field(instance_payload, "definition_ref"))
-        });
+        let definition_ref = match instance_ref.as_deref() {
+            Some(instance_id) => self.backend.entity(instance_id)?.and_then(|instance| {
+                instance
+                    .get("payload")
+                    .and_then(|instance_payload| string_field(instance_payload, "definition_ref"))
+            }),
+            None => None,
+        };
         let dataset_ids = string_array(entity, "dataset_ids");
         let dataset_id = dataset_ids
             .first()
@@ -616,18 +796,10 @@ impl KnowledgeResolver {
                 "function fingerprint needs at least one hash or symbol".into(),
             ));
         }
-        let candidate_ids: &[String] = match fingerprint.size {
-            Some(size) => self
-                .index
-                .function_impls_by_size
-                .get(&size)
-                .map(Vec::as_slice)
-                .unwrap_or(&[]),
-            None => &self.index.function_impls,
-        };
+        let candidate_ids = self.backend.function_candidates(fingerprint)?;
         let mut matches = Vec::new();
-        for entity_id in candidate_ids {
-            let Some(entity) = self.generation.generation().entity(entity_id) else {
+        for entity_id in candidate_ids.iter() {
+            let Some(entity) = self.backend.entity(entity_id)? else {
                 continue;
             };
             let Some(payload) = entity.get("payload") else {
@@ -656,7 +828,10 @@ impl KnowledgeResolver {
                 continue;
             }
             let symbol_ref = string_field(payload, "symbol_ref");
-            let symbol_name = symbol_ref.as_deref().and_then(|id| self.symbol_name(id));
+            let symbol_name = match symbol_ref.as_deref() {
+                Some(id) if fingerprint.symbol.is_some() => self.symbol_name(id)?,
+                _ => None,
+            };
             if let Some(symbol) = fingerprint.symbol.as_deref() {
                 let matches_symbol =
                     symbol_name.as_deref() == Some(symbol) || symbol_ref.as_deref() == Some(symbol);
@@ -668,7 +843,7 @@ impl KnowledgeResolver {
             {
                 continue;
             }
-            if let Some(candidate) = self.function_match_for_entity(entity, payload, context)? {
+            if let Some(candidate) = self.function_match_for_entity(&entity, payload, context)? {
                 matches.push(candidate);
             }
         }
@@ -691,14 +866,14 @@ impl KnowledgeResolver {
     ) -> Result<Vec<FunctionMatch>> {
         let mut matches = Vec::new();
         // Entity ids come back sorted, so matches are in entity-id order.
-        for entity_id in self.index.function_bytes.lookup(bytes) {
-            let Some(entity) = self.generation.generation().entity(entity_id) else {
+        for entity_id in self.backend.function_bytes(bytes)? {
+            let Some(entity) = self.backend.entity(&entity_id)? else {
                 continue;
             };
             let Some(payload) = entity.get("payload") else {
                 continue;
             };
-            if let Some(candidate) = self.function_match_for_entity(entity, payload, context)? {
+            if let Some(candidate) = self.function_match_for_entity(&entity, payload, context)? {
                 matches.push(candidate);
             }
         }
@@ -712,16 +887,10 @@ impl KnowledgeResolver {
         name: &str,
         context: &ConsumerContext,
     ) -> Result<Option<TypeResolution>> {
-        let Some(structural_id) = self
-            .index
-            .structural_by_name
-            .get(name)
-            .and_then(|ids| ids.first())
-            .cloned()
-        else {
+        let Some(structural_id) = self.backend.structural_by_name(name)?.first().cloned() else {
             return Ok(None);
         };
-        let Some(structural) = self.generation.generation().entity(&structural_id).cloned() else {
+        let Some(structural) = self.backend.entity(&structural_id)?.map(Cow::into_owned) else {
             return Ok(None);
         };
         let names = structural
@@ -747,16 +916,12 @@ impl KnowledgeResolver {
         let structural_provenance =
             self.knowledge_provenance(structural, context, &structural_trust)?;
         let mut layouts = Vec::new();
-        let layout_ids = self
-            .index
-            .layouts_by_type_ref
-            .get(structural_id)
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        for entity_id in layout_ids {
-            let Some(entity) = self.generation.generation().entity(entity_id) else {
+        let layout_ids = self.backend.layouts_by_type(structural_id)?;
+        for entity_id in layout_ids.iter() {
+            let Some(entity) = self.backend.entity(entity_id)? else {
                 continue;
             };
+            let entity: &Value = &entity;
             let Some(layout_payload) = entity.get("payload") else {
                 continue;
             };
@@ -822,9 +987,8 @@ impl KnowledgeResolver {
     /// Resolve all struct/union aggregate types with target-applicable layouts.
     pub fn resolve_aggregates(&self, context: &ConsumerContext) -> Result<Vec<TypeResolution>> {
         let mut resolutions = Vec::new();
-        for structural_id in &self.index.aggregate_structural_ids {
-            let Some(structural) = self.generation.generation().entity(structural_id).cloned()
-            else {
+        for structural_id in self.backend.aggregate_structural_ids()?.iter() {
+            let Some(structural) = self.backend.entity(structural_id)?.map(Cow::into_owned) else {
                 continue;
             };
             let names = structural
@@ -877,13 +1041,11 @@ impl KnowledgeResolver {
         symbol: &str,
         context: &ConsumerContext,
     ) -> Result<Option<SemanticResolution>> {
-        let Some(ids) = self.index.semantic_by_symbol.get(symbol) else {
-            return Ok(None);
-        };
-        for entity_id in ids {
-            let Some(entity) = self.generation.generation().entity(entity_id) else {
+        for entity_id in self.backend.semantic_by_symbol(symbol)?.iter() {
+            let Some(entity) = self.backend.entity(entity_id)? else {
                 continue;
             };
+            let entity: &Value = &entity;
             if !entity_matches_targets(entity, context)? {
                 continue;
             }
@@ -938,10 +1100,11 @@ impl KnowledgeResolver {
     ) -> Result<Vec<ToolchainDetection>> {
         let strings = section_strings(bytes);
         let mut detections = Vec::new();
-        for pattern_id in &self.index.toolchain_patterns {
-            let Some(pattern) = self.generation.generation().entity(pattern_id) else {
+        for pattern_id in self.backend.toolchain_patterns()?.iter() {
+            let Some(pattern) = self.backend.entity(pattern_id)? else {
                 continue;
             };
+            let pattern: &Value = &pattern;
             if !entity_matches_targets(pattern, context)? {
                 continue;
             }
@@ -966,7 +1129,7 @@ impl KnowledgeResolver {
                 continue;
             }
             for target in string_array(payload, "targets") {
-                let Some(compiler) = self.generation.generation().entity(&target) else {
+                let Some(compiler) = self.backend.entity(&target)? else {
                     continue;
                 };
                 if compiler.get("record_kind").and_then(Value::as_str) != Some("compiler") {
@@ -997,13 +1160,11 @@ impl KnowledgeResolver {
         symbol: &str,
         context: &ConsumerContext,
     ) -> Result<Option<LibraryMembership>> {
-        let Some(ids) = self.index.symbols_by_name.get(symbol) else {
-            return Ok(None);
-        };
-        for symbol_id in ids {
-            let Some(entity) = self.generation.generation().entity(symbol_id) else {
+        for symbol_id in self.backend.symbols_by_name(symbol)?.iter() {
+            let Some(entity) = self.backend.entity(symbol_id)? else {
                 continue;
             };
+            let entity: &Value = &entity;
             if !entity_matches_targets(entity, context)? {
                 continue;
             }
@@ -1016,7 +1177,7 @@ impl KnowledgeResolver {
             let Some(library_id) = library_id else {
                 continue;
             };
-            let Some(library) = self.generation.generation().entity(&library_id) else {
+            let Some(library) = self.backend.entity(&library_id)? else {
                 continue;
             };
             let library_payload = library.get("payload").cloned().unwrap_or(Value::Null);
@@ -1045,10 +1206,11 @@ impl KnowledgeResolver {
         context: &ConsumerContext,
     ) -> Result<Vec<RuntimeObservation>> {
         let mut observations = Vec::new();
-        for entity_id in &self.index.runtime_observations {
-            let Some(entity) = self.generation.generation().entity(entity_id) else {
+        for entity_id in self.backend.runtime_observations()?.iter() {
+            let Some(entity) = self.backend.entity(entity_id)? else {
                 continue;
             };
+            let entity: &Value = &entity;
             if !entity_matches_targets(entity, context)? {
                 continue;
             }

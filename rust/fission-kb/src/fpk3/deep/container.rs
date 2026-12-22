@@ -141,10 +141,37 @@ impl<'a> Container<'a> {
     }
 }
 
-/// Run spec section 8.2 steps 1-4 and the `Full` page pass: header, root
-/// digest, directory digest and rules, page table digest, every page digest.
-pub(crate) fn open<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Container<'a>> {
-    let header = slice_at(bytes, 0, spec::HEADER_SIZE, "header")?;
+/// A checked FPK3 header (spec section 2.1).
+#[derive(Debug, Clone)]
+pub(crate) struct Header {
+    pub(crate) root: [u8; 32],
+    pub(crate) segment_count: u32,
+    pub(crate) page_size: u32,
+    pub(crate) total_file_size: u64,
+    pub(crate) entity_count: u64,
+    pub(crate) directory_sha256: [u8; 32],
+    pub(crate) page_table_sha256: [u8; 32],
+}
+
+impl Header {
+    /// End of the directory extent, which is where the first segment starts.
+    pub(crate) fn directory_end(&self) -> Result<u64> {
+        let directory_len = u64::from(self.segment_count)
+            .checked_mul(spec::DIRECTORY_ENTRY_SIZE)
+            .ok_or(Fpk3Error::Overflow { what: "directory" })?;
+        let entries_end = spec::HEADER_SIZE
+            .checked_add(directory_len)
+            .ok_or(Fpk3Error::Overflow { what: "directory" })?;
+        round_up(entries_end, u64::from(self.page_size)).ok_or(Fpk3Error::Overflow {
+            what: "directory extent",
+        })
+    }
+}
+
+/// Spec section 8.2 step 1 and the root digest of step 2: check the 128
+/// header bytes of a file that is `actual_len` bytes long.
+pub(crate) fn parse_header(header: &[u8], actual_len: u64, limits: &Limits) -> Result<Header> {
+    let header = slice_at(header, 0, spec::HEADER_SIZE, "header")?;
     let mut magic = [0_u8; 4];
     magic.copy_from_slice(header.get(0..4).unwrap_or(&[0; 4]));
     if magic != spec::MAGIC {
@@ -214,13 +241,10 @@ pub(crate) fn open<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Container<'a>
             value: total_file_size,
         });
     }
-    let actual = u64::try_from(bytes.len()).map_err(|_| Fpk3Error::Overflow {
-        what: "file length",
-    })?;
-    if total_file_size != actual {
+    if total_file_size != actual_len {
         return Err(Fpk3Error::FileSizeMismatch {
             header: total_file_size,
-            actual,
+            actual: actual_len,
         });
     }
     let entity_count = le_u64(header, 32);
@@ -230,44 +254,55 @@ pub(crate) fn open<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Container<'a>
             value: entity_count,
         });
     }
-    let directory_sha256 = digest_at(header, 40);
-    let page_table_sha256 = digest_at(header, 72);
     require_zero(header.get(104..128).unwrap_or(&[]), 104, "header reserved")?;
-    let root = sha256(header);
+    Ok(Header {
+        root: sha256(header),
+        segment_count,
+        page_size,
+        total_file_size,
+        entity_count,
+        directory_sha256: digest_at(header, 40),
+        page_table_sha256: digest_at(header, 72),
+    })
+}
 
-    // Directory extent: entries, then zero padding to the next page boundary.
-    let directory_len = u64::from(segment_count)
-        .checked_mul(spec::DIRECTORY_ENTRY_SIZE)
-        .ok_or(Fpk3Error::Overflow { what: "directory" })?;
-    let entries_end = spec::HEADER_SIZE
-        .checked_add(directory_len)
-        .ok_or(Fpk3Error::Overflow { what: "directory" })?;
-    let directory_end = round_up(entries_end, page).ok_or(Fpk3Error::Overflow {
-        what: "directory extent",
+/// Spec section 8.2 step 3: check the directory extent (the bytes from the
+/// end of the header to the first segment) against the header and parse it.
+pub(crate) fn parse_directory_extent(extent: &[u8], header: &Header) -> Result<Vec<Segment>> {
+    if sha256(extent) != header.directory_sha256 {
+        return Err(Fpk3Error::DirectoryDigestMismatch);
+    }
+    let directory_end = header.directory_end()?;
+    let directory_len = u64::from(header.segment_count) * spec::DIRECTORY_ENTRY_SIZE;
+    let entries = slice_at(extent, 0, directory_len, "directory")?;
+    require_zero(
+        extent.get(entries.len()..).unwrap_or(&[]),
+        spec::HEADER_SIZE + directory_len,
+        "directory padding",
+    )?;
+    parse_directory(
+        entries,
+        u64::from(header.page_size),
+        directory_end,
+        header.total_file_size,
+    )
+}
+
+/// Run spec section 8.2 steps 1-4 and the `Full` page pass: header, root
+/// digest, directory digest and rules, page table digest, every page digest.
+pub(crate) fn open<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Container<'a>> {
+    let actual = u64::try_from(bytes.len()).map_err(|_| Fpk3Error::Overflow {
+        what: "file length",
     })?;
+    let header = parse_header(bytes, actual, limits)?;
+    let directory_end = header.directory_end()?;
     let directory_extent = slice_at(
         bytes,
         spec::HEADER_SIZE,
         directory_end - spec::HEADER_SIZE,
         "directory extent",
     )?;
-    if sha256(directory_extent) != directory_sha256 {
-        return Err(Fpk3Error::DirectoryDigestMismatch);
-    }
-    let entries = directory_extent
-        .get(..usize::try_from(directory_len).unwrap_or(usize::MAX))
-        .ok_or(Fpk3Error::Truncated {
-            what: "directory",
-            needed: entries_end,
-            available: actual,
-        })?;
-    require_zero(
-        directory_extent.get(entries.len()..).unwrap_or(&[]),
-        entries_end,
-        "directory padding",
-    )?;
-
-    let segments = parse_directory(entries, page, directory_end, total_file_size)?;
+    let segments = parse_directory_extent(directory_extent, &header)?;
     let total_pages = segments
         .iter()
         .try_fold(0_u64, |sum, segment| sum.checked_add(segment.page_count))
@@ -275,13 +310,18 @@ pub(crate) fn open<'a>(bytes: &'a [u8], limits: &Limits) -> Result<Container<'a>
 
     let container = Container {
         bytes,
-        root,
-        page_size,
-        entity_count,
+        root: header.root,
+        page_size: header.page_size,
+        entity_count: header.entity_count,
         total_pages,
         segments,
     };
-    verify_pages(&container, page, &page_table_sha256, limits)?;
+    verify_pages(
+        &container,
+        u64::from(header.page_size),
+        &header.page_table_sha256,
+        limits,
+    )?;
     Ok(container)
 }
 

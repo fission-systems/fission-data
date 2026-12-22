@@ -119,6 +119,11 @@ pub enum Fpk3Error {
     Generation { detail: String },
     /// A generation file could not be read.
     Io { path: String, detail: String },
+    /// The root digest differs from the root the caller expected, for
+    /// example the one pinned by a release manifest (spec section 8.2).
+    RootMismatch { expected: String, actual: String },
+    /// The caller's expected root is not 64 lowercase hex characters.
+    InvalidExpectedRoot { value: String },
 }
 
 impl fmt::Display for Fpk3Error {
@@ -241,6 +246,13 @@ impl fmt::Display for Fpk3Error {
             }
             Self::Generation { detail } => write!(f, "generation verification failed: {detail}"),
             Self::Io { path, detail } => write!(f, "cannot read {path}: {detail}"),
+            Self::RootMismatch { expected, actual } => {
+                write!(f, "root digest {actual} differs from the expected {expected}")
+            }
+            Self::InvalidExpectedRoot { value } => write!(
+                f,
+                "expected root {value:?} is not 64 lowercase hex characters"
+            ),
         }
     }
 }

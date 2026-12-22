@@ -43,7 +43,8 @@ FPK3 runtime images (`docs/FPK3_SPEC.md`, FKB-PERF-04) live in `src/fpk3/`:
   hand-built golden image and corruption tests are in `tests/fpk3_deep.rs`,
   and the `cargo-fuzz` target and its committed seeds are in `fuzz/`.
 - the reader (`src/fpk3/reader/`, FKB-PERF-05), with an in-memory `Bytes`
-  source and a `PagedFile` source that verifies each page before caching it.
+  source and a `PagedFile` source that reads ahead and verifies each page
+  before its first use.
   `KnowledgeResolver::open_fpk3` answers the same queries as
   `KnowledgeResolver::open` from the image's hot segments; with a pinned root
   the state is `ReleaseAuthenticated`, otherwise the image is `Deep`-validated
@@ -68,4 +69,5 @@ zlib generation; `benchmarks/fkb_read_path.py` drives the full per-process
 memory and latency measurements described in
 `docs/FKB_PERFORMANCE_BASELINE.md`. The `open-fpk3` and `open-fpk3-bytes`
 modes, and `queries --fpk3 IMAGE` or `--fpk3-bytes IMAGE` (with
-`--page-cache-mib N`), measure the FPK3 reader.
+`--page-cache-mib N`), measure the FPK3 reader. `cold-probes` and `cold` serve
+`benchmarks/fpk3_cold_start.py`, which measures queries from a cold start.

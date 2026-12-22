@@ -73,8 +73,9 @@ pub struct OpenOptions {
     /// Verification mode when `expected_root` is set.
     pub mode: VerificationMode,
     pub limits: Limits,
-    /// Memory budget of the verified-page cache of a `PagedFile` source, in
-    /// bytes, rounded up to whole pages. Zero disables caching: every read
+    /// Memory budget of the page cache of a `PagedFile` source, in bytes,
+    /// rounded up to whole pages. Pages are read ahead of queries while the
+    /// cache has room. Zero disables both: every read goes to the file and
     /// verifies its pages again.
     pub page_cache_bytes: u64,
 }
@@ -187,7 +188,7 @@ impl Fpk3Reader {
         let file = File::open(path).map_err(io)?;
         let len = file.metadata().map_err(io)?.len();
         Self::open(
-            Pages::from_file(file, label, options.page_cache_bytes),
+            Pages::from_file(file, label, len, options.page_cache_bytes)?,
             len,
             options,
         )
@@ -254,7 +255,7 @@ impl Fpk3Reader {
                 digest
             })
             .collect();
-        pages.set_page_table(page, digests);
+        pages.set_page_table(page, digests, &segment_list);
         if state == ValidationState::StructurallyValid {
             // `Deep` just checked every page of these very bytes.
             pages.mark_all_verified();
@@ -381,5 +382,13 @@ impl Fpk3Reader {
     #[must_use]
     pub fn page_verifications(&self) -> u64 {
         self.pages.verifications()
+    }
+
+    /// Number of reads a `PagedFile` source issued since open, open
+    /// included. From a cold disk this, not the bytes read, sets the time a
+    /// query takes.
+    #[must_use]
+    pub fn disk_reads(&self) -> u64 {
+        self.pages.disk_reads()
     }
 }

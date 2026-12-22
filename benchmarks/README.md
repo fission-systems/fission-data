@@ -87,3 +87,7 @@ cargo bench --bench read_path -- queries GENERATION_DIR --fpk3 IMAGE \
 Each `open-fpk3` run measures one open in a fresh process, so repeat the
 command for a median. `open-fpk3-bytes` and `--fpk3-bytes` read the whole
 image into memory instead of reading pages on demand.
+
+`fpk3_cold_start.py` measures queries in a fresh process with the image not
+in the operating system's cache; see
+[`docs/FKB_PERF_06_COLD_START.md`](../docs/FKB_PERF_06_COLD_START.md).

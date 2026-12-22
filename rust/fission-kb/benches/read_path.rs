@@ -27,6 +27,10 @@
 //!   `DIR` run against the FPK3 image of the same generation instead, as a
 //!   `PagedFile` source with the default page cache; with `--fpk3-bytes`, as
 //!   a `Bytes` source. `--page-cache-mib N` sets the `PagedFile` cache.
+//! - `cold-probes DIR` prints query inputs, and `cold IMAGE PROBES SCENARIO`
+//!   opens the image in this process and runs them once each. Scenarios:
+//!   `open`, `functions`, `misses`, `types`, `prototypes`, `aggregates` and
+//!   `session`. `benchmarks/fpk3_cold_start.py` drives them.
 //! - `open-fpk3 IMAGE`: open an FPK3 image as a `PagedFile` source.
 //! - `open-fpk3-bytes IMAGE`: read an FPK3 image into memory and open it as a
 //!   `Bytes` source.
@@ -1074,6 +1078,174 @@ fn queries_mode(
     }))
 }
 
+/// Distinct query inputs for `cold`, drawn from a loaded generation.
+///
+/// They are written to a file first, so that a cold process only opens the
+/// image and never touches the generation.
+fn cold_probes_mode(directory: &Path) -> BenchResult<Value> {
+    let resolver = KnowledgeResolver::open(directory)?;
+    let generation = resolver
+        .generation()
+        .ok_or("a generation directory")?
+        .generation();
+    let mut target = Value::Null;
+    let (mut functions, mut types, mut prototypes) = (Vec::new(), Vec::new(), Vec::new());
+    for (_, entity) in generation.entities() {
+        let payload = &entity["payload"];
+        match (entity["domain"].as_str(), entity["record_kind"].as_str()) {
+            (Some("function"), Some("implementation")) => {
+                target = entity["applicability"]["targets"][0].clone();
+                functions.push(json!({
+                    "code_sha256": payload["code_sha256"],
+                    "normalized_code_sha256": payload["normalized_code_sha256"],
+                    "size": payload["size"],
+                }));
+            }
+            (Some("type"), Some("structural")) => {
+                let names = if payload["kind"] == "prototype" {
+                    &mut prototypes
+                } else {
+                    &mut types
+                };
+                names.push(payload["qualified_name"].clone());
+            }
+            _ => {}
+        }
+    }
+    let mut rng = Rng(0x9E37_79B9_7F4A_7C15);
+    let mut shuffled = |mut items: Vec<Value>| {
+        for index in (1..items.len()).rev() {
+            items.swap(index, rng.below(index + 1));
+        }
+        items.truncate(1000);
+        items
+    };
+    Ok(json!({
+        "target": target,
+        "functions": shuffled(functions),
+        "types": shuffled(types),
+        "prototypes": shuffled(prototypes),
+    }))
+}
+
+/// One scenario in this fresh process: open the image, then run distinct
+/// queries, recording the time since start at the 1st, 10th, 100th, ... one.
+///
+/// Whether the disk is cold is up to the caller; see
+/// `benchmarks/fpk3_cold_start.py`.
+fn cold_mode(
+    image: &Path,
+    probes: &Path,
+    scenario: &str,
+    cache_mib: Option<u64>,
+) -> BenchResult<Value> {
+    let probes: Value = serde_json::from_slice(&std::fs::read(probes)?)?;
+    let context = ConsumerContext::new("c", TargetContext::from_value(&probes["target"])?);
+    let list = |name: &str| probes[name].as_array().cloned().unwrap_or_default();
+    let fingerprints: Vec<FunctionFingerprint> = list("functions")
+        .iter()
+        .map(|function| FunctionFingerprint {
+            code_sha256: function["code_sha256"].as_str().map(str::to_owned),
+            normalized_code_sha256: function["normalized_code_sha256"]
+                .as_str()
+                .map(str::to_owned),
+            size: function["size"].as_u64(),
+            symbol: None,
+        })
+        .collect();
+    let mut rng = Rng(0x2545_F491_4F6C_DD1D);
+    // Bytes that no implementation has, at sizes that some have.
+    let misses: Vec<Vec<u8>> = fingerprints
+        .iter()
+        .map(|function| rng.bytes(function.size.unwrap_or(16) as usize))
+        .collect();
+    let names: Vec<String> = list(if scenario == "prototypes" {
+        "prototypes"
+    } else {
+        "types"
+    })
+    .iter()
+    .filter_map(Value::as_str)
+    .map(str::to_owned)
+    .collect();
+
+    let started = Instant::now();
+    let resolver = open_fpk3(image, false, cache_mib)?;
+    let open_ms = ms(started.elapsed());
+    let mut checkpoints = Map::new();
+    let mut mark = |done: usize, last: bool| {
+        if last || [1, 10, 100].contains(&done) {
+            checkpoints.insert(done.to_string(), json!(ms(started.elapsed())));
+        }
+    };
+    let queries = match scenario {
+        "open" => 0,
+        "functions" => {
+            for (index, fingerprint) in fingerprints.iter().enumerate() {
+                if resolver
+                    .identify_function(fingerprint, &context)?
+                    .is_empty()
+                {
+                    return Err("a function probe did not match".into());
+                }
+                mark(index + 1, index + 1 == fingerprints.len());
+            }
+            fingerprints.len()
+        }
+        "misses" => {
+            for (index, bytes) in misses.iter().enumerate() {
+                black_box(resolver.identify_function_bytes(bytes, &context)?);
+                mark(index + 1, index + 1 == misses.len());
+            }
+            misses.len()
+        }
+        "types" | "prototypes" => {
+            for (index, name) in names.iter().enumerate() {
+                if resolver.resolve_type(name, &context)?.is_none() {
+                    return Err("a type probe did not match".into());
+                }
+                mark(index + 1, index + 1 == names.len());
+            }
+            names.len()
+        }
+        "aggregates" => {
+            black_box(resolver.resolve_aggregates(&context)?);
+            mark(1, true);
+            1
+        }
+        // What a decompiler does with one binary: look every function up,
+        // find a tenth of them, type those, and load the aggregates.
+        "session" => {
+            black_box(resolver.resolve_aggregates(&context)?);
+            for (index, bytes) in misses.iter().enumerate() {
+                black_box(resolver.identify_function_bytes(bytes, &context)?);
+                if index % 10 == 0 {
+                    for found in resolver.identify_function(&fingerprints[index], &context)? {
+                        if let Some(name) = found.symbol_name.as_deref() {
+                            black_box(resolver.resolve_prototype(name, &context)?);
+                        }
+                    }
+                }
+            }
+            mark(1, true);
+            1
+        }
+        _ => return Err(usage().into()),
+    };
+    let total_ms = ms(started.elapsed());
+    Ok(json!({
+        "mode": "cold",
+        "scenario": scenario,
+        "open_ms": open_ms,
+        "queries": queries,
+        "elapsed_ms_after": checkpoints,
+        "total_ms": total_ms,
+        "page_verifications": resolver.fpk3().map(Fpk3Reader::page_verifications),
+        "disk_reads": resolver.fpk3().map(Fpk3Reader::disk_reads),
+        "rss_kib": rss_kib(),
+    }))
+}
+
 fn decode_hex(text: &str) -> BenchResult<Vec<u8>> {
     if text.len() % 2 != 0 {
         return Err("odd hex length".into());
@@ -1086,7 +1258,7 @@ fn decode_hex(text: &str) -> BenchResult<Vec<u8>> {
 
 fn usage() -> String {
     "usage: read_path <noop|open|open-fpk3|open-fpk3-bytes|generation|shards|shards-jsonl-only|\
-     verified|phases|queries> [DIR|IMAGE] [--repeat N] [--budget-ms N] \
+     verified|phases|queries|cold-probes|cold> [DIR|IMAGE] [PROBES SCENARIO] [--repeat N] [--budget-ms N] \
      [--fpk3 IMAGE | --fpk3-bytes IMAGE] [--page-cache-mib N] [--heap]"
         .to_owned()
 }
@@ -1122,7 +1294,19 @@ fn run() -> BenchResult<Value> {
         return memory_mode(mode, Path::new("."), args.iter().any(|arg| arg == "--heap"));
     }
     let directory = PathBuf::from(args.get(1).ok_or_else(usage)?);
+    let cache_mib = if args.iter().any(|arg| arg == "--page-cache-mib") {
+        Some(option("--page-cache-mib", 0)?)
+    } else {
+        None
+    };
     match mode {
+        "cold-probes" => cold_probes_mode(&directory),
+        "cold" => cold_mode(
+            &directory,
+            Path::new(args.get(2).ok_or_else(usage)?),
+            args.get(3).ok_or_else(usage)?,
+            cache_mib,
+        ),
         "phases" => phases_mode(&directory, option("--repeat", 5)? as usize),
         "queries" => {
             let image = |flag: &str| {
@@ -1143,11 +1327,7 @@ fn run() -> BenchResult<Value> {
                 image
                     .as_ref()
                     .map(|(path, in_memory)| (path.as_path(), *in_memory)),
-                if args.iter().any(|arg| arg == "--page-cache-mib") {
-                    Some(option("--page-cache-mib", 0)?)
-                } else {
-                    None
-                },
+                cache_mib,
             )
         }
         _ => memory_mode(mode, &directory, args.iter().any(|arg| arg == "--heap")),

@@ -260,3 +260,47 @@ fn a_file_that_changed_length_is_rejected() {
     );
     std::fs::remove_file(&path).unwrap();
 }
+
+#[test]
+fn a_cold_paged_file_reads_many_pages_per_disk_read() {
+    let (bytes, _) = image();
+    let path = temporary_file("cold", bytes);
+    let reader = Fpk3Reader::open_file(&path, &pinned()).unwrap();
+    assert!(reader.disk_reads() <= 3, "{} to open", reader.disk_reads());
+
+    let resolver = KnowledgeResolver::from_fpk3(reader);
+    resolver.resolve_aggregates(&context()).unwrap();
+    let reader = resolver.fpk3().unwrap();
+    let (pages, reads) = (reader.page_verifications(), reader.disk_reads());
+    assert!(
+        reads * 4 < pages,
+        "{reads} disk reads for {pages} verified pages"
+    );
+    std::fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn read_ahead_pages_are_verified_before_they_are_used() {
+    // Corrupt all of ENTITIES. Whatever is read ahead of the queries, a page
+    // of it must fail the query that uses it and no other.
+    let (bytes, _) = image();
+    let (offset, len, _) = segment(bytes, ENTITIES);
+    let mut corrupt = bytes.clone();
+    for byte in &mut corrupt[offset..offset + len] {
+        *byte = !*byte;
+    }
+    let path = temporary_file("read-ahead", &corrupt);
+    let resolver = KnowledgeResolver::open_fpk3(&path, &pinned()).unwrap();
+    assert!(resolver
+        .resolve_type("no such type", &context())
+        .unwrap()
+        .is_none());
+    for _ in 0..2 {
+        let error = resolver.resolve_type("z_stream", &context()).unwrap_err();
+        assert!(
+            matches!(error, Error::Fpk3(Fpk3Error::PageDigestMismatch { .. })),
+            "{error}"
+        );
+    }
+    std::fs::remove_file(path).unwrap();
+}

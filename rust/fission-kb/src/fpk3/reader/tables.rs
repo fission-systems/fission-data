@@ -1,0 +1,582 @@
+//! Checked accessors over the pools and tables (spec sections 5 to 13).
+//!
+//! An image opened with a pinned root is not re-validated structurally, so
+//! every index, offset and length read from it is bounds-checked here and
+//! every violation is an [`Fpk3Error`].
+
+use std::cmp::Ordering;
+
+use crate::fpk3::deep::container::Segment;
+use crate::fpk3::deep::spec::NONE;
+use crate::fpk3::deep::Fpk3Error;
+
+use super::source::ReadSpan;
+use super::Fpk3Reader;
+
+type Result<T> = std::result::Result<T, Fpk3Error>;
+
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut text = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        text.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        text.push(char::from(DIGITS[usize::from(byte & 15)]));
+    }
+    text
+}
+
+/// 64 lowercase hex characters to a digest; anything else is `None`.
+pub(crate) fn parse_digest_hex(text: &str) -> Option<[u8; 32]> {
+    let bytes = text.as_bytes();
+    if bytes.len() != 64 {
+        return None;
+    }
+    let nibble = |byte: u8| match byte {
+        b'0'..=b'9' => Some(byte - b'0'),
+        b'a'..=b'f' => Some(byte - b'a' + 10),
+        _ => None,
+    };
+    let mut digest = [0; 32];
+    for (index, pair) in bytes.chunks_exact(2).enumerate() {
+        digest[index] = nibble(pair[0])? << 4 | nibble(pair[1])?;
+    }
+    Some(digest)
+}
+
+fn word(bytes: &[u8], at: usize) -> u32 {
+    let mut word = [0; 4];
+    word.copy_from_slice(bytes.get(at..at + 4).unwrap_or(&[0; 4]));
+    u32::from_le_bytes(word)
+}
+
+fn dword(bytes: &[u8], at: usize) -> u64 {
+    let mut word = [0; 8];
+    word.copy_from_slice(bytes.get(at..at + 8).unwrap_or(&[0; 8]));
+    u64::from_le_bytes(word)
+}
+
+/// `Some(value)` unless `value` is `NONE`.
+pub(crate) fn present(value: u32) -> Option<u32> {
+    (value != NONE).then_some(value)
+}
+
+fn out_of_range(segment: &'static str, field: &'static str, value: u32, limit: u64) -> Fpk3Error {
+    Fpk3Error::ReferenceOutOfRange {
+        segment,
+        row: u64::from(value),
+        field,
+        value,
+        limit,
+    }
+}
+
+/// An `ENTITIES` row (spec section 6.1).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct EntityRow {
+    pub(crate) reference: u32,
+    pub(crate) domain: u8,
+    pub(crate) record_kind: u8,
+    pub(crate) sharing: u8,
+    pub(crate) flags: u8,
+    pub(crate) language: u32,
+    pub(crate) library_ref: u32,
+    pub(crate) applicability: u32,
+    pub(crate) applicability_scopes: u32,
+    pub(crate) trust: u32,
+    pub(crate) dataset_ids: u32,
+    pub(crate) content_sha256: u32,
+    pub(crate) claim_sha256: u32,
+    pub(crate) record_sha256: u32,
+    pub(crate) evidence_refs: u32,
+    pub(crate) attestation_refs: u32,
+    pub(crate) legacy_ids: u32,
+    pub(crate) schema: u32,
+    pub(crate) record_id: u32,
+    pub(crate) dataset_id: u32,
+    pub(crate) claims: u32,
+}
+
+/// A `FUNCTION_IMPLS` row (spec section 10.1); only the fields queries use.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct FunctionImpl {
+    pub(crate) entity: u32,
+    pub(crate) size: u32,
+}
+
+/// A `MASK_GROUPS` row (spec section 10.2).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct MaskGroup {
+    pub(crate) intervals_start: u32,
+    pub(crate) intervals_count: u32,
+    pub(crate) members_start: u32,
+    pub(crate) members_count: u32,
+}
+
+impl Fpk3Reader {
+    /// Row `index` of a row table.
+    fn row(
+        &self,
+        segment: &Segment,
+        name: &'static str,
+        size: u64,
+        index: u32,
+    ) -> Result<ReadSpan<'_>> {
+        if u64::from(index) >= segment.row_count {
+            return Err(out_of_range(name, "row", index, segment.row_count));
+        }
+        self.pages.read(segment, u64::from(index) * size, size)
+    }
+
+    /// Binary search over `count` rows for the first row where `probe`
+    /// is not `Less`.
+    fn lower_bound(
+        &self,
+        count: u64,
+        mut probe: impl FnMut(u64) -> Result<Ordering>,
+    ) -> Result<u64> {
+        let (mut low, mut high) = (0, count);
+        while low < high {
+            let middle = low + (high - low) / 2;
+            if probe(middle)? == Ordering::Less {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        Ok(low)
+    }
+
+    // ---- STRINGS (5.1) ----
+
+    /// The leading `u64 count` of a pool segment.
+    pub(super) fn pool_count(&self, segment: &Segment) -> Result<u64> {
+        Ok(dword(&self.pages.read(segment, 0, 8)?, 0))
+    }
+
+    fn string_span(&self, id: u32) -> Result<ReadSpan<'_>> {
+        let segment = &self.segments.strings;
+        let count = self.string_count;
+        if u64::from(id) >= count {
+            return Err(out_of_range("STRINGS", "StrId", id, count));
+        }
+        let offsets = self.pages.read(segment, 8 + 8 * u64::from(id), 16)?;
+        let (start, end) = (dword(&offsets, 0), dword(&offsets, 8));
+        let len = end
+            .checked_sub(start)
+            .ok_or_else(|| Fpk3Error::InvalidLayout {
+                segment: "STRINGS",
+                detail: format!("offsets of string {id} decrease"),
+            })?;
+        let limit = self.limits.max_string_len;
+        if len > limit {
+            return Err(Fpk3Error::LimitExceeded {
+                what: "string length",
+                value: len,
+                limit,
+            });
+        }
+        let base = count
+            .checked_add(1)
+            .and_then(|items| items.checked_mul(8))
+            .and_then(|table| table.checked_add(8))
+            .and_then(|base| base.checked_add(start))
+            .ok_or(Fpk3Error::Overflow {
+                what: "string offset",
+            })?;
+        self.pages.read(segment, base, len)
+    }
+
+    pub(crate) fn string(&self, id: u32) -> Result<String> {
+        let span = self.string_span(id)?;
+        std::str::from_utf8(&span)
+            .map(str::to_owned)
+            .map_err(|_| Fpk3Error::InvalidUtf8 {
+                segment: "STRINGS",
+                item: u64::from(id),
+            })
+    }
+
+    pub(crate) fn find_string(&self, text: &str) -> Result<Option<u32>> {
+        let count = self.string_count;
+        let key = text.as_bytes();
+        let found = self.lower_bound(count, |index| {
+            Ok(self.string_span(index as u32)?.as_ref().cmp(key))
+        })?;
+        if found < count && *self.string_span(found as u32)? == *key {
+            Ok(Some(found as u32))
+        } else {
+            Ok(None)
+        }
+    }
+
+    // ---- DIGESTS (5.2) ----
+
+    pub(crate) fn digest(&self, id: u32) -> Result<[u8; 32]> {
+        let span = self.row(&self.segments.digests, "DIGESTS", 32, id)?;
+        let mut digest = [0; 32];
+        digest.copy_from_slice(&span);
+        Ok(digest)
+    }
+
+    pub(crate) fn digest_hex(&self, id: u32) -> Result<String> {
+        self.digest(id).map(|digest| hex(&digest))
+    }
+
+    pub(crate) fn find_digest(&self, digest: &[u8; 32]) -> Result<Option<u32>> {
+        let count = self.segments.digests.row_count;
+        let found = self.lower_bound(count, |index| {
+            Ok(self.digest(index as u32)?.as_slice().cmp(digest.as_slice()))
+        })?;
+        if found < count && self.digest(found as u32)? == *digest {
+            Ok(Some(found as u32))
+        } else {
+            Ok(None)
+        }
+    }
+
+    // ---- REFS (5.3) ----
+
+    fn ref_row(&self, index: u32) -> Result<(u32, u32, u32)> {
+        let span = self.row(&self.segments.refs, "REFS", 16, index)?;
+        Ok((word(&span, 0), word(&span, 4), word(&span, 8)))
+    }
+
+    /// The text of a reference: `STR(prefix) + hex(DIGEST(digest))`.
+    pub(crate) fn ref_text(&self, index: u32) -> Result<String> {
+        let (prefix, digest, _) = self.ref_row(index)?;
+        let mut text = self.string(prefix)?;
+        if let Some(digest) = present(digest) {
+            text.push_str(&self.digest_hex(digest)?);
+        }
+        Ok(text)
+    }
+
+    pub(crate) fn find_ref(&self, text: &str) -> Result<Option<u32>> {
+        // The split rule of section 5.3.
+        let bytes = text.as_bytes();
+        let split = bytes.len() > 64
+            && bytes[bytes.len() - 64..]
+                .iter()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        let (prefix_text, digest) = if split {
+            let (prefix, tail) = text.split_at(text.len() - 64);
+            (prefix, parse_digest_hex(tail))
+        } else {
+            (text, None)
+        };
+        let Some(prefix) = self.find_string(prefix_text)? else {
+            return Ok(None);
+        };
+        let digest = match digest {
+            Some(digest) => match self.find_digest(&digest)? {
+                Some(id) => id,
+                None => return Ok(None),
+            },
+            None => NONE,
+        };
+        let count = self.segments.refs.row_count;
+        let key = (prefix, digest);
+        let found = self.lower_bound(count, |index| {
+            let (row_prefix, row_digest, _) = self.ref_row(index as u32)?;
+            Ok((row_prefix, row_digest).cmp(&key))
+        })?;
+        if found < count {
+            let (row_prefix, row_digest, _) = self.ref_row(found as u32)?;
+            if (row_prefix, row_digest) == key {
+                return Ok(Some(found as u32));
+            }
+        }
+        Ok(None)
+    }
+
+    /// The `EntityIx` of an entity id, if the image has that entity.
+    pub(crate) fn find_entity(&self, entity_id: &str) -> Result<Option<u32>> {
+        match self.find_ref(entity_id)? {
+            Some(reference) => Ok(present(self.ref_row(reference)?.2)),
+            None => Ok(None),
+        }
+    }
+
+    // ---- LISTS (5.4) ----
+
+    pub(crate) fn list(&self, id: u32) -> Result<Vec<u32>> {
+        if id == 0 {
+            return Ok(Vec::new());
+        }
+        let segment = &self.segments.lists;
+        let words = segment.stored_len / 4;
+        if u64::from(id) >= words {
+            return Err(Fpk3Error::ListOutOfBounds { list: id, words });
+        }
+        let count = u64::from(word(&self.pages.read(segment, u64::from(id) * 4, 4)?, 0));
+        if u64::from(id) + 1 + count > words {
+            return Err(Fpk3Error::ListOutOfBounds { list: id, words });
+        }
+        let items = self
+            .pages
+            .read(segment, (u64::from(id) + 1) * 4, count * 4)?;
+        Ok(items.chunks_exact(4).map(|chunk| word(chunk, 0)).collect())
+    }
+
+    // ---- TARGETS, DATASETS (6.3, 6.4) ----
+
+    /// `(architecture, os, binary_format, abi_ref, data_model, endianness)`
+    /// string ids and `pointer_width`.
+    pub(crate) fn target(&self, index: u32) -> Result<([u32; 6], u32)> {
+        let span = self.row(&self.segments.targets, "TARGETS", 32, index)?;
+        let mut strings = [0; 6];
+        for (slot, value) in strings.iter_mut().enumerate() {
+            *value = word(&span, slot * 4);
+        }
+        Ok((strings, word(&span, 24)))
+    }
+
+    fn dataset_row(&self, index: u32) -> Result<(u32, u32)> {
+        let span = self.row(&self.segments.datasets, "DATASETS", 16, index)?;
+        Ok((word(&span, 0), word(&span, 4)))
+    }
+
+    pub(crate) fn dataset_id(&self, index: u32) -> Result<String> {
+        self.string(self.dataset_row(index)?.0)
+    }
+
+    /// The shard manifest digest of a dataset, if the image has it.
+    pub(crate) fn dataset_manifest_sha256(&self, dataset_id: &str) -> Result<Option<String>> {
+        let Some(name) = self.find_string(dataset_id)? else {
+            return Ok(None);
+        };
+        let count = self.segments.datasets.row_count;
+        let found = self.lower_bound(count, |index| {
+            Ok(self.dataset_row(index as u32)?.0.cmp(&name))
+        })?;
+        if found < count {
+            let (row_name, manifest) = self.dataset_row(found as u32)?;
+            if row_name == name {
+                return self.digest_hex(manifest).map(Some);
+            }
+        }
+        Ok(None)
+    }
+
+    // ---- ENTITIES (6.1), APPLICABILITY (6.2), CLAIMS (6.5), TRUST (7) ----
+
+    pub(crate) fn entity(&self, index: u32) -> Result<EntityRow> {
+        let span = self.row(&self.segments.entities, "ENTITIES", 128, index)?;
+        let at = |offset| word(&span, offset);
+        Ok(EntityRow {
+            reference: at(0),
+            domain: span[4],
+            record_kind: span[5],
+            sharing: span[6],
+            flags: span[7],
+            language: at(8),
+            library_ref: at(12),
+            applicability: at(16),
+            applicability_scopes: at(20),
+            trust: at(24),
+            dataset_ids: at(28),
+            content_sha256: at(32),
+            claim_sha256: at(36),
+            record_sha256: at(40),
+            evidence_refs: at(44),
+            attestation_refs: at(48),
+            legacy_ids: at(52),
+            schema: at(60),
+            record_id: at(64),
+            dataset_id: at(68),
+            claims: at(72),
+        })
+    }
+
+    pub(crate) fn entity_id(&self, index: u32) -> Result<String> {
+        self.ref_text(self.entity(index)?.reference)
+    }
+
+    /// `[languages, targets, build_refs, conditions]` list ids.
+    pub(crate) fn applicability(&self, index: u32) -> Result<[u32; 4]> {
+        let span = self.row(&self.segments.applicability, "APPLICABILITY", 16, index)?;
+        Ok([
+            word(&span, 0),
+            word(&span, 4),
+            word(&span, 8),
+            word(&span, 12),
+        ])
+    }
+
+    /// `[dataset_id, record_id, claim_sha256, record_sha256,
+    /// attestation_refs, flags]`.
+    pub(crate) fn claim(&self, index: u32) -> Result<[u32; 6]> {
+        let span = self.row(&self.segments.claims, "CLAIMS", 32, index)?;
+        let mut fields = [0; 6];
+        for (slot, value) in fields.iter_mut().enumerate() {
+            *value = word(&span, slot * 4);
+        }
+        Ok(fields)
+    }
+
+    /// `[origin, derivation, scopes]`.
+    pub(crate) fn trust(&self, index: u32) -> Result<[u32; 3]> {
+        let span = self.row(&self.segments.trust, "TRUST", 16, index)?;
+        Ok([word(&span, 0), word(&span, 4), word(&span, 8)])
+    }
+
+    /// The nine fields of a `TRUST_SCOPES` row, in table order.
+    pub(crate) fn trust_scope(&self, index: u32) -> Result<[u32; 9]> {
+        let span = self.row(&self.segments.trust_scopes, "TRUST_SCOPES", 64, index)?;
+        let mut fields = [0; 9];
+        for (slot, value) in fields.iter_mut().enumerate() {
+            *value = word(&span, slot * 4);
+        }
+        Ok(fields)
+    }
+
+    // ---- FUNCTION_IMPLS and mask groups (10) ----
+
+    pub(crate) fn function_impl_count(&self) -> u64 {
+        self.segments.function_impls.row_count
+    }
+
+    pub(crate) fn function_impl(&self, row: u32) -> Result<FunctionImpl> {
+        let span = self.row(&self.segments.function_impls, "FUNCTION_IMPLS", 64, row)?;
+        Ok(FunctionImpl {
+            entity: word(&span, 0),
+            size: word(&span, 16),
+        })
+    }
+
+    fn mask_group(&self, index: u32) -> Result<(u32, MaskGroup)> {
+        let span = self.row(&self.segments.mask_groups, "MASK_GROUPS", 32, index)?;
+        Ok((
+            word(&span, 0),
+            MaskGroup {
+                intervals_start: word(&span, 4),
+                intervals_count: word(&span, 8),
+                members_start: word(&span, 12),
+                members_count: word(&span, 16),
+            },
+        ))
+    }
+
+    /// The mask groups of implementations of `size` bytes.
+    pub(crate) fn mask_groups_of_size(&self, size: u32) -> Result<Vec<MaskGroup>> {
+        let count = self.segments.mask_groups.row_count;
+        let mut index = self.lower_bound(count, |index| {
+            Ok(self.mask_group(index as u32)?.0.cmp(&size))
+        })?;
+        let mut groups = Vec::new();
+        while index < count {
+            let (group_size, group) = self.mask_group(index as u32)?;
+            if group_size != size {
+                break;
+            }
+            groups.push(group);
+            index += 1;
+        }
+        Ok(groups)
+    }
+
+    /// A group's `(start, len)` intervals.
+    pub(crate) fn mask_intervals(&self, group: &MaskGroup) -> Result<Vec<(u32, u32)>> {
+        (0..group.intervals_count)
+            .map(|offset| {
+                let index =
+                    group
+                        .intervals_start
+                        .checked_add(offset)
+                        .ok_or(Fpk3Error::Overflow {
+                            what: "interval index",
+                        })?;
+                let span = self.row(&self.segments.mask_intervals, "MASK_INTERVALS", 8, index)?;
+                Ok((word(&span, 0), word(&span, 4)))
+            })
+            .collect()
+    }
+
+    fn mask_member(&self, index: u32) -> Result<(u32, u32)> {
+        let span = self.row(&self.segments.mask_members, "MASK_MEMBERS", 8, index)?;
+        Ok((word(&span, 0), word(&span, 4)))
+    }
+
+    /// The implementation rows of a group whose normalized digest is `digest`.
+    pub(crate) fn mask_members_with(&self, group: &MaskGroup, digest: u32) -> Result<Vec<u32>> {
+        let start = group.members_start;
+        let first = self.lower_bound(u64::from(group.members_count), |offset| {
+            Ok(self.mask_member(start + offset as u32)?.0.cmp(&digest))
+        })?;
+        let mut rows = Vec::new();
+        for offset in first..u64::from(group.members_count) {
+            let (member_digest, row) = self.mask_member(start + offset as u32)?;
+            if member_digest != digest {
+                break;
+            }
+            rows.push(row);
+        }
+        Ok(rows)
+    }
+
+    // ---- KEY_INDEX (11) ----
+
+    /// The values stored under `key` in the named index, in value order.
+    pub(crate) fn index_values(&self, name: &str, key: u32) -> Result<Vec<u32>> {
+        let segment = self
+            .indexes
+            .iter()
+            .find(|(index_name, _)| index_name == name)
+            .map(|(_, segment)| segment)
+            .ok_or_else(|| Fpk3Error::MissingSegment {
+                segment: format!("KEY_INDEX {name}"),
+            })?;
+        let entry = |index: u64| -> Result<(u32, u32)> {
+            let span = self.row(segment, "KEY_INDEX", 8, index as u32)?;
+            Ok((word(&span, 0), word(&span, 4)))
+        };
+        let count = segment.row_count;
+        let mut index = self.lower_bound(count, |index| Ok(entry(index)?.0.cmp(&key)))?;
+        let mut values = Vec::new();
+        while index < count {
+            let (entry_key, value) = entry(index)?;
+            if entry_key != key {
+                break;
+            }
+            values.push(value);
+            index += 1;
+        }
+        Ok(values)
+    }
+
+    // ---- PAYLOADS (12) ----
+
+    /// The canonical JSON of an entity's payload; empty when it has none.
+    pub(crate) fn payload(&self, entity: u32) -> Result<ReadSpan<'_>> {
+        let segment = &self.segments.payloads;
+        let count = self.payload_count;
+        if u64::from(entity) >= count {
+            return Err(out_of_range("PAYLOADS", "EntityIx", entity, count));
+        }
+        let offsets = self.pages.read(segment, 8 + 8 * u64::from(entity), 16)?;
+        let (start, end) = (dword(&offsets, 0), dword(&offsets, 8));
+        let len = end
+            .checked_sub(start)
+            .ok_or_else(|| Fpk3Error::InvalidLayout {
+                segment: "PAYLOADS",
+                detail: format!("offsets of payload {entity} decrease"),
+            })?;
+        let limit = self.limits.max_payload_len;
+        if len > limit {
+            return Err(Fpk3Error::LimitExceeded {
+                what: "payload length",
+                value: len,
+                limit,
+            });
+        }
+        let base = count
+            .checked_add(1)
+            .and_then(|items| items.checked_mul(8))
+            .and_then(|table| table.checked_add(8))
+            .and_then(|base| base.checked_add(start))
+            .ok_or(Fpk3Error::Overflow {
+                what: "payload offset",
+            })?;
+        self.pages.read(segment, base, len)
+    }
+}

@@ -3,3 +3,8 @@
 [workspace]
 resolver = "2"
 members = ["rust/fission-kb"]
+
+# Tests verify FPK3 pages with SHA-256 on every cache miss; an unoptimized
+# sha2 makes the differential tests many times slower without testing more.
+[profile.dev.package.sha2]
+opt-level = 3

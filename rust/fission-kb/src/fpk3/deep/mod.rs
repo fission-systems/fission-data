@@ -9,11 +9,11 @@
 //! file data is checked, and every violation is an [`Fpk3Error`].
 
 mod cold;
-mod container;
+pub(crate) mod container;
 mod equivalence;
 mod error;
-mod meta;
-mod spec;
+pub(crate) mod meta;
+pub(crate) mod spec;
 mod tables;
 
 use std::path::Path;

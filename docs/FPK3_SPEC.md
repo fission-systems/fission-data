@@ -655,6 +655,12 @@ check made once, at install time. Readers rely on the root digest.
 
 Steps 1–5 read about `page_size × 2 + 32 × pages` bytes plus `META`.
 
+The FKB-PERF-05 reader also reads, at open, the `STRINGS` pages that hold the
+`KEY_INDEX` names (to check them against `META.indexes`) and the header pages
+of the `STRINGS` and `PAYLOADS` pools (for their counts). That is three
+verified pages on zlib and seven at 10k
+([results](FKB_PERF_05_READER.md)).
+
 ### 8.3 Page verification is tied to the bytes a reader holds
 
 Whether a page is "verified" is a property of a specific buffer of bytes the
@@ -699,6 +705,11 @@ enum ValidationState {
   at most `StructurallyValid`. Anyone can produce a self-consistent file with
   its own digests, so `Deep` alone is not authentication.
 - **Exposing the state:** the resolver reports the state with its results.
+  The FKB-PERF-05 resolver holds one image and reports its state once,
+  through `KnowledgeResolver::validation_state()`.
+- **`Unverified` is not produced by open.** An image is opened either with
+  a pinned root or after `Deep`, so the reader's `ValidationState` has the
+  two other variants and is `#[non_exhaustive]`.
 - **Effect on trust:** consumers must not treat knowledge from an image below
   `ReleaseAuthenticated` as analysis-usable unless the user opts in, for
   example for a locally built development generation. This sits on top of the
@@ -1164,7 +1175,7 @@ Still open:
 |---|---|---|
 | FKB-PERF-02 | Mask groups on the current in-memory resolver. Done: [results](FKB_PERF_02_MASK_GROUPS.md) | none; can land first and proves section 10.2 |
 | FKB-PERF-04 | Done: [results](FKB_PERF_04_WRITER.md). Rust writer (feature `writer`), independent `Deep` validator and equivalence check on zlib; a fuzzing corpus for the `Deep` validator covering integer overflow, out-of-range offsets and references, broken sort orders, compression bombs and truncated extents | this spec accepted |
-| FKB-PERF-05 | Rust reader with `Bytes` and `PagedFile` sources; FPK3 resolver backend; differential test against the current backend | PERF-04 |
+| FKB-PERF-05 | Done: [results](FKB_PERF_05_READER.md). Rust reader with `Bytes` and `PagedFile` sources; FPK3 resolver backend; differential test against the current backend | PERF-04 |
 | FKB-PERF-06 | Hot/cold layout tuning, cold LRU, optional `Mmap` | PERF-05 |
 | FKB-PERF-07 | Codec comparison for `PAYLOADS` and `COLD_RECORDS` | PERF-05 |
 | FKB-PERF-08 | Re-run the PERF-00 harness at 10k, 60k, 100k and 1M. Measure cold and warm lookups, RSS, page faults, p99 latency and the `M_n` distribution | PERF-05 |

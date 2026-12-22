@@ -8,6 +8,7 @@
 //! the JSONL backend iterates in. `EntityIx` order groups entities by the
 //! symbol or type they describe, so the ids are sorted after they are read.
 
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -44,22 +45,26 @@ const MEMO_CAPACITY: usize = 4096;
 
 /// A bounded cache of values derived from immutable rows.
 ///
-/// Entities share a handful of applicability rows per build, so these stay
-/// small. The bound keeps retained memory independent of the image even when
+/// Entities share a handful of applicability rows and datasets per build, so
+/// these stay small. The bound keeps retained memory independent of the image even when
 /// they do not.
 struct Memo<K, V>(RwLock<HashMap<K, Arc<V>>>);
 
-impl<K: Copy + Eq + Hash, V> Memo<K, V> {
+impl<K: Eq + Hash, V> Memo<K, V> {
     fn new() -> Self {
         Self(RwLock::new(HashMap::new()))
     }
 
-    fn get_or_try(&self, key: K, build: impl FnOnce() -> Result<V>) -> Result<Arc<V>> {
+    fn get_or_try<Q>(&self, key: &Q, build: impl FnOnce() -> Result<V>) -> Result<Arc<V>>
+    where
+        K: Borrow<Q>,
+        Q: Eq + Hash + ToOwned<Owned = K> + ?Sized,
+    {
         if let Some(value) = self
             .0
             .read()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(&key)
+            .get(key)
         {
             return Ok(Arc::clone(value));
         }
@@ -68,7 +73,7 @@ impl<K: Copy + Eq + Hash, V> Memo<K, V> {
         if entries.len() >= MEMO_CAPACITY {
             entries.clear();
         }
-        entries.insert(key, Arc::clone(&value));
+        entries.insert(key.to_owned(), Arc::clone(&value));
         Ok(value)
     }
 }
@@ -80,6 +85,8 @@ pub(super) struct Fpk3Backend {
     /// Trust scope applicability checked against its `scope_id`, by the four
     /// constraint lists and the `scope_id` digest.
     scope_sets: Memo<[u32; 5], ScopeSet>,
+    /// Shard manifest digests, by dataset id.
+    shard_manifests: Memo<String, Option<String>>,
 }
 
 /// An entity read column by column.
@@ -175,7 +182,7 @@ impl<'a> RowEntity<'a> {
     }
 
     fn applicability_row(&self, index: u32) -> Result<Arc<Applicability>> {
-        self.backend.applicability.get_or_try(index, || {
+        self.backend.applicability.get_or_try(&index, || {
             let reader = self.reader();
             let lists = reader.applicability(index)?;
             Applicability::from_value(&reader.scope_object(lists)?)
@@ -237,7 +244,7 @@ impl<'a> RowEntity<'a> {
                 let lists = [languages, targets, build_refs, conditions];
                 let scope_text = reader.digest_hex(scope_id)?;
                 let set = self.backend.scope_sets.get_or_try(
-                    [languages, targets, build_refs, conditions, scope_id],
+                    &[languages, targets, build_refs, conditions, scope_id],
                     || parse_scope_set(&reader.scope_object(lists)?, &scope_text, label),
                 )?;
                 Ok(TrustScope {
@@ -337,6 +344,7 @@ impl Fpk3Backend {
             reader,
             applicability: Memo::new(),
             scope_sets: Memo::new(),
+            shard_manifests: Memo::new(),
         }
     }
 
@@ -385,7 +393,10 @@ impl Fpk3Backend {
     }
 
     pub(super) fn shard_manifest_sha256(&self, dataset_id: &str) -> Result<Option<String>> {
-        Ok(self.reader.dataset_manifest_sha256(dataset_id)?)
+        let digest = self.shard_manifests.get_or_try(dataset_id, || {
+            Ok(self.reader.dataset_manifest_sha256(dataset_id)?)
+        })?;
+        Ok(Option::clone(&digest))
     }
 
     /// Candidates for `EntityIx` values, sorted by entity id, deduplicated.

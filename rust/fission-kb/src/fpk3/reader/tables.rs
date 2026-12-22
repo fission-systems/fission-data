@@ -266,16 +266,30 @@ impl Fpk3Reader {
     }
 
     pub(crate) fn find_string(&self, text: &str) -> Result<Option<u32>> {
-        let count = self.string_count;
         let key = text.as_bytes();
-        let found = self.lower_bound(count, |index| {
-            Ok(self.string_span(index as u32)?.as_ref().cmp(key))
-        })?;
-        if found < count && *self.string_span(found as u32)? == *key {
-            Ok(Some(found as u32))
-        } else {
-            Ok(None)
+        let (mut low, mut high) = (0, self.string_count);
+        let mut node = 1_usize;
+        while low < high {
+            let middle = low + (high - low) / 2;
+            let order = match self.string_fences.compare(node, key) {
+                Some(order) => order,
+                None => {
+                    let string = self.string_span(middle as u32)?;
+                    self.string_fences.keep(node, &string);
+                    (*string).cmp(key)
+                }
+            };
+            node = node.saturating_mul(2);
+            match order {
+                Ordering::Equal => return Ok(Some(middle as u32)),
+                Ordering::Less => {
+                    low = middle + 1;
+                    node = node.saturating_add(1);
+                }
+                Ordering::Greater => high = middle,
+            }
         }
+        Ok(None)
     }
 
     // ---- DIGESTS (5.2) ----

@@ -247,6 +247,32 @@ fn function_queries_read_no_payloads() {
     );
 }
 
+/// Without a page cache every read verifies its pages again, so the counter
+/// shows how much a repeated query still reads.
+#[test]
+fn repeated_queries_do_not_search_from_scratch() {
+    let path = temporary_file("repeated", &image().0);
+    let options = OpenOptions {
+        page_cache_bytes: 0,
+        ..pinned()
+    };
+    let resolver = KnowledgeResolver::from_fpk3(Fpk3Reader::open_file(&path, &options).unwrap());
+    let reader = resolver.fpk3().unwrap();
+    let cost = |query: &dyn Fn()| {
+        let before = reader.page_verifications();
+        query();
+        reader.page_verifications() - before
+    };
+    // A name the image does not have costs only the search for it.
+    let missing = || {
+        let found = resolver.resolve_prototype("no_such_name", &context());
+        assert!(found.unwrap().is_none());
+    };
+    let (first, second) = (cost(&missing), cost(&missing));
+    assert!(second * 3 < first, "{second} pages after {first}");
+    std::fs::remove_file(path).unwrap();
+}
+
 /// Page digests computed by one `resolve_aggregates` call.
 fn verifications_of_one_query(resolver: &KnowledgeResolver) -> u64 {
     let reader = resolver.fpk3().unwrap();

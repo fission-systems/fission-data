@@ -9,6 +9,7 @@
 //! [`deep`](super::deep) validator. It shares nothing with the writer.
 
 mod blocks;
+mod fences;
 // The accessors in `source` and `tables` run many times per query, and
 // `ok_or` would build and drop an `Fpk3Error` on every successful call.
 #[allow(clippy::unnecessary_lazy_evaluations)]
@@ -27,6 +28,7 @@ use crate::fpk3::deep::spec::{self, seg};
 use crate::fpk3::deep::{validate_deep, Fpk3Error, Limits};
 
 use blocks::BlockCache;
+use fences::Fences;
 use source::Pages;
 pub use source::{PageSlice, ReadSpan};
 pub(crate) use tables::{parse_digest_hex, present, EntityRow};
@@ -152,6 +154,7 @@ pub struct Fpk3Reader {
     string_count: u64,
     payload_block_count: u64,
     payload_blocks: Mutex<BlockCache>,
+    string_fences: Fences,
     state: ValidationState,
     limits: Limits,
 }
@@ -324,6 +327,7 @@ impl Fpk3Reader {
             string_count: 0,
             payload_block_count: 0,
             payload_blocks: Mutex::new(BlockCache::new(options.payload_cache_bytes)),
+            string_fences: Fences::new(),
             state,
             limits: limits.clone(),
         };

@@ -1344,7 +1344,7 @@ Still open:
 | FKB-PERF-06 | Done: [results](FKB_PERF_06_QUERIES.md). Column reads instead of rebuilt records, 16 KiB pages, cheaper page misses, [read-ahead from a cold start](FKB_PERF_06_COLD_START.md). `Mmap`, row reordering and a cold LRU were not needed | PERF-05 |
 | FKB-PERF-07 | Layout and `PAYLOADS` compression done: [results](FKB_PERF_07_LAYOUT.md). Type queries without payloads done: [results](FKB_PERF_07_TYPES.md). The zstd comparison is still open | PERF-05 |
 | FKB-PERF-08 | Done: [results](FKB_PERF_08_SCALE.md) at 10k, 60k, 100k and 1M: cold and warm lookups, RSS, page faults, p99 latency and the `M_n` distribution. Byte identification did not scale with real masks; [samples in `MASK_MEMBERS`](FKB_PERF_08_SAMPLES.md) fix it. Images are [42% smaller](FKB_PERF_08_SIZE.md) without raw records | PERF-05 |
-| FKB-PERF-09 | Fission integration and FreshBench A/B | PERF-08 |
+| FKB-PERF-09 | Fission reads images: [results](FKB_PERF_09_FISSION.md). The FreshBench A/B found no change in output: its sample has no zlib code | PERF-08 |
 
 The old FKB-PERF-01 (lazy generation reader) is folded into PERF-05. Moving
 cross-verification to build time (section 15) removes most of what it would

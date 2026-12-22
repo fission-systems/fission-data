@@ -66,8 +66,8 @@ that the default install skips.
 
 Fission's `fission-knowledge` crate depends on this repository's
 `rust/fission-kb` crate by git revision and wraps its `KnowledgeResolver`
-(Fission PR #2632). It loads a verified FKB generation from
-`FISSION_FKB_GENERATION`, so FKB v2 is opt-in and is not part of any installed
+(Fission PR #2632). `FISSION_FKB_GENERATION` names a generation directory or,
+since [FKB-PERF-09](FKB_PERF_09_FISSION.md), an FPK3 image, so FKB v2 is opt-in and is not part of any installed
 resource yet. Function identification and type/prototype resolution return
 only candidates whose trust decision is usable for analysis. Fission PR #2648
 carries the resolver's knowledge provenance (generation manifest digest,

@@ -138,6 +138,7 @@ struct Segments {
     mask_groups: Segment,
     mask_members: Segment,
     mask_intervals: Segment,
+    type_layouts: Segment,
     payloads: Segment,
 }
 
@@ -306,6 +307,7 @@ impl Fpk3Reader {
             mask_groups: single(&segment_list, seg::MASK_GROUPS)?,
             mask_members: single(&segment_list, seg::MASK_MEMBERS)?,
             mask_intervals: single(&segment_list, seg::MASK_INTERVALS)?,
+            type_layouts: single(&segment_list, seg::TYPE_LAYOUTS)?,
             payloads: single(&segment_list, seg::PAYLOADS)?,
         };
         if segments.entities.row_count != header.entity_count {

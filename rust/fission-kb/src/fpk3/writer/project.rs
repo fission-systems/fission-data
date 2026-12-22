@@ -56,6 +56,17 @@ const SCOPE_KEYS: &[&str] = &[
     "conflict_refs",
     "scope_id",
 ];
+/// Payload fields that a layout query returns (spec section 10.3).
+const LAYOUT_DETAIL_KEYS: &[&str] = &[
+    "layout",
+    "fields",
+    "enumerators",
+    "parameters",
+    "return_type",
+    "return_type_canonical",
+    "variadic",
+    "underlying_type",
+];
 const RELOCATION_KEYS: &[&str] = &["offset", "width", "type"];
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -129,6 +140,17 @@ pub(super) struct ImplSrc {
     pub mask: Option<Vec<(u32, u32)>>,
 }
 
+/// The `TYPE_LAYOUTS` fields of a layout (spec section 10.3).
+#[derive(Debug, Clone)]
+pub(super) struct LayoutSrc {
+    /// `payload.type_ref`, before checking that it names an entity.
+    pub type_ref: Option<String>,
+    /// JCS of the payload fields in [`LAYOUT_DETAIL_KEYS`].
+    pub detail: String,
+    pub layout_sha256: Option<Digest>,
+    pub structural_sha256: Option<Digest>,
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct EntitySrc {
     pub entity_id: String,
@@ -154,8 +176,7 @@ pub(super) struct EntitySrc {
     pub implementation: Option<ImplSrc>,
     /// `type.name` keys (section 11).
     pub type_names: Vec<String>,
-    /// `type.layout_by_type` key, before checking that it names an entity.
-    pub layout_type_ref: Option<String>,
+    pub layout: Option<LayoutSrc>,
     /// `symbol.name` key.
     pub symbol_name: Option<String>,
     /// `semantic.symbol` key.
@@ -168,6 +189,9 @@ pub(super) struct EntitySrc {
     pub mangled: Option<String>,
     pub definition_ref: Option<String>,
     pub kind: Option<String>,
+    /// The same for structural types only.
+    pub qualified_name: Option<String>,
+    pub names: Vec<String>,
     /// JCS of `payload`, empty when the record has none.
     pub payload_jcs: Vec<u8>,
 }
@@ -476,6 +500,26 @@ fn implementation(
     })
 }
 
+fn layout(payload: Option<&Map<String, Value>>, id: &str) -> Result<LayoutSrc, WriteError> {
+    let empty = Map::new();
+    let payload = payload.unwrap_or(&empty);
+    let detail: Map<String, Value> = payload
+        .iter()
+        .filter(|(key, _)| LAYOUT_DETAIL_KEYS.contains(&key.as_str()))
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    Ok(LayoutSrc {
+        type_ref: payload
+            .get("type_ref")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        detail: crate::canonical::canonical_json(&Value::Object(detail))
+            .map_err(|error| invalid(id, format!("payload: {error}")))?,
+        layout_sha256: opt_digest(payload, "layout_sha256", id)?,
+        structural_sha256: opt_digest(payload, "structural_sha256", id)?,
+    })
+}
+
 /// Project one canonical generation record.
 pub(super) fn entity(record: &Value) -> Result<EntitySrc, WriteError> {
     let map = record
@@ -582,7 +626,7 @@ pub(super) fn entity(record: &Value) -> Result<EntitySrc, WriteError> {
             .collect::<Result<Vec<_>, _>>()?,
         implementation: None,
         type_names: Vec::new(),
-        layout_type_ref: None,
+        layout: None,
         symbol_name: None,
         semantic_symbol: None,
         anchor_refs: [None, None],
@@ -590,6 +634,8 @@ pub(super) fn entity(record: &Value) -> Result<EntitySrc, WriteError> {
         mangled: None,
         definition_ref: None,
         kind: None,
+        qualified_name: None,
+        names: Vec::new(),
         payload_jcs,
     };
 
@@ -614,7 +660,7 @@ pub(super) fn entity(record: &Value) -> Result<EntitySrc, WriteError> {
                 Some(implementation(payload, applicability_value.as_ref(), id)?);
         }
         (DOMAIN_TYPE, 1) => {
-            let mut names: Vec<String> = payload
+            source.names = payload
                 .and_then(|payload| payload.get("names"))
                 .and_then(Value::as_array)
                 .map(|items| {
@@ -625,14 +671,19 @@ pub(super) fn entity(record: &Value) -> Result<EntitySrc, WriteError> {
                         .collect()
                 })
                 .unwrap_or_default();
-            if let Some(qualified) = text("qualified_name").filter(|name| !name.is_empty()) {
-                names.push(qualified);
-            }
+            source.qualified_name = text("qualified_name");
+            let mut names = source.names.clone();
+            names.extend(
+                source
+                    .qualified_name
+                    .clone()
+                    .filter(|name| !name.is_empty()),
+            );
             names.sort();
             names.dedup();
             source.type_names = names;
         }
-        (DOMAIN_TYPE, 2) => source.layout_type_ref = text("type_ref"),
+        (DOMAIN_TYPE, 2) => source.layout = Some(layout(payload, id)?),
         (DOMAIN_SYMBOL, 1) => source.symbol_name = text("canonical_name"),
         (DOMAIN_SEMANTIC, 1) => source.semantic_symbol = text("symbol"),
         _ => {}

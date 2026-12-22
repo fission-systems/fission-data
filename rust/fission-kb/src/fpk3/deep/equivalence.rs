@@ -660,10 +660,82 @@ impl Projector<'_, '_> {
             row.definition_ref,
         )?;
 
+        if row.is_structural_type() {
+            self.string(
+                &what("qualified_name"),
+                payload_text("qualified_name"),
+                row.qualified_name,
+            )?;
+            // Items that are not strings are left out.
+            let names: Option<Value> = object
+                .get("payload")
+                .and_then(|payload| payload.get("names"))
+                .and_then(Value::as_array)
+                .map(|names| {
+                    names
+                        .iter()
+                        .filter(|name| name.is_string())
+                        .cloned()
+                        .collect()
+                });
+            self.list(
+                &what("names"),
+                names.as_ref(),
+                row.names,
+                false,
+                Self::string_item,
+            )?;
+        }
         if row.is_function_implementation() {
             self.implementation(&entity_id, object, row.typed_row)?;
         }
+        if row.is_type_layout() {
+            self.type_layout(&entity_id, object, row.typed_row)?;
+        }
         Ok(())
+    }
+
+    fn type_layout(
+        &self,
+        entity_id: &str,
+        record: &Map<String, Value>,
+        typed_row: u32,
+    ) -> Result<()> {
+        let what = |field: &str| format!("entity {entity_id} TYPE_LAYOUTS.{field}");
+        let row = self
+            .image
+            .type_layouts
+            .get(usize::try_from(typed_row).unwrap_or(usize::MAX))
+            .ok_or_else(|| mismatch(what("row"), "no such TYPE_LAYOUTS row"))?;
+        let payload = record.get("payload");
+        let field = |name: &str| payload.and_then(|payload| payload.get(name));
+        let type_entity = field("type_ref")
+            .and_then(Value::as_str)
+            .and_then(|text| self.entity_ix.get(text))
+            .copied()
+            .unwrap_or(NONE);
+        ensure(
+            row.type_entity == type_entity,
+            &what("type"),
+            format!("stores {:#x}, expected {type_entity:#x}", row.type_entity),
+        )?;
+        let detail: Map<String, Value> = spec::LAYOUT_DETAIL_FIELDS
+            .iter()
+            .filter_map(|name| Some(((*name).to_owned(), field(name)?.clone())))
+            .collect();
+        let detail = canonical_json(&Value::Object(detail))
+            .map_err(|error| mismatch(what("detail"), error.to_string()))?;
+        self.string(&what("detail"), Some(&Value::String(detail)), row.detail)?;
+        self.digest(
+            &what("layout_sha256"),
+            field("layout_sha256"),
+            row.layout_sha256,
+        )?;
+        self.digest(
+            &what("structural_sha256"),
+            field("structural_sha256"),
+            row.structural_sha256,
+        )
     }
 
     fn implementation(

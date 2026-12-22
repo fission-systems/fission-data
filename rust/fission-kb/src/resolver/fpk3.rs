@@ -16,6 +16,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::canonical::parse_strict_json;
 use crate::error::{Error, Result};
 use crate::fpk3::deep::container::sha256;
 use crate::fpk3::deep::{spec, Fpk3Error};
@@ -24,7 +25,9 @@ use crate::trust::{
     parse_scope_set, resolve_trust_scopes, ScopeSet, TrustDecision, TrustQuery, TrustScope,
 };
 
-use super::entity::{Applicability, FunctionPayload, RawClaim, Text, Texts};
+use super::entity::{
+    Applicability, FunctionPayload, LayoutPayload, RawClaim, StructuralPayload, Text, Texts,
+};
 use super::{Candidate, FunctionFingerprint};
 
 const INDEX_ENTITY_KIND: &str = "entity.kind";
@@ -321,6 +324,46 @@ impl<'a> RowEntity<'a> {
             instance_row: Some(instance),
         }))
     }
+
+    /// The fields of a structural type, without its payload.
+    pub(super) fn structural(&self) -> Result<Option<StructuralPayload>> {
+        if present(self.row.payload_block).is_none() {
+            return Ok(None);
+        }
+        let reader = self.reader();
+        let string = |id| present(id).map(|id| reader.string(id)).transpose();
+        Ok(Some(StructuralPayload {
+            kind: string(self.row.kind)?,
+            qualified_name: string(self.row.qualified_name)?,
+            names: reader
+                .list(self.row.names)?
+                .into_iter()
+                .map(|id| Ok(reader.string(id)?))
+                .collect::<Result<_>>()?,
+        }))
+    }
+
+    /// The fields of a layout from `TYPE_LAYOUTS`, without its payload.
+    pub(super) fn layout(&self) -> Result<LayoutPayload> {
+        let reader = self.reader();
+        let row = reader.type_layout(self.row.typed_row)?;
+        let digest = |id| present(id).map(|id| reader.digest_hex(id)).transpose();
+        Ok(LayoutPayload {
+            layout_sha256: digest(row.layout_sha256)?,
+            structural_sha256: digest(row.structural_sha256)?,
+            type_row: present(row.type_entity),
+            ..parse_layout(&reader.string_span(row.detail)?)?
+        })
+    }
+}
+
+/// Parse a layout's detail. Like [`Fpk3Backend::payload_as`], fields with
+/// unexpected types read as absent.
+fn parse_layout(detail: &[u8]) -> Result<LayoutPayload> {
+    if let Ok(layout) = serde_json::from_slice(detail) {
+        return Ok(layout);
+    }
+    Ok(LayoutPayload::from(&parse_strict_json(detail)?))
 }
 
 /// Only the payload field that classifies a pattern.

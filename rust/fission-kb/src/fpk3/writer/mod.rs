@@ -51,6 +51,7 @@ const SEGMENT_RELOCATIONS: u16 = 31;
 const SEGMENT_MASK_GROUPS: u16 = 32;
 const SEGMENT_MASK_MEMBERS: u16 = 33;
 const SEGMENT_MASK_INTERVALS: u16 = 34;
+const SEGMENT_TYPE_LAYOUTS: u16 = 35;
 const SEGMENT_KEY_INDEX: u16 = 40;
 const SEGMENT_PAYLOADS: u16 = 50;
 const SEGMENT_ALIASES: u16 = 51;
@@ -470,6 +471,11 @@ impl Collector {
                 self.string(text);
             }
         }
+        if let Some(layout) = &entity.layout {
+            self.string(&layout.detail);
+            self.digest(layout.layout_sha256.as_ref());
+            self.digest(layout.structural_sha256.as_ref());
+        }
         for text in entity
             .type_names
             .iter()
@@ -478,6 +484,8 @@ impl Collector {
             .chain(&entity.canonical_name)
             .chain(&entity.mangled)
             .chain(&entity.kind)
+            .chain(&entity.qualified_name)
+            .chain(&entity.names)
         {
             self.string(text);
         }
@@ -988,6 +996,7 @@ pub fn write_generation(
             (ListKind::Ref, builder.pools.refs(&entity.evidence_refs)),
             (ListKind::Ref, builder.pools.refs(&entity.attestation_refs)),
             (ListKind::Str, builder.pools.strs(&entity.legacy_ids)),
+            (ListKind::Str, builder.pools.strs(&entity.names)),
         ];
         let dataset_ids = entity
             .dataset_ids
@@ -1133,13 +1142,13 @@ pub fn write_generation(
     let mut impl_rows: Vec<[u32; 16]> = Vec::new();
     let mut relocation_rows: Vec<[u32; 2]> = Vec::new();
     let mut groups = MaskGroups::new();
-    let mut impl_of_entity = BTreeMap::new();
+    let mut typed_row_of = vec![NONE; entities.len()];
     for (entity_ix, entity) in entities.iter().enumerate() {
         let Some(implementation) = &entity.implementation else {
             continue;
         };
         let row = u32_len(impl_rows.len(), "FUNCTION_IMPLS")?;
-        impl_of_entity.insert(entity_ix, row);
+        typed_row_of[entity_ix] = row;
         let ImplSrc {
             size,
             instance_ref,
@@ -1211,6 +1220,24 @@ pub fn write_generation(
         }
     }
 
+    // Type layouts.
+    let mut layout_rows: Vec<[u32; 5]> = Vec::new();
+    for (entity_ix, entity) in entities.iter().enumerate() {
+        let Some(layout) = &entity.layout else {
+            continue;
+        };
+        typed_row_of[entity_ix] = u32_len(layout_rows.len(), "TYPE_LAYOUTS")?;
+        let pools = &builder.pools;
+        let type_ref = layout.type_ref.as_deref();
+        layout_rows.push([
+            entity_ix as u32,
+            opt(type_ref.and_then(|text| pools.entity(text))),
+            pools.str(&layout.detail),
+            pools.opt_digest(layout.layout_sha256.as_ref()),
+            pools.opt_digest(layout.structural_sha256.as_ref()),
+        ]);
+    }
+
     // Payload blocks. Each entity records the block that holds its payload.
     if let Some(entity) = entities
         .iter()
@@ -1243,7 +1270,7 @@ pub fn write_generation(
     }
 
     // Entities.
-    let mut entity_rows: Vec<[u32; 24]> = Vec::with_capacity(entities.len());
+    let mut entity_rows: Vec<[u32; 26]> = Vec::with_capacity(entities.len());
     for (entity_ix, entity) in entities.iter().enumerate() {
         let pools = &builder.pools;
         let lists = &builder.lists;
@@ -1277,7 +1304,7 @@ pub fn write_generation(
             lists.id(ListKind::Ref, &pools.refs(&entity.evidence_refs)),
             lists.id(ListKind::Ref, &pools.refs(&entity.attestation_refs)),
             lists.id(ListKind::Str, &pools.strs(&entity.legacy_ids)),
-            impl_of_entity.get(&entity_ix).copied().unwrap_or(NONE),
+            typed_row_of[entity_ix],
             pools.opt_str(entity.schema.as_ref()),
             pools.opt_ref(entity.record_id.as_ref()),
             match &entity.dataset_id {
@@ -1290,6 +1317,8 @@ pub fn write_generation(
             pools.opt_ref(entity.definition_ref.as_ref()),
             pools.opt_str(entity.kind.as_ref()),
             payload_block_of[entity_ix],
+            pools.opt_str(entity.qualified_name.as_ref()),
+            lists.id(ListKind::Str, &pools.strs(&entity.names)),
         ]);
     }
 
@@ -1329,18 +1358,20 @@ pub fn write_generation(
         for name in &entity.type_names {
             add("type.name", pools.str(name));
         }
-        if let Some(type_ix) = entity
-            .layout_type_ref
-            .as_deref()
-            .and_then(|text| pools.entity(text))
-        {
-            add("type.layout_by_type", type_ix);
-        }
         if let Some(name) = &entity.symbol_name {
             add("symbol.name", pools.str(name));
         }
         if let Some(symbol) = &entity.semantic_symbol {
             add("semantic.symbol", pools.str(symbol));
+        }
+    }
+
+    for [entity, type_ix, ..] in &layout_rows {
+        if *type_ix != NONE {
+            indexes
+                .get_mut("type.layout_by_type")
+                .expect("declared")
+                .insert((*type_ix, *entity));
         }
     }
 
@@ -1473,6 +1504,11 @@ pub fn write_generation(
             8,
             row_bytes(interval_rows.iter().copied(), 8),
         ),
+        Segment::rows(
+            SEGMENT_TYPE_LAYOUTS,
+            32,
+            row_bytes(layout_rows.iter().copied(), 32),
+        ),
         Segment {
             codec: CODEC_ZLIB_BLOCKS,
             ..Segment::raw(SEGMENT_PAYLOADS, payloads)
@@ -1543,6 +1579,7 @@ pub fn write_generation(
             "function_impls": impl_rows.len(),
             "relocations": relocation_rows.len(),
             "mask_groups": group_rows.len(),
+            "type_layouts": layout_rows.len(),
             "aliases": alias_rows.len(),
             "payload_blocks": payload_ranges.len(),
             "cold_blocks": cold_ranges.len(),
@@ -1562,7 +1599,7 @@ pub fn write_generation(
 }
 
 /// `ENTITIES` rows: the packed `u32` words, with byte fields at offset 4.
-fn entity_rows_bytes(rows: &[[u32; 24]]) -> Vec<u8> {
+fn entity_rows_bytes(rows: &[[u32; 26]]) -> Vec<u8> {
     let mut data = Vec::with_capacity(rows.len() * 128);
     for row in rows {
         let start = data.len();

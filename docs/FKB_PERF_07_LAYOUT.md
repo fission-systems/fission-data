@@ -7,6 +7,8 @@ page read is hashed. Digests were scattered by value, entities by ID, and
 payloads were stored raw. This step changes the file layout (FPK3
 specification, revision 4). Query results do not change.
 
+A [follow-up](FKB_PERF_07_TYPES.md) removes payload reads from type queries.
+
 ## Results
 
 Images at the default settings:

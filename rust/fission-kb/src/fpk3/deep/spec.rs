@@ -57,6 +57,7 @@ pub(crate) mod seg {
     pub(crate) const MASK_GROUPS: u16 = 32;
     pub(crate) const MASK_MEMBERS: u16 = 33;
     pub(crate) const MASK_INTERVALS: u16 = 34;
+    pub(crate) const TYPE_LAYOUTS: u16 = 35;
     pub(crate) const KEY_INDEX: u16 = 40;
     pub(crate) const PAYLOADS: u16 = 50;
     pub(crate) const ALIASES: u16 = 51;
@@ -168,6 +169,11 @@ pub(crate) const SEGMENT_KINDS: &[SegmentKind] = &[
         row_size: 8,
     },
     SegmentKind {
+        segment_type: seg::TYPE_LAYOUTS,
+        name: "TYPE_LAYOUTS",
+        row_size: 32,
+    },
+    SegmentKind {
         segment_type: seg::KEY_INDEX,
         name: "KEY_INDEX",
         row_size: 8,
@@ -234,6 +240,18 @@ pub(crate) const KIND_TYPE_STRUCTURAL: u8 = 1;
 pub(crate) const KIND_TYPE_LAYOUT: u8 = 2;
 pub(crate) const KIND_SEMANTIC_RECORD: u8 = 1;
 pub(crate) const KIND_SYMBOL_SYMBOL: u8 = 1;
+
+/// The payload fields that `TYPE_LAYOUTS.detail` holds (section 10.3).
+pub(crate) const LAYOUT_DETAIL_FIELDS: &[&str] = &[
+    "enumerators",
+    "fields",
+    "layout",
+    "parameters",
+    "return_type",
+    "return_type_canonical",
+    "underlying_type",
+    "variadic",
+];
 
 /// Whether `(domain, record_kind)` is in the section 4.1 table.
 pub(crate) fn valid_kind(domain: u8, record_kind: u8) -> bool {
@@ -344,6 +362,7 @@ pub(crate) const COUNT_KEYS: &[(&str, u16)] = &[
     ("function_impls", seg::FUNCTION_IMPLS),
     ("relocations", seg::RELOCATIONS),
     ("mask_groups", seg::MASK_GROUPS),
+    ("type_layouts", seg::TYPE_LAYOUTS),
     ("aliases", seg::ALIASES),
     ("payload_blocks", seg::PAYLOADS),
     ("cold_blocks", seg::COLD_RECORDS),

@@ -47,6 +47,7 @@ fn image(generation: &Path, page_size: u32) -> Vec<u8> {
     let options = WriterOptions {
         page_size,
         cold_block_target: page_size,
+        payload_block_target: page_size,
     };
     write_generation(generation, &options).unwrap().bytes
 }
@@ -93,6 +94,7 @@ impl Backends {
         std::fs::write(&path, &paged_bytes).unwrap();
         let options = OpenOptions {
             page_cache_bytes: 64 * 4096,
+            payload_cache_bytes: 0,
             ..OpenOptions::with_expected_root(paged_root)
         };
         let paged = Fpk3Reader::open_file(&path, &options).unwrap();

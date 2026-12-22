@@ -8,3 +8,8 @@ members = ["rust/fission-kb"]
 # sha2 makes the differential tests many times slower without testing more.
 [profile.dev.package.sha2]
 opt-level = 3
+
+# The same holds for the compressor, which every image built in a test runs
+# over all payloads and records.
+[profile.dev.package.miniz_oxide]
+opt-level = 3

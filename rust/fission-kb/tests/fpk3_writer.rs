@@ -22,6 +22,7 @@ fn small_pages() -> WriterOptions {
     WriterOptions {
         page_size: 4096,
         cold_block_target: 16_384,
+        payload_block_target: 16_384,
     }
 }
 
@@ -77,6 +78,7 @@ fn page_size_changes_layout_but_not_meta_content() {
         &WriterOptions {
             page_size: 65_536,
             cold_block_target: 16_384,
+            payload_block_target: 16_384,
         },
     )
     .unwrap();
@@ -157,6 +159,7 @@ fn invalid_page_sizes_are_rejected_before_any_work() {
         let options = WriterOptions {
             page_size,
             cold_block_target: 4096,
+            payload_block_target: 4096,
         };
         assert!(write_generation(&zlib_generation(), &options).is_err());
     }
@@ -171,6 +174,7 @@ fn deep_validation_and_equivalence_accept_writer_output() {
         WriterOptions {
             page_size: 65_536,
             cold_block_target: 65_536,
+            payload_block_target: 65_536,
         },
     ] {
         let image = write_generation(&zlib_generation(), &options).unwrap();

@@ -239,19 +239,31 @@ impl Backend {
         }
     }
 
-    /// Fields of the payload of `entity_id`, which FPK3 rows may already
-    /// have resolved to `row`.
-    fn payload_as<T>(&self, entity_id: &str, row: Option<u32>) -> Result<Option<T>>
-    where
-        T: serde::de::DeserializeOwned + for<'v> From<&'v Value>,
-    {
+    /// The name in the symbol payload of `symbol_ref`, which an FPK3 row may
+    /// already have resolved to `row`.
+    fn symbol_name(&self, symbol_ref: &str, row: Option<u32>) -> Result<Option<String>> {
         if let (Self::Fpk3(backend), Some(row)) = (self, row) {
-            return backend.payload_as(row);
+            return backend.symbol_name(row);
         }
-        match self.entity(entity_id)? {
-            Some(entity) => entity.payload_as(),
-            None => Ok(None),
+        Ok(match self.entity(symbol_ref)? {
+            Some(entity) => entity
+                .payload_as::<SymbolPayload>()?
+                .and_then(SymbolPayload::name),
+            None => None,
+        })
+    }
+
+    /// The definition in the payload of `instance_ref`, with `row` as above.
+    fn definition_ref(&self, instance_ref: &str, row: Option<u32>) -> Result<Option<String>> {
+        if let (Self::Fpk3(backend), Some(row)) = (self, row) {
+            return backend.definition_ref(row);
         }
+        Ok(match self.entity(instance_ref)? {
+            Some(entity) => entity
+                .payload_as::<InstancePayload>()?
+                .and_then(|instance| instance.definition_ref),
+            None => None,
+        })
     }
 
     fn generation_id(&self) -> &str {
@@ -612,13 +624,6 @@ impl KnowledgeResolver {
         self.fpk3().map(Fpk3Reader::validation_state)
     }
 
-    fn symbol_name(&self, symbol_ref: &str, row: Option<u32>) -> Result<Option<String>> {
-        Ok(self
-            .backend
-            .payload_as::<SymbolPayload>(symbol_ref, row)?
-            .and_then(SymbolPayload::name))
-    }
-
     fn knowledge_provenance(
         &self,
         entity: &Entity<'_>,
@@ -724,14 +729,11 @@ impl KnowledgeResolver {
             return Ok(None);
         }
         let symbol_name = match function.symbol_ref.as_deref() {
-            Some(id) => self.symbol_name(id, function.symbol_row)?,
+            Some(id) => self.backend.symbol_name(id, function.symbol_row)?,
             None => None,
         };
         let definition_ref = match function.instance_ref.as_deref() {
-            Some(id) => self
-                .backend
-                .payload_as::<InstancePayload>(id, function.instance_row)?
-                .and_then(|instance| instance.definition_ref),
+            Some(id) => self.backend.definition_ref(id, function.instance_row)?,
             None => None,
         };
         let (trust, provenance) = self.trust_and_provenance(entity, query)?;
@@ -798,6 +800,7 @@ impl KnowledgeResolver {
                 };
                 if symbol_ref != symbol
                     && self
+                        .backend
                         .symbol_name(symbol_ref, function.symbol_row)?
                         .as_deref()
                         != Some(symbol)

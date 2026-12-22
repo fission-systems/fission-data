@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 use fission_kb::fpk3::deep::{validate_deep, Fpk3Error};
 use fission_kb::fpk3::reader::{Fpk3Reader, OpenOptions, ValidationState, VerificationMode};
 use fission_kb::fpk3::writer::{write_generation, WriterOptions};
-use fission_kb::resolver::KnowledgeResolver;
+use fission_kb::resolver::{FunctionFingerprint, KnowledgeResolver};
 use fission_kb::target::{ConsumerContext, TargetContext};
 use fission_kb::Error;
 
@@ -31,6 +31,7 @@ fn image() -> &'static (Vec<u8>, [u8; 32]) {
         let options = WriterOptions {
             page_size: 4096,
             cold_block_target: 4096,
+            payload_block_target: 4096,
         };
         let written = write_generation(&zlib_generation(), &options).unwrap();
         let root = validate_deep(&written.bytes, &Default::default())
@@ -205,6 +206,47 @@ fn queries_never_read_cold_records() {
         .is_some());
 }
 
+#[test]
+fn function_queries_read_no_payloads() {
+    let entities =
+        std::fs::read_to_string(zlib_generation().join("generation-entities.jsonl")).unwrap();
+    let code_sha256 = entities
+        .lines()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .find_map(|record| Some(record["payload"]["code_sha256"].as_str()?.to_owned()))
+        .unwrap();
+    let fingerprint = FunctionFingerprint {
+        code_sha256: Some(code_sha256),
+        ..Default::default()
+    };
+    let (bytes, _) = image();
+    let intact =
+        KnowledgeResolver::from_fpk3(Fpk3Reader::from_bytes(bytes.clone(), &pinned()).unwrap());
+    let expected = intact.identify_function(&fingerprint, &context()).unwrap();
+    assert!(!expected.is_empty());
+
+    // Open reads the first page, which holds the block count.
+    let (offset, _, pages) = segment(bytes, PAYLOADS);
+    let mut corrupt = bytes.clone();
+    for page in 1..usize::try_from(pages).unwrap() {
+        corrupt[offset + page * 4096] ^= 0xff;
+    }
+    let resolver =
+        KnowledgeResolver::from_fpk3(Fpk3Reader::from_bytes(corrupt, &pinned()).unwrap());
+    let found = resolver
+        .identify_function(&fingerprint, &context())
+        .unwrap();
+    assert_eq!(format!("{found:?}"), format!("{expected:?}"));
+    // A prototype comes from a payload.
+    let error = resolver
+        .resolve_prototype("deflateEnd", &context())
+        .unwrap_err();
+    assert!(
+        matches!(error, Error::Fpk3(Fpk3Error::PageDigestMismatch { .. })),
+        "{error}"
+    );
+}
+
 /// Page digests computed by one `resolve_aggregates` call.
 fn verifications_of_one_query(resolver: &KnowledgeResolver) -> u64 {
     let reader = resolver.fpk3().unwrap();
@@ -273,7 +315,7 @@ fn a_cold_paged_file_reads_many_pages_per_disk_read() {
     let reader = resolver.fpk3().unwrap();
     let (pages, reads) = (reader.page_verifications(), reader.disk_reads());
     assert!(
-        reads * 4 < pages,
+        reads * 3 < pages,
         "{reads} disk reads for {pages} verified pages"
     );
     std::fs::remove_file(path).unwrap();

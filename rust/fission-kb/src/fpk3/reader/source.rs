@@ -23,15 +23,22 @@ use crate::fpk3::deep::Fpk3Error;
 
 type Result<T> = std::result::Result<T, Fpk3Error>;
 
-/// Bytes inside one cached, verified page of a `PagedFile` source.
+/// Bytes inside one cached buffer: a verified page of a `PagedFile` source,
+/// or an inflated `PAYLOADS` block.
 ///
-/// The span holds a reference-counted handle on the page, so evicting the
-/// page from the cache does not invalidate it.
+/// The span holds a reference-counted handle on the buffer, so evicting it
+/// from its cache does not invalidate the span.
 #[derive(Debug, Clone)]
 pub struct PageSlice {
     page: Arc<[u8]>,
     start: usize,
     end: usize,
+}
+
+impl PageSlice {
+    pub(crate) fn new(page: Arc<[u8]>, start: usize, end: usize) -> Self {
+        Self { page, start, end }
+    }
 }
 
 impl Deref for PageSlice {
@@ -47,7 +54,7 @@ impl Deref for PageSlice {
 pub enum ReadSpan<'a> {
     /// Contiguous bytes of an immutable `Bytes` source, borrowed.
     Borrowed(&'a [u8]),
-    /// Bytes inside one cached page of a `PagedFile` source.
+    /// Bytes inside a cached page or inflated block.
     Pinned(PageSlice),
     /// An item that crosses a page boundary in a `PagedFile` source, copied
     /// from verified pages.

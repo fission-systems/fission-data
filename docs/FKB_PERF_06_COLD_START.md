@@ -114,8 +114,7 @@ resolves many types from a large image should raise it.
 The first function query at 10k still takes about 8 ms. It needs 58 pages
 spread over many segments, and larger reads do not help with that. Two things
 would:
-- **Fewer or closer pages.** Compressing `PAYLOADS` (FKB-PERF-07) also cuts
-  the bytes and pages read from disk.
+- **Fewer or closer pages.** [FKB-PERF-07](FKB_PERF_07_LAYOUT.md) does this.
 - **Parallel reads.** 1,000 random 16 KiB reads took 119 ms on one thread and
   22 ms on eight. That needs threads inside the reader or an API for callers
   to prefetch, so it waits for a consumer that needs it.

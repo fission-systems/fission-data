@@ -10,6 +10,7 @@ mod project;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::ops::Range;
 use std::path::Path;
 
 use serde_json::{json, Map, Value};
@@ -39,6 +40,7 @@ const SEGMENT_REFS: u16 = 12;
 const SEGMENT_LISTS: u16 = 13;
 const SEGMENT_TARGETS: u16 = 14;
 const SEGMENT_DATASETS: u16 = 15;
+const SEGMENT_DIGEST_INDEX: u16 = 16;
 const SEGMENT_ENTITIES: u16 = 20;
 const SEGMENT_APPLICABILITY: u16 = 21;
 const SEGMENT_TRUST: u16 = 22;
@@ -83,6 +85,9 @@ const INDEXES: &[(&str, &str, &str)] = &[
 #[derive(Debug, Clone, Copy)]
 pub struct WriterOptions {
     pub page_size: u32,
+    /// Raw bytes a `PAYLOADS` block is filled up to.
+    pub payload_block_target: u32,
+    /// Raw bytes a `COLD_RECORDS` block is filled up to.
     pub cold_block_target: u32,
 }
 
@@ -90,6 +95,7 @@ impl Default for WriterOptions {
     fn default() -> Self {
         Self {
             page_size: 16_384,
+            payload_block_target: 16_384,
             cold_block_target: 65_536,
         }
     }
@@ -142,6 +148,32 @@ fn put(buffer: &mut Vec<u8>, words: &[u32]) {
 
 fn opt(id: Option<u32>) -> u32 {
     id.unwrap_or(NONE)
+}
+
+/// Order of ids by their split form, compared by value.
+fn id_order(entity_id: &str) -> (&str, bool, Option<Digest>) {
+    let (prefix, digest) = split_ref(entity_id);
+    (prefix, digest.is_none(), digest)
+}
+
+/// Entities in `EntityIx` order (spec section 6.1): grouped by the symbol or
+/// type they describe, so that a query finds its rows close together.
+fn entity_order(sources: &[EntitySrc]) -> Vec<&EntitySrc> {
+    let ids: BTreeSet<&str> = sources
+        .iter()
+        .map(|source| source.entity_id.as_str())
+        .collect();
+    let mut ordered: Vec<&EntitySrc> = sources.iter().collect();
+    ordered.sort_by_cached_key(|source| {
+        let anchor = source
+            .anchor_refs
+            .iter()
+            .flatten()
+            .find(|text| ids.contains(text.as_str()))
+            .unwrap_or(&source.entity_id);
+        (id_order(anchor), id_order(&source.entity_id))
+    });
+    ordered
 }
 
 /// Split an identifier into `(prefix, digest)` (spec section 5.3).
@@ -238,6 +270,8 @@ impl ListPool {
 struct Pools {
     strings: BTreeMap<String, u32>,
     digests: BTreeMap<Digest, u32>,
+    /// `DIGEST_INDEX` rows (spec section 5.5).
+    digest_index: Vec<[u32; 2]>,
     refs: BTreeMap<String, u32>,
     ref_rows: Vec<[u32; 4]>,
     entities: BTreeMap<String, u32>,
@@ -294,11 +328,18 @@ impl Pools {
     }
 }
 
+/// Collects pool contents. Entities must be visited in `EntityIx` order,
+/// because a digest belongs to the first entity that refers to it (spec
+/// section 5.2).
 #[derive(Default)]
 struct Collector {
     strings: BTreeSet<String>,
-    digests: BTreeSet<Digest>,
+    /// Each digest and its owner: an `EntityIx`, or `NONE`.
+    digests: BTreeMap<Digest, u32>,
+    /// Digests that a reader looks up by value.
+    keys: BTreeSet<Digest>,
     refs: BTreeSet<String>,
+    owner: u32,
 }
 
 impl Collector {
@@ -316,14 +357,19 @@ impl Collector {
 
     fn digest(&mut self, digest: Option<&Digest>) {
         if let Some(digest) = digest {
-            self.digests.insert(*digest);
+            self.digests.entry(*digest).or_insert(self.owner);
         }
+    }
+
+    fn key_digest(&mut self, digest: Option<&Digest>) {
+        self.digest(digest);
+        self.keys.extend(digest);
     }
 
     fn reference(&mut self, text: &str) {
         let (prefix, digest) = split_ref(text);
         self.string(prefix);
-        self.digest(digest.as_ref());
+        self.key_digest(digest.as_ref());
         if !self.refs.contains(text) {
             self.refs.insert(text.to_owned());
         }
@@ -347,14 +393,19 @@ impl Collector {
         }
     }
 
-    fn entity(&mut self, entity: &EntitySrc) {
+    fn entity(&mut self, index: u32, entity: &EntitySrc) {
+        self.owner = index;
         self.reference(&entity.entity_id);
         for text in [&entity.language, &entity.schema].into_iter().flatten() {
             self.string(text);
         }
-        for text in [&entity.library_ref, &entity.record_id]
-            .into_iter()
-            .flatten()
+        for text in [
+            &entity.library_ref,
+            &entity.record_id,
+            &entity.definition_ref,
+        ]
+        .into_iter()
+        .flatten()
         {
             self.reference(text);
         }
@@ -406,8 +457,8 @@ impl Collector {
             self.digest(claim.record_sha256.as_ref());
         }
         if let Some(implementation) = &entity.implementation {
-            self.digest(implementation.code_sha256.as_ref());
-            self.digest(implementation.normalized_code_sha256.as_ref());
+            self.key_digest(implementation.code_sha256.as_ref());
+            self.key_digest(implementation.normalized_code_sha256.as_ref());
             for text in [
                 &implementation.object,
                 &implementation.binding,
@@ -424,6 +475,9 @@ impl Collector {
             .iter()
             .chain(&entity.symbol_name)
             .chain(&entity.semantic_symbol)
+            .chain(&entity.canonical_name)
+            .chain(&entity.mangled)
+            .chain(&entity.kind)
         {
             self.string(text);
         }
@@ -439,11 +493,23 @@ impl Collector {
             .enumerate()
             .map(|(index, text)| (text, index as u32))
             .collect();
-        let digests: BTreeMap<Digest, u32> = self
+        let owned: BTreeSet<(u32, Digest)> = self
             .digests
             .into_iter()
+            .map(|(digest, owner)| (owner, digest))
+            .collect();
+        let digests: BTreeMap<Digest, u32> = owned
+            .into_iter()
             .enumerate()
-            .map(|(index, digest)| (digest, index as u32))
+            .map(|(index, (_, digest))| (digest, index as u32))
+            .collect();
+        let digest_index = self
+            .keys
+            .iter()
+            .map(|digest| {
+                let head = u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]);
+                [head, digests[digest]]
+            })
             .collect();
         let mut keyed: Vec<((u32, u32), String)> = self
             .refs
@@ -466,6 +532,7 @@ impl Collector {
         Ok(Pools {
             strings,
             digests,
+            digest_index,
             refs,
             ref_rows: keyed
                 .into_iter()
@@ -639,44 +706,74 @@ fn compress(raw: &[u8]) -> Vec<u8> {
     miniz_oxide::deflate::compress_to_vec_zlib(raw, ZLIB_LEVEL)
 }
 
-fn cold_records(lines: &[&[u8]], block_target: usize) -> Result<(Vec<u8>, usize), WriteError> {
-    // (first_entity, entity_count, raw bytes)
-    let mut blocks: Vec<(usize, usize, Vec<u8>)> = Vec::new();
-    for (index, line) in lines.iter().enumerate() {
-        let fits = blocks
-            .last()
-            .is_some_and(|(_, _, raw)| raw.len() + line.len() <= block_target);
-        if !fits {
-            blocks.push((index, 0, Vec::new()));
-        }
-        let block = blocks.last_mut().expect("a block was just pushed");
-        block.1 += 1;
-        block.2.extend_from_slice(line);
-        if block.2.len() > MAX_ITEM_BYTES {
-            return Err(invalid("a cold block exceeds 16 MiB"));
+/// Greedy blocks of consecutive items: a block takes the next item while its
+/// raw length, `header` included, stays within `target`. An item that does
+/// not fit in an empty block gets one of its own.
+fn block_ranges(costs: &[usize], header: usize, target: usize) -> Vec<Range<usize>> {
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    let mut raw_len = 0;
+    for (index, cost) in costs.iter().enumerate() {
+        match ranges.last_mut() {
+            Some(range) if raw_len + cost <= target => {
+                range.end = index + 1;
+                raw_len += cost;
+            }
+            _ => {
+                ranges.push(index..index + 1);
+                raw_len = header + cost;
+            }
         }
     }
+    ranges
+}
+
+/// A block table followed by the compressed blocks (spec section 5.6).
+fn compressed_blocks(
+    ranges: &[Range<usize>],
+    raw: impl Fn(&Range<usize>) -> Vec<u8>,
+) -> Result<Vec<u8>, WriteError> {
     let mut table = Vec::new();
-    let mut payload = Vec::new();
-    let base = 8 + 32 * blocks.len();
-    table.extend_from_slice(&(blocks.len() as u64).to_le_bytes());
-    for (first, count, raw) in &blocks {
-        let stored = compress(raw);
-        table.extend_from_slice(&((base + payload.len()) as u64).to_le_bytes());
+    let mut blocks = Vec::new();
+    let base = 8 + 32 * ranges.len();
+    table.extend_from_slice(&(ranges.len() as u64).to_le_bytes());
+    for range in ranges {
+        let raw = raw(range);
+        if raw.len() > MAX_ITEM_BYTES {
+            return Err(invalid("a compressed block exceeds 16 MiB"));
+        }
+        let stored = compress(&raw);
+        table.extend_from_slice(&((base + blocks.len()) as u64).to_le_bytes());
         put(
             &mut table,
             &[
-                u32_len(stored.len(), "cold block")?,
-                u32_len(raw.len(), "cold block")?,
-                u32_len(*first, "ENTITIES")?,
-                u32_len(*count, "ENTITIES")?,
+                u32_len(stored.len(), "compressed block")?,
+                u32_len(raw.len(), "compressed block")?,
+                u32_len(range.start, "ENTITIES")?,
+                u32_len(range.len(), "ENTITIES")?,
             ],
         );
         table.extend_from_slice(&0_u64.to_le_bytes());
-        payload.extend_from_slice(&stored);
+        blocks.extend_from_slice(&stored);
     }
-    table.extend_from_slice(&payload);
-    Ok((table, blocks.len()))
+    table.extend_from_slice(&blocks);
+    Ok(table)
+}
+
+/// One raw `PAYLOADS` block: `u32` end offsets with a leading zero, then the
+/// payload bytes (spec section 12).
+fn payload_block(payloads: &[&[u8]]) -> Vec<u8> {
+    let mut raw = Vec::new();
+    let mut end = 0_u32;
+    put(&mut raw, &[end]);
+    for payload in payloads {
+        // Checked against 16 MiB by the caller, so the sum of a block fits.
+        end += payload.len() as u32;
+        put(&mut raw, &[end]);
+    }
+    for payload in payloads {
+        raw.extend_from_slice(payload);
+    }
+    raw
 }
 
 fn enums_value() -> Value {
@@ -739,8 +836,13 @@ pub fn write_generation(
             "page_size must be a power of two from 4096 to 1048576",
         ));
     }
-    if options.cold_block_target == 0 || options.cold_block_target as usize > MAX_ITEM_BYTES {
-        return Err(invalid("cold_block_target must be 1 byte to 16 MiB"));
+    for (name, target) in [
+        ("payload_block_target", options.payload_block_target),
+        ("cold_block_target", options.cold_block_target),
+    ] {
+        if target == 0 || target as usize > MAX_ITEM_BYTES {
+            return Err(invalid(format!("{name} must be 1 byte to 16 MiB")));
+        }
     }
     let verified = VerifiedGeneration::load(directory)?;
     let generation = verified.generation();
@@ -758,10 +860,14 @@ pub fn write_generation(
     }
 
     // Stage 1: strings, digests, references, entities, targets, datasets.
+    let ordered = entity_order(&sources);
+    u32_len(ordered.len(), "ENTITIES")?;
     let mut collector = Collector::default();
-    for source in &sources {
-        collector.entity(source);
+    for (index, source) in ordered.iter().enumerate() {
+        collector.entity(index as u32, source);
     }
+    // What follows belongs to no entity.
+    collector.owner = NONE;
     // Locators come from the manifest JSON itself, so keys the typed manifest
     // does not model are kept.
     let manifest_bytes =
@@ -803,29 +909,16 @@ pub fn write_generation(
     }
     let mut pools = collector.finish()?;
 
-    let entity_ids: BTreeSet<&str> = sources
-        .iter()
-        .map(|source| source.entity_id.as_str())
-        .collect();
-    let mut next_entity = 0_u32;
-    // EntityIx follows REFS order (section 6.1).
-    let mut ref_texts: Vec<(&String, u32)> =
-        pools.refs.iter().map(|(text, ix)| (text, *ix)).collect();
-    ref_texts.sort_by_key(|(_, ix)| *ix);
-    let mut entity_numbers = BTreeMap::new();
-    for (text, ix) in ref_texts {
-        if entity_ids.contains(text.as_str()) {
-            pools.ref_rows[ix as usize][2] = next_entity;
-            entity_numbers.insert(text.clone(), next_entity);
-            next_entity += 1;
-        }
+    for (index, source) in ordered.iter().enumerate() {
+        let row = pools.reference(&source.entity_id);
+        pools.ref_rows[row as usize][2] = index as u32;
+        pools
+            .entities
+            .insert(source.entity_id.clone(), index as u32);
     }
-    pools.entities = entity_numbers;
-    if u64::from(next_entity) != sources.len() as u64 {
+    if pools.entities.len() != sources.len() {
         return Err(invalid("entity ids are not unique"));
     }
-    let mut ordered: Vec<&EntitySrc> = sources.iter().collect();
-    ordered.sort_by_key(|source| pools.entities[&source.entity_id]);
 
     let mut all_targets = BTreeSet::new();
     let mut visit_targets = |source: &ApplicabilitySrc| {
@@ -1118,8 +1211,39 @@ pub fn write_generation(
         }
     }
 
+    // Payload blocks. Each entity records the block that holds its payload.
+    if let Some(entity) = entities
+        .iter()
+        .find(|entity| entity.payload_jcs.len() > MAX_ITEM_BYTES)
+    {
+        return Err(invalid(format!(
+            "{}: payload exceeds 16 MiB",
+            entity.entity_id
+        )));
+    }
+    let payload_costs: Vec<usize> = entities
+        .iter()
+        .map(|entity| 4 + entity.payload_jcs.len())
+        .collect();
+    let payload_ranges = block_ranges(&payload_costs, 4, options.payload_block_target as usize);
+    let payloads = compressed_blocks(&payload_ranges, |range| {
+        let items: Vec<&[u8]> = entities[range.clone()]
+            .iter()
+            .map(|entity| entity.payload_jcs.as_slice())
+            .collect();
+        payload_block(&items)
+    })?;
+    let mut payload_block_of = vec![NONE; entities.len()];
+    for (block, range) in payload_ranges.iter().enumerate() {
+        for entity in range.clone() {
+            if !entities[entity].payload_jcs.is_empty() {
+                payload_block_of[entity] = block as u32;
+            }
+        }
+    }
+
     // Entities.
-    let mut entity_rows: Vec<[u32; 19]> = Vec::with_capacity(entities.len());
+    let mut entity_rows: Vec<[u32; 24]> = Vec::with_capacity(entities.len());
     for (entity_ix, entity) in entities.iter().enumerate() {
         let pools = &builder.pools;
         let lists = &builder.lists;
@@ -1161,6 +1285,11 @@ pub fn write_generation(
                 None => NONE,
             },
             lists.id(ListKind::Claim, &claim_lists[entity_ix]),
+            pools.opt_str(entity.canonical_name.as_ref()),
+            pools.opt_str(entity.mangled.as_ref()),
+            pools.opt_ref(entity.definition_ref.as_ref()),
+            pools.opt_str(entity.kind.as_ref()),
+            payload_block_of[entity_ix],
         ]);
     }
 
@@ -1215,16 +1344,7 @@ pub fn write_generation(
         }
     }
 
-    // Payloads, aliases and cold records.
-    for entity in &entities {
-        if entity.payload_jcs.len() > MAX_ITEM_BYTES {
-            return Err(invalid(format!(
-                "{}: payload exceeds 16 MiB",
-                entity.entity_id
-            )));
-        }
-    }
-    let payloads = offset_pool(entities.iter().map(|entity| entity.payload_jcs.as_slice()));
+    // Aliases and cold records.
     let alias_rows: BTreeSet<[u32; 4]> = generation
         .aliases()
         .map(|((dataset_id, legacy_id), target)| {
@@ -1247,7 +1367,9 @@ pub fn write_generation(
         .iter()
         .map(|entity| lines[&entity.entity_id].as_slice())
         .collect();
-    let (cold, cold_blocks) = cold_records(&cold_lines, options.cold_block_target as usize)?;
+    let cold_costs: Vec<usize> = cold_lines.iter().map(|line| line.len()).collect();
+    let cold_ranges = block_ranges(&cold_costs, 0, options.cold_block_target as usize);
+    let cold = compressed_blocks(&cold_ranges, |range| cold_lines[range.clone()].concat())?;
 
     // Pools as bytes.
     let pools = &builder.pools;
@@ -1300,6 +1422,11 @@ pub fn write_generation(
                 16,
             ),
         ),
+        Segment::rows(
+            SEGMENT_DIGEST_INDEX,
+            8,
+            row_bytes(pools.digest_index.iter().copied(), 8),
+        ),
         Segment::rows(SEGMENT_ENTITIES, 128, entity_rows_bytes(&entity_rows)),
         Segment::rows(
             SEGMENT_APPLICABILITY,
@@ -1346,7 +1473,10 @@ pub fn write_generation(
             8,
             row_bytes(interval_rows.iter().copied(), 8),
         ),
-        Segment::raw(SEGMENT_PAYLOADS, payloads),
+        Segment {
+            codec: CODEC_ZLIB_BLOCKS,
+            ..Segment::raw(SEGMENT_PAYLOADS, payloads)
+        },
         Segment::rows(
             SEGMENT_ALIASES,
             16,
@@ -1395,12 +1525,14 @@ pub fn write_generation(
             "version": env!("CARGO_PKG_VERSION"),
             "compressor": {"name": "miniz_oxide", "version": COMPRESSOR_VERSION, "level": ZLIB_LEVEL, "strategy": "default"},
             "page_size": options.page_size,
+            "payload_block_target": options.payload_block_target,
             "cold_block_target": options.cold_block_target,
         },
         "counts": {
             "entities": entities.len(),
             "strings": pools.strings.len(),
             "digests": pools.digests.len(),
+            "digest_index": pools.digest_index.len(),
             "refs": pools.ref_rows.len(),
             "targets": target_rows.len(),
             "datasets": dataset_rows.len(),
@@ -1412,7 +1544,8 @@ pub fn write_generation(
             "relocations": relocation_rows.len(),
             "mask_groups": group_rows.len(),
             "aliases": alias_rows.len(),
-            "cold_blocks": cold_blocks,
+            "payload_blocks": payload_ranges.len(),
+            "cold_blocks": cold_ranges.len(),
         },
     });
     let meta_bytes = canonical_json(&meta)
@@ -1429,7 +1562,7 @@ pub fn write_generation(
 }
 
 /// `ENTITIES` rows: the packed `u32` words, with byte fields at offset 4.
-fn entity_rows_bytes(rows: &[[u32; 19]]) -> Vec<u8> {
+fn entity_rows_bytes(rows: &[[u32; 24]]) -> Vec<u8> {
     let mut data = Vec::with_capacity(rows.len() * 128);
     for row in rows {
         let start = data.len();

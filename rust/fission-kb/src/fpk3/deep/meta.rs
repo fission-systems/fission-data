@@ -40,8 +40,26 @@ pub(crate) struct Meta {
     pub(crate) generation_id: String,
     pub(crate) source: Source,
     pub(crate) indexes: Vec<IndexDecl>,
+    pub(crate) payload_block_target: u64,
     pub(crate) cold_block_target: u64,
     pub(crate) counts: Vec<(String, u64)>,
+}
+
+impl Meta {
+    /// Compare one `META.counts` entry with the counted value.
+    pub(crate) fn check_count(&self, key: &str, actual: u64) -> Result<()> {
+        let declared = self
+            .counts
+            .iter()
+            .find(|(name, _)| name == key)
+            .map(|(_, value)| *value);
+        if declared == Some(actual) {
+            return Ok(());
+        }
+        Err(meta_error(format!(
+            "META.counts.{key} is {declared:?}, the segment holds {actual}"
+        )))
+    }
 }
 
 fn meta_error(detail: impl Into<String>) -> Fpk3Error {
@@ -240,6 +258,7 @@ pub(crate) fn parse(bytes: &[u8], header_page_size: u32) -> Result<Meta> {
             "version",
             "compressor",
             "page_size",
+            "payload_block_target",
             "cold_block_target",
         ],
         "META.writer",
@@ -273,10 +292,12 @@ pub(crate) fn parse(bytes: &[u8], header_page_size: u32) -> Result<Meta> {
             "META.writer.page_size {page_size} differs from the header page_size {header_page_size}"
         )));
     }
-    let cold_block_target = integer(writer, "cold_block_target", "META.writer")?;
-    if cold_block_target == 0 {
-        return Err(meta_error("META.writer.cold_block_target must be positive"));
-    }
+    let positive = |key: &str| match integer(writer, key, "META.writer")? {
+        0 => Err(meta_error(format!("META.writer.{key} must be positive"))),
+        value => Ok(value),
+    };
+    let payload_block_target = positive("payload_block_target")?;
+    let cold_block_target = positive("cold_block_target")?;
 
     let count_keys: Vec<&str> = spec::COUNT_KEYS.iter().map(|(key, _)| *key).collect();
     let counts_object = exact_keys(
@@ -293,6 +314,7 @@ pub(crate) fn parse(bytes: &[u8], header_page_size: u32) -> Result<Meta> {
         generation_id,
         source,
         indexes,
+        payload_block_target,
         cold_block_target,
         counts,
     })

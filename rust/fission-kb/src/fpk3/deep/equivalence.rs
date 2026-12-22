@@ -16,9 +16,10 @@ use crate::target::TargetContext;
 
 use super::error::Fpk3Error;
 use super::meta::is_digest_hex;
+use super::payloads;
 use super::spec::{self, NONE};
 use super::tables::{canonical_mask, Image};
-use super::DeepReport;
+use super::{DeepReport, Limits};
 
 type Result<T> = std::result::Result<T, Fpk3Error>;
 
@@ -639,21 +640,24 @@ impl Projector<'_, '_> {
             }
         }
 
-        // PAYLOADS (12).
-        let expected_payload = match object.get("payload") {
-            None => String::new(),
-            Some(payload) => canonical_json(payload)
-                .map_err(|error| mismatch(what("payload"), error.to_string()))?,
+        // Columns copied from the payload: NONE unless it is a string there.
+        let payload_text = |field: &str| {
+            object
+                .get("payload")
+                .and_then(|payload| payload.get(field))
+                .filter(|value| value.is_string())
         };
-        let stored_payload = image
-            .payloads
-            .get(usize::try_from(ix).unwrap_or(usize::MAX))
-            .copied()
-            .unwrap_or(&[]);
-        ensure(
-            stored_payload == expected_payload.as_bytes(),
-            &what("payload"),
-            "PAYLOADS bytes differ from the JCS of the payload",
+        for (field, stored) in [
+            ("canonical_name", row.canonical_name),
+            ("mangled", row.mangled),
+            ("kind", row.kind),
+        ] {
+            self.string(&what(field), payload_text(field), stored)?;
+        }
+        self.reference(
+            &what("definition_ref"),
+            payload_text("definition_ref"),
+            row.definition_ref,
         )?;
 
         if row.is_function_implementation() {
@@ -1014,6 +1018,7 @@ pub(crate) fn project(
             ));
         }
     }
+    check_entity_order(&records, &entity_ix)?;
     let mut dataset_ix = HashMap::with_capacity(image.datasets.len());
     for (ix, dataset) in image.datasets.iter().enumerate() {
         let ix = u32::try_from(ix).map_err(|_| Fpk3Error::Overflow { what: "datasets" })?;
@@ -1028,6 +1033,7 @@ pub(crate) fn project(
         let ix = u32::try_from(ix).map_err(|_| Fpk3Error::Overflow { what: "entities" })?;
         projector.entity(ix, record)?;
     }
+    check_payloads(image, &records)?;
     check_payload_indexes(&projector, &records)?;
 
     // DATASETS: one row per generation.json shard.
@@ -1060,6 +1066,62 @@ pub(crate) fn project(
         datasets_checked: u64::try_from(image.datasets.len()).unwrap_or(u64::MAX),
         shards_verified: 0,
     })
+}
+
+/// An id in its split form (section 5.3), which orders ids by value: hex
+/// digits sort like the bytes they encode, and an unsplit id comes last.
+fn id_key(id: &str) -> (&str, bool, &str) {
+    let digest = id
+        .len()
+        .checked_sub(64)
+        .filter(|cut| *cut > 0)
+        .and_then(|cut| Some((id.get(..cut)?, id.get(cut..)?)))
+        .filter(|(_, tail)| is_digest_hex(tail));
+    match digest {
+        Some((prefix, tail)) => (prefix, false, tail),
+        None => (id, true, ""),
+    }
+}
+
+/// `ENTITIES` order (section 6.1): entities ascend by the id of the entity
+/// they are placed with, then by their own.
+fn check_entity_order(records: &[(String, Value)], ids: &HashMap<String, u32>) -> Result<()> {
+    let mut previous = None;
+    for (id, record) in records {
+        let anchor = ["symbol_ref", "type_ref"]
+            .iter()
+            .filter_map(|field| record.get("payload")?.get(field)?.as_str())
+            .find(|anchor| ids.contains_key(*anchor))
+            .unwrap_or(id);
+        let key = (id_key(anchor), id_key(id));
+        ensure(
+            previous.is_none_or(|previous| previous < key),
+            &format!("entity {id}"),
+            "is out of order in ENTITIES",
+        )?;
+        previous = Some(key);
+    }
+    Ok(())
+}
+
+/// Every payload is the JCS of its record's `payload` field.
+fn check_payloads(image: &Image<'_>, records: &[(String, Value)]) -> Result<()> {
+    payloads::visit(image, &Limits::default(), |entity, stored| {
+        let record = usize::try_from(entity).ok().and_then(|ix| records.get(ix));
+        let what = || format!("entity {} payload", image.entity_id(entity));
+        let expected = match record.and_then(|(_, record)| record.get("payload")) {
+            None => String::new(),
+            Some(payload) => {
+                canonical_json(payload).map_err(|error| mismatch(what(), error.to_string()))?
+            }
+        };
+        ensure(
+            stored == expected.as_bytes(),
+            &what(),
+            "PAYLOADS bytes differ from the JCS of the payload",
+        )
+    })?;
+    Ok(())
 }
 
 /// Re-derive the `KEY_INDEX` segments that depend on payloads (section 11).
@@ -1271,4 +1333,55 @@ pub(crate) fn verify_shards(image: &Image<'_>, directory: &Path) -> Result<usize
         )?;
     }
     Ok(source.shards.len())
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn check(records: &[(&str, Value)]) -> Result<()> {
+        let records: Vec<(String, Value)> = records
+            .iter()
+            .map(|(id, payload)| ((*id).to_owned(), json!({ "payload": payload })))
+            .collect();
+        let ids = records
+            .iter()
+            .zip(0..)
+            .map(|((id, _), ix)| (id.clone(), ix))
+            .collect();
+        check_entity_order(&records, &ids)
+    }
+
+    #[test]
+    fn entities_follow_the_symbol_or_type_they_belong_to() {
+        let symbol = ("sym:b", json!({}));
+        let instance = (
+            "fninst:1",
+            json!({"symbol_ref": "sym:b", "type_ref": "type:a"}),
+        );
+        let layout = ("layout:1", json!({"type_ref": "type:a"}));
+        let stray = ("fninst:2", json!({"symbol_ref": "sym:absent"}));
+        let other = ("sym:a", json!({}));
+        let ty = ("type:a", json!({}));
+        let ordered = [stray, other, instance, symbol, layout, ty];
+        check(&ordered).unwrap();
+        for first in 0..ordered.len() - 1 {
+            let mut swapped = ordered.clone();
+            swapped.swap(first, first + 1);
+            assert!(
+                check(&swapped).is_err(),
+                "rows {first} and {} swapped",
+                first + 1
+            );
+        }
+    }
+
+    #[test]
+    fn an_unsplit_id_follows_the_digests_of_its_prefix() {
+        let digest = format!("sym:{}", "f".repeat(64));
+        let ordered = [(digest.as_str(), json!({})), ("sym:", json!({}))];
+        check(&ordered).unwrap();
+    }
 }

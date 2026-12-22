@@ -50,7 +50,8 @@ FPK3 runtime images (`docs/FPK3_SPEC.md`, FKB-PERF-04) live in `src/fpk3/`:
   the state is `ReleaseAuthenticated`, otherwise the image is `Deep`-validated
   first and the state is `StructurallyValid`. `tests/fpk3_differential.rs`
   compares every query with the generation backend
-  (`docs/FKB_PERF_05_READER.md`, `docs/FKB_PERF_06_QUERIES.md`).
+  (`docs/FKB_PERF_05_READER.md`, `docs/FKB_PERF_06_QUERIES.md`,
+  `docs/FKB_PERF_07_LAYOUT.md`).
 
 The crate has no Fission analysis or decompiler code.
 Integration tests consume the committed Python-produced FPK2 tables, canonical

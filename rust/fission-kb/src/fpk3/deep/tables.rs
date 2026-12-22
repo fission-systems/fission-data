@@ -63,6 +63,12 @@ pub(crate) struct EntityRow {
     pub(crate) record_id: u32,
     pub(crate) dataset_id: u32,
     pub(crate) claims: u32,
+    pub(crate) canonical_name: u32,
+    pub(crate) mangled: u32,
+    pub(crate) definition_ref: u32,
+    pub(crate) kind: u32,
+    /// Checked by `payloads::check`.
+    pub(crate) payload_block: u32,
 }
 
 impl EntityRow {
@@ -223,7 +229,6 @@ pub(crate) struct Image<'a> {
     pub(crate) groups: Vec<GroupRow>,
     pub(crate) intervals: Vec<(u32, u32)>,
     pub(crate) indexes: Vec<KeyIndex>,
-    pub(crate) payloads: Vec<&'a [u8]>,
     pub(crate) aliases: Vec<AliasRow>,
 }
 
@@ -673,14 +678,12 @@ pub(crate) fn decode<'a>(
         strings.push(text);
     }
 
-    // DIGESTS (5.2).
+    // DIGESTS (5.2). `digests::check` checks their order, which depends on
+    // every table that refers to them.
     let mut digests: Vec<[u8; 32]> = Vec::new();
-    for (row, chunk) in rows(&container, seg::DIGESTS, 32)?.into_iter().enumerate() {
+    for chunk in rows(&container, seg::DIGESTS, 32)? {
         let mut digest = [0_u8; 32];
         digest.copy_from_slice(chunk);
-        if digests.last().is_some_and(|previous| *previous >= digest) {
-            return Err(not_sorted("DIGESTS", row));
-        }
         digests.push(digest);
     }
 
@@ -996,15 +999,14 @@ pub(crate) fn decode<'a>(
             record_id: le_u32(chunk, 64),
             dataset_id: le_u32(chunk, 68),
             claims: le_u32(chunk, 72),
+            canonical_name: le_u32(chunk, 76),
+            mangled: le_u32(chunk, 80),
+            definition_ref: le_u32(chunk, 84),
+            kind: le_u32(chunk, 88),
+            payload_block: le_u32(chunk, 92),
         };
-        reserved_zero(chunk.get(76..128).unwrap_or(&[]), "ENTITIES reserved")?;
+        reserved_zero(chunk.get(96..128).unwrap_or(&[]), "ENTITIES reserved")?;
         tracker.reference(at, "ref", entity.reference, Nullable::No)?;
-        if entities
-            .last()
-            .is_some_and(|previous| previous.reference >= entity.reference)
-        {
-            return Err(not_sorted("ENTITIES", row));
-        }
         if !spec::valid_kind(entity.domain, entity.record_kind) {
             return Err(Fpk3Error::InvalidValue {
                 segment: "ENTITIES",
@@ -1110,6 +1112,10 @@ pub(crate) fn decode<'a>(
             Nullable::No,
         )?;
         tracker.string(at, "schema", entity.schema, Nullable::Yes)?;
+        tracker.string(at, "canonical_name", entity.canonical_name, Nullable::Yes)?;
+        tracker.string(at, "mangled", entity.mangled, Nullable::Yes)?;
+        tracker.reference(at, "definition_ref", entity.definition_ref, Nullable::Yes)?;
+        tracker.string(at, "kind", entity.kind, Nullable::Yes)?;
         tracker.reference(at, "record_id", entity.record_id, Nullable::Yes)?;
         tracker.dataset(at, "dataset_id", entity.dataset_id, Nullable::Yes)?;
         tracker.list(
@@ -1670,32 +1676,6 @@ pub(crate) fn decode<'a>(
         });
     }
 
-    // PAYLOADS (12).
-    let payloads_segment = container.single(seg::PAYLOADS)?;
-    let payloads = offset_pool(
-        container.data(payloads_segment)?,
-        "PAYLOADS",
-        limits.max_payload_len,
-        Some(entity_count),
-    )?;
-    for (row, payload) in payloads.iter().enumerate() {
-        if payload.is_empty() {
-            continue;
-        }
-        if std::str::from_utf8(payload).is_err() {
-            return Err(Fpk3Error::InvalidUtf8 {
-                segment: "PAYLOADS",
-                item: position(row),
-            });
-        }
-        parse_canonical_json(payload).map_err(|error| Fpk3Error::InvalidValue {
-            segment: "PAYLOADS",
-            row: position(row),
-            field: "payload",
-            detail: format!("not canonical JSON: {error}"),
-        })?;
-    }
-
     // ALIASES (13).
     let mut aliases: Vec<AliasRow> = Vec::new();
     for (row, chunk) in rows(&container, seg::ALIASES, 16)?.into_iter().enumerate() {
@@ -1735,20 +1715,11 @@ pub(crate) fn decode<'a>(
     for (key, segment_type) in spec::COUNT_KEYS {
         let actual = match *segment_type {
             seg::STRINGS => position(strings.len()),
-            // Checked by `cold::check` once the block table is validated.
-            seg::COLD_RECORDS => continue,
+            // Checked once their block tables are validated.
+            seg::PAYLOADS | seg::COLD_RECORDS => continue,
             other => container.rows(other)?,
         };
-        let declared = meta
-            .counts
-            .iter()
-            .find(|(name, _)| name == key)
-            .map(|(_, value)| *value);
-        if declared != Some(actual) {
-            return Err(Fpk3Error::InvalidMeta {
-                detail: format!("META.counts.{key} is {declared:?}, the segment holds {actual}"),
-            });
-        }
+        meta.check_count(key, actual)?;
     }
 
     Ok(Image {
@@ -1770,7 +1741,6 @@ pub(crate) fn decode<'a>(
         groups,
         intervals,
         indexes,
-        payloads,
         aliases,
     })
 }

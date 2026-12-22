@@ -157,7 +157,8 @@ these run in CI on every push.
 
 ## Notes for FKB-PERF-05 (reader)
 
-- **`EntityIx` order is `REFS` order, not entity-ID text order.** It sorts by
+- **`EntityIx` order is `REFS` order, not entity-ID text order.**
+  ([FKB-PERF-07](FKB_PERF_07_LAYOUT.md) later changed it.) It sorts by
   `(prefix StrId, DigestId)`, and the two orders can differ (the golden
   image differs on purpose). Resolver results that today come back sorted by
   entity ID, and the `first()` choice in `resolve_type`, must sort by text.

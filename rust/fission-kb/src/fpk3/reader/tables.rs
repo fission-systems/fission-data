@@ -5,12 +5,14 @@
 //! every violation is an [`Fpk3Error`].
 
 use std::cmp::Ordering;
+use std::sync::{Arc, PoisonError};
 
+use crate::fpk3::deep::blocks::inflate;
 use crate::fpk3::deep::container::Segment;
 use crate::fpk3::deep::spec::NONE;
 use crate::fpk3::deep::Fpk3Error;
 
-use super::source::ReadSpan;
+use super::source::{PageSlice, ReadSpan};
 use super::Fpk3Reader;
 
 type Result<T> = std::result::Result<T, Fpk3Error>;
@@ -70,7 +72,14 @@ fn out_of_range(segment: &'static str, field: &'static str, value: u32, limit: u
     }
 }
 
-/// The row of `key` in a sorted digest table.
+/// The first four bytes of a digest as a number, as `DIGEST_INDEX` stores
+/// them.
+fn digest_head(digest: &[u8; 32]) -> u32 {
+    u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]])
+}
+
+/// The `DigestId` of `key`, given the `DIGEST_INDEX` rows `(head, DigestId)`.
+/// `digest` reads the full value and is needed only when the heads agree.
 ///
 /// SHA-256 values are uniform, so interpolating between the bounds lands
 /// next to the row after a few reads, which for a paged file means a few
@@ -79,37 +88,41 @@ fn out_of_range(segment: &'static str, field: &'static str, value: u32, limit: u
 fn search_digests(
     count: u64,
     key: &[u8; 32],
-    mut row: impl FnMut(u32) -> Result<[u8; 32]>,
+    mut row: impl FnMut(u32) -> Result<(u32, u32)>,
+    mut digest: impl FnMut(u32) -> Result<[u8; 32]>,
 ) -> Result<Option<u32>> {
-    let prefix = |digest: &[u8; 32]| {
-        let mut head = [0; 8];
-        head.copy_from_slice(&digest[..8]);
-        u128::from(u64::from_be_bytes(head))
-    };
-    let target = prefix(key);
+    let key_head = digest_head(key);
+    let target = u64::from(key_head);
     let (mut low, mut high) = (0, count);
-    let (mut low_key, mut high_key) = (0_u128, u128::from(u64::MAX));
+    let (mut low_key, mut high_key) = (0, u64::from(u32::MAX));
     let mut step = 0_u32;
     while low < high {
         let guess = if high_key > low_key && (step < 4 || step % 2 == 1) {
-            let ahead = target.saturating_sub(low_key) * u128::from(high - low);
-            let ahead = u64::try_from(ahead / (high_key - low_key)).unwrap_or(u64::MAX);
-            low.saturating_add(ahead).min(high - 1)
+            let ahead = u128::from(target.saturating_sub(low_key)) * u128::from(high - low);
+            let ahead = ahead / u128::from(high_key - low_key);
+            low.saturating_add(u64::try_from(ahead).unwrap_or(u64::MAX))
+                .min(high - 1)
         } else {
             low + (high - low) / 2
         };
         step += 1;
-        let id = u32::try_from(guess).map_err(|_| Fpk3Error::Overflow { what: "DigestId" })?;
-        let found = row(id)?;
-        match found.cmp(key) {
+        let index = u32::try_from(guess).map_err(|_| Fpk3Error::Overflow {
+            what: "DIGEST_INDEX row",
+        })?;
+        let (head, id) = row(index)?;
+        let order = match head.cmp(&key_head) {
+            Ordering::Equal => digest(id)?.cmp(key),
+            order => order,
+        };
+        match order {
             Ordering::Equal => return Ok(Some(id)),
             Ordering::Less => {
                 low = guess + 1;
-                low_key = prefix(&found);
+                low_key = u64::from(head);
             }
             Ordering::Greater => {
                 high = guess;
-                high_key = prefix(&found);
+                high_key = u64::from(head);
             }
         }
     }
@@ -139,6 +152,13 @@ pub(crate) struct EntityRow {
     pub(crate) record_id: u32,
     pub(crate) dataset_id: u32,
     pub(crate) claims: u32,
+    /// Payload fields, `NONE` unless the payload has them as strings.
+    pub(crate) canonical_name: u32,
+    pub(crate) mangled: u32,
+    pub(crate) definition_ref: u32,
+    pub(crate) kind: u32,
+    /// The `PAYLOADS` block with the payload, or `NONE` without one.
+    pub(crate) payload_block: u32,
 }
 
 /// A `FUNCTION_IMPLS` row (spec section 10.1); only the fields queries use.
@@ -272,9 +292,15 @@ impl Fpk3Reader {
     }
 
     pub(crate) fn find_digest(&self, digest: &[u8; 32]) -> Result<Option<u32>> {
-        search_digests(self.segments.digests.row_count, digest, |id| {
-            self.digest(id)
-        })
+        search_digests(
+            self.segments.digest_index.row_count,
+            digest,
+            |row| {
+                let span = self.row(&self.segments.digest_index, "DIGEST_INDEX", 8, row)?;
+                Ok((word(&span, 0), word(&span, 4)))
+            },
+            |id| self.digest(id),
+        )
     }
 
     // ---- REFS (5.3) ----
@@ -427,6 +453,11 @@ impl Fpk3Reader {
             record_id: at(64),
             dataset_id: at(68),
             claims: at(72),
+            canonical_name: at(76),
+            mangled: at(80),
+            definition_ref: at(84),
+            kind: at(88),
+            payload_block: at(92),
         })
     }
 
@@ -592,37 +623,72 @@ impl Fpk3Reader {
 
     /// The canonical JSON of an entity's payload; empty when it has none.
     pub(crate) fn payload(&self, entity: u32) -> Result<ReadSpan<'_>> {
-        let segment = &self.segments.payloads;
-        let count = self.payload_count;
-        if u64::from(entity) >= count {
-            return Err(out_of_range("PAYLOADS", "EntityIx", entity, count));
+        let Some(block) = present(self.entity(entity)?.payload_block) else {
+            return Ok(ReadSpan::Borrowed(&[]));
+        };
+        let (first, count, raw) = self.payload_block(block)?;
+        let invalid = || Fpk3Error::InvalidBlock {
+            segment: "PAYLOADS",
+            block: u64::from(block),
+            detail: format!("does not hold the payload of entity {entity}"),
+        };
+        let slot = entity
+            .checked_sub(first)
+            .filter(|slot| *slot < count)
+            .ok_or_else(invalid)?;
+        // `count + 1` end offsets, then the payloads.
+        let at = |item: u32| u64::from(item) * 4;
+        let base = at(count) + 4;
+        let bounds = to_range(at(slot), at(slot) + 8).and_then(|range| raw.get(range));
+        let bounds = bounds.ok_or_else(invalid)?;
+        let start = base + u64::from(word(bounds, 0));
+        let end = base + u64::from(word(bounds, 4));
+        match to_range(start, end) {
+            Some(range) if range.start <= range.end && range.end <= raw.len() => Ok(
+                ReadSpan::Pinned(PageSlice::new(raw, range.start, range.end)),
+            ),
+            _ => Err(invalid()),
         }
-        let offsets = self.pages.read(segment, 8 + 8 * u64::from(entity), 16)?;
-        let (start, end) = (dword(&offsets, 0), dword(&offsets, 8));
-        let len = end
-            .checked_sub(start)
-            .ok_or_else(|| Fpk3Error::InvalidLayout {
-                segment: "PAYLOADS",
-                detail: format!("offsets of payload {entity} decrease"),
-            })?;
-        let limit = self.limits.max_payload_len;
-        if len > limit {
+    }
+
+    /// `(first entity, entity count, inflated bytes)` of a `PAYLOADS` block.
+    fn payload_block(&self, block: u32) -> Result<(u32, u32, Arc<[u8]>)> {
+        let segment = &self.segments.payloads;
+        let count = self.payload_block_count;
+        if u64::from(block) >= count {
+            return Err(out_of_range("PAYLOADS", "block", block, count));
+        }
+        let entry = self.pages.read(segment, 8 + 32 * u64::from(block), 32)?;
+        let (offset, stored_len, raw_len) = (dword(&entry, 0), word(&entry, 8), word(&entry, 12));
+        let (first, entities) = (word(&entry, 16), word(&entry, 20));
+        let cache = || {
+            self.payload_blocks
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+        };
+        // A separate statement, so that the lock is released before inflating.
+        let cached = cache().get(block);
+        if let Some(raw) = cached {
+            return Ok((first, entities, raw));
+        }
+        let limit = self.limits.max_payload_block_len;
+        if u64::from(raw_len) > limit {
             return Err(Fpk3Error::LimitExceeded {
-                what: "payload length",
-                value: len,
+                what: "PAYLOADS block raw_len",
+                value: u64::from(raw_len),
                 limit,
             });
         }
-        let base = count
-            .checked_add(1)
-            .and_then(|items| items.checked_mul(8))
-            .and_then(|table| table.checked_add(8))
-            .and_then(|base| base.checked_add(start))
-            .ok_or_else(|| Fpk3Error::Overflow {
-                what: "payload offset",
-            })?;
-        self.pages.read(segment, base, len)
+        let stored = self.pages.read(segment, offset, u64::from(stored_len))?;
+        let raw = inflate("PAYLOADS", &stored, raw_len as usize, u64::from(block))?;
+        let raw: Arc<[u8]> = Arc::from(raw);
+        cache().insert(block, Arc::clone(&raw));
+        Ok((first, entities, raw))
     }
+}
+
+fn to_range(start: u64, end: u64) -> Option<std::ops::Range<usize>> {
+    Some(usize::try_from(start).ok()?..usize::try_from(end).ok()?)
 }
 
 #[cfg(test)]
@@ -633,10 +699,15 @@ mod tests {
     /// Search a sorted table and count the rows read.
     fn search(rows: &[[u8; 32]], key: &[u8; 32]) -> (Option<u32>, usize) {
         let mut reads = 0;
-        let found = search_digests(rows.len() as u64, key, |row| {
-            reads += 1;
-            Ok(rows[row as usize])
-        })
+        let found = search_digests(
+            rows.len() as u64,
+            key,
+            |row| {
+                reads += 1;
+                Ok((digest_head(&rows[row as usize]), row))
+            },
+            |id| Ok(rows[id as usize]),
+        )
         .unwrap();
         (found, reads)
     }

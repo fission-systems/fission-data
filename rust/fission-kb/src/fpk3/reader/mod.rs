@@ -8,6 +8,7 @@
 //! The reader shares the header, directory and `META` checks with the
 //! [`deep`](super::deep) validator. It shares nothing with the writer.
 
+mod blocks;
 // The accessors in `source` and `tables` run many times per query, and
 // `ok_or` would build and drop an `Fpk3Error` on every successful call.
 #[allow(clippy::unnecessary_lazy_evaluations)]
@@ -18,12 +19,14 @@ mod view;
 
 use std::fs::File;
 use std::path::Path;
+use std::sync::Mutex;
 
 use crate::fpk3::deep::container::{self, Segment};
 use crate::fpk3::deep::meta::{self, Meta};
 use crate::fpk3::deep::spec::{self, seg};
 use crate::fpk3::deep::{validate_deep, Fpk3Error, Limits};
 
+use blocks::BlockCache;
 use source::Pages;
 pub use source::{PageSlice, ReadSpan};
 pub(crate) use tables::{parse_digest_hex, present, EntityRow};
@@ -78,6 +81,9 @@ pub struct OpenOptions {
     /// cache has room. Zero disables both: every read goes to the file and
     /// verifies its pages again.
     pub page_cache_bytes: u64,
+    /// Memory budget of the cache of inflated `PAYLOADS` blocks, in bytes,
+    /// for both sources. Zero disables it.
+    pub payload_cache_bytes: u64,
 }
 
 impl Default for OpenOptions {
@@ -87,6 +93,7 @@ impl Default for OpenOptions {
             mode: VerificationMode::Lazy,
             limits: Limits::default(),
             page_cache_bytes: 32 * 1024 * 1024,
+            payload_cache_bytes: 8 * 1024 * 1024,
         }
     }
 }
@@ -115,6 +122,7 @@ impl OpenOptions {
 struct Segments {
     strings: Segment,
     digests: Segment,
+    digest_index: Segment,
     refs: Segment,
     lists: Segment,
     targets: Segment,
@@ -140,9 +148,10 @@ pub struct Fpk3Reader {
     segments: Segments,
     /// `KEY_INDEX` segments by name.
     indexes: Vec<(String, Segment)>,
-    /// Item counts of the `STRINGS` and `PAYLOADS` pools, read at open.
+    /// Number of `STRINGS` items and `PAYLOADS` blocks, read at open.
     string_count: u64,
-    payload_count: u64,
+    payload_block_count: u64,
+    payload_blocks: Mutex<BlockCache>,
     state: ValidationState,
     limits: Limits,
 }
@@ -280,6 +289,7 @@ impl Fpk3Reader {
         let segments = Segments {
             strings: single(&segment_list, seg::STRINGS)?,
             digests: single(&segment_list, seg::DIGESTS)?,
+            digest_index: single(&segment_list, seg::DIGEST_INDEX)?,
             refs: single(&segment_list, seg::REFS)?,
             lists: single(&segment_list, seg::LISTS)?,
             targets: single(&segment_list, seg::TARGETS)?,
@@ -312,12 +322,13 @@ impl Fpk3Reader {
             segments,
             indexes: Vec::new(),
             string_count: 0,
-            payload_count: 0,
+            payload_block_count: 0,
+            payload_blocks: Mutex::new(BlockCache::new(options.payload_cache_bytes)),
             state,
             limits: limits.clone(),
         };
         reader.string_count = reader.pool_count(&reader.segments.strings)?;
-        reader.payload_count = reader.pool_count(&reader.segments.payloads)?;
+        reader.payload_block_count = reader.pool_count(&reader.segments.payloads)?;
         // `META.indexes` must name the `KEY_INDEX` segments, in order.
         let mut indexes = Vec::new();
         for segment in segment_list

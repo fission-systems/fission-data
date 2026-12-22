@@ -160,6 +160,14 @@ pub(super) struct EntitySrc {
     pub symbol_name: Option<String>,
     /// `semantic.symbol` key.
     pub semantic_symbol: Option<String>,
+    /// `payload.symbol_ref` and `payload.type_ref`, which place the entity
+    /// next to the one it describes (section 6.1).
+    pub anchor_refs: [Option<String>; 2],
+    /// Payload fields with their own `ENTITIES` columns (section 6.1).
+    pub canonical_name: Option<String>,
+    pub mangled: Option<String>,
+    pub definition_ref: Option<String>,
+    pub kind: Option<String>,
     /// JCS of `payload`, empty when the record has none.
     pub payload_jcs: Vec<u8>,
 }
@@ -577,6 +585,11 @@ pub(super) fn entity(record: &Value) -> Result<EntitySrc, WriteError> {
         layout_type_ref: None,
         symbol_name: None,
         semantic_symbol: None,
+        anchor_refs: [None, None],
+        canonical_name: None,
+        mangled: None,
+        definition_ref: None,
+        kind: None,
         payload_jcs,
     };
 
@@ -588,6 +601,11 @@ pub(super) fn entity(record: &Value) -> Result<EntitySrc, WriteError> {
             .and_then(Value::as_str)
             .map(str::to_owned)
     };
+    source.anchor_refs = [text("symbol_ref"), text("type_ref")];
+    source.canonical_name = text("canonical_name");
+    source.mangled = text("mangled");
+    source.definition_ref = text("definition_ref");
+    source.kind = text("kind");
     match (domain, record_kind) {
         (DOMAIN_FUNCTION, 3) => {
             let payload =

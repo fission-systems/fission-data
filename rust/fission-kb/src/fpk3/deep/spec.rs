@@ -22,7 +22,7 @@ pub(crate) const MAX_META_LEN: u64 = 1 << 20;
 /// A string is at most 16 MiB (section 5.1).
 pub(crate) const MAX_STRING_LEN: u64 = 16 << 20;
 /// A cold block's raw length is at most 16 MiB (section 14).
-pub(crate) const MAX_COLD_BLOCK_RAW_LEN: u64 = 16 << 20;
+pub(crate) const MAX_BLOCK_RAW_LEN: u64 = 16 << 20;
 /// FPK2 expansion-ratio guard reused by section 14.
 pub(crate) const EXPANSION_RATIO: u64 = 1024;
 pub(crate) const EXPANSION_SLACK: u64 = 64;
@@ -46,6 +46,7 @@ pub(crate) mod seg {
     pub(crate) const LISTS: u16 = 13;
     pub(crate) const TARGETS: u16 = 14;
     pub(crate) const DATASETS: u16 = 15;
+    pub(crate) const DIGEST_INDEX: u16 = 16;
     pub(crate) const ENTITIES: u16 = 20;
     pub(crate) const APPLICABILITY: u16 = 21;
     pub(crate) const TRUST: u16 = 22;
@@ -110,6 +111,11 @@ pub(crate) const SEGMENT_KINDS: &[SegmentKind] = &[
         segment_type: seg::DATASETS,
         name: "DATASETS",
         row_size: 16,
+    },
+    SegmentKind {
+        segment_type: seg::DIGEST_INDEX,
+        name: "DIGEST_INDEX",
+        row_size: 8,
     },
     SegmentKind {
         segment_type: seg::ENTITIES,
@@ -327,6 +333,7 @@ pub(crate) const COUNT_KEYS: &[(&str, u16)] = &[
     ("entities", seg::ENTITIES),
     ("strings", seg::STRINGS),
     ("digests", seg::DIGESTS),
+    ("digest_index", seg::DIGEST_INDEX),
     ("refs", seg::REFS),
     ("targets", seg::TARGETS),
     ("datasets", seg::DATASETS),
@@ -338,5 +345,6 @@ pub(crate) const COUNT_KEYS: &[(&str, u16)] = &[
     ("relocations", seg::RELOCATIONS),
     ("mask_groups", seg::MASK_GROUPS),
     ("aliases", seg::ALIASES),
+    ("payload_blocks", seg::PAYLOADS),
     ("cold_blocks", seg::COLD_RECORDS),
 ];

@@ -426,7 +426,7 @@ fn parse_directory(
                         "cold flag must be set only on COLD_RECORDS",
                     ));
                 }
-                let expected_codec = if is_cold {
+                let expected_codec = if is_cold || segment_type == seg::PAYLOADS {
                     spec::CODEC_ZLIB
                 } else {
                     spec::CODEC_RAW

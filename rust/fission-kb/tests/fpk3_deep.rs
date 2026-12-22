@@ -19,7 +19,7 @@ const NONE: u32 = 0xFFFF_FFFF;
 const PAGE: usize = 4096;
 
 /// Pinned root digest of the golden image (SHA-256 of its 128-byte header).
-const GOLDEN_ROOT: &str = "79bea037280dad25de24fb65d43569243d0166b815b040263087c4dbbd9e154c";
+const GOLDEN_ROOT: &str = "8c6301ddf233b534842ad6fa66ccd6341f6c8424a06c05b96ae8e47a4645069a";
 
 // ---------------------------------------------------------------------------
 // Hand-assigned IDs.
@@ -96,32 +96,46 @@ mod sid {
     pub const LOCATOR: u32 = 31;
 }
 
-/// `DIGESTS`: each digest is one byte repeated 32 times, so the bytewise
-/// order is the order of these bytes.
+/// `DIGESTS`: each digest is one byte repeated 32 times. Rows follow the
+/// first entity that refers to the digest, then the digest value; the dataset
+/// manifest, which no entity refers to, comes last.
 const DIGEST_BYTES: &[u8] = &[
-    0x11, 0x12, 0x13, 0x21, 0x22, 0x23, 0x31, 0x32, 0x33, 0x41, 0x51, 0x61, 0x71, 0x72, 0x81, 0xb0,
-    0xc0,
+    0x11, 0x21, 0x31, 0x41, 0x51, 0xb0, // E0
+    0x12, 0x22, 0x32, 0x71, 0x72, 0xc0, // E1
+    0x13, 0x23, 0x33, 0x61, // E2
+    0x81, // no entity
 ];
 
 mod did {
     pub const B_CONTENT: u32 = 0; // 0x11
-    pub const I_CONTENT: u32 = 1; // 0x12
-    pub const S_CONTENT: u32 = 2; // 0x13
-    pub const B_CLAIM: u32 = 3; // 0x21
-    pub const I_CLAIM: u32 = 4; // 0x22
-    pub const S_CLAIM: u32 = 5; // 0x23
-    pub const B_RECORD: u32 = 6; // 0x31
-    pub const I_RECORD: u32 = 7; // 0x32
-    pub const S_RECORD: u32 = 8; // 0x33
-    pub const ATT_TAIL: u32 = 9; // 0x41
-    pub const SCOPE_ID: u32 = 10; // 0x51
-    pub const EV_TAIL: u32 = 11; // 0x61
-    pub const CODE: u32 = 12; // 0x71
-    pub const NORMALIZED: u32 = 13; // 0x72
-    pub const MANIFEST: u32 = 14; // 0x81
-    pub const BUILD_TAIL: u32 = 15; // 0xb0
-    pub const IMPL_TAIL: u32 = 16; // 0xc0
+    pub const B_CLAIM: u32 = 1; // 0x21
+    pub const B_RECORD: u32 = 2; // 0x31
+    pub const ATT_TAIL: u32 = 3; // 0x41
+    pub const SCOPE_ID: u32 = 4; // 0x51
+    pub const BUILD_TAIL: u32 = 5; // 0xb0
+    pub const I_CONTENT: u32 = 6; // 0x12
+    pub const I_CLAIM: u32 = 7; // 0x22
+    pub const I_RECORD: u32 = 8; // 0x32
+    pub const CODE: u32 = 9; // 0x71
+    pub const NORMALIZED: u32 = 10; // 0x72
+    pub const IMPL_TAIL: u32 = 11; // 0xc0
+    pub const S_CONTENT: u32 = 12; // 0x13
+    pub const S_CLAIM: u32 = 13; // 0x23
+    pub const S_RECORD: u32 = 14; // 0x33
+    pub const EV_TAIL: u32 = 15; // 0x61
+    pub const MANIFEST: u32 = 16; // 0x81
 }
+
+/// `DIGEST_INDEX`: the digests of `REFS` and of the digest-keyed
+/// `KEY_INDEX` segments, sorted by value.
+const DIGEST_INDEX: &[(u32, u32)] = &[
+    (0x4141_4141, did::ATT_TAIL),
+    (0x6161_6161, did::EV_TAIL),
+    (0x7171_7171, did::CODE),
+    (0x7272_7272, did::NORMALIZED),
+    (0xb0b0_b0b0, did::BUILD_TAIL),
+    (0xc0c0_c0c0, did::IMPL_TAIL),
+];
 
 /// `REFS` rows, sorted by `(prefix, digest)`.
 mod rid {
@@ -133,7 +147,8 @@ mod rid {
     pub const LIB: u32 = 5;
 }
 
-/// `ENTITIES`, sorted by `ref`. Entity-ID text order is B, S, I, so the
+/// `ENTITIES`: the build, then the implementation, which is placed with the
+/// symbol that its payload names. Entity-ID text order is B, S, I, so the
 /// cold records must be re-sorted to rebuild the JSONL.
 mod eid {
     pub const BUILD: u32 = 0;
@@ -304,7 +319,8 @@ fn records() -> Vec<Value> {
         "language": "c",
         "library_ref": "lib:z",
         "members": [claim.clone()],
-        "payload": {"canonical_name": "foo"},
+        "payload": {"canonical_name": "foo", "definition_ref": impl_id(), "kind": "global",
+                    "mangled": "foo"},
         "projection": {"claims": [claim]},
         "record_id": SYMBOL_ID,
         "record_kind": "symbol",
@@ -419,12 +435,12 @@ fn offset_pool(items: &[&[u8]]) -> Vec<u8> {
     out
 }
 
-fn meta_json(generation: &Generation, cold_block_target: u64) -> Vec<u8> {
+fn meta_json(generation: &Generation) -> Vec<u8> {
     let meta = json!({
         "counts": {
             "aliases": 1, "applicability": 2, "claims": 3, "cold_blocks": 1, "datasets": 1,
-            "digests": 17, "entities": 3, "function_impls": 1, "mask_groups": 1, "refs": 6,
-            "relocations": 3, "strings": 32, "targets": 1, "trust": 1, "trust_scopes": 1
+            "digest_index": 6, "digests": 17, "entities": 3, "function_impls": 1,
+            "mask_groups": 1, "payload_blocks": 1, "refs": 6, "relocations": 3, "strings": 32, "targets": 1, "trust": 1, "trust_scopes": 1
         },
         "enums": {
             "domain": {"compiler": 6, "function": 1, "library": 5, "pattern": 9, "provenance": 7,
@@ -460,11 +476,12 @@ fn meta_json(generation: &Generation, cold_block_target: u64) -> Vec<u8> {
             "shards": [{"dataset_id": "ds/O0", "manifest_sha256": hex_of(0x81)}]
         },
         "writer": {
-            "cold_block_target": cold_block_target,
+            "cold_block_target": 65_536,
             "compressor": {"level": 9, "name": "miniz_oxide", "strategy": "default",
                            "version": "0.9.1"},
             "name": "fission-kb/fpk3-golden-test",
             "page_size": PAGE,
+            "payload_block_target": 65_536,
             "version": "0.0.0"
         }
     });
@@ -526,6 +543,7 @@ fn entity_row(
     typed_row: u32,
     dataset_id: u32,
     claims: u32,
+    payload_columns: [u32; 4],
 ) -> Vec<u8> {
     let mut row = Vec::with_capacity(128);
     row.extend_from_slice(&reference.to_le_bytes()); // 0 ref
@@ -547,7 +565,9 @@ fn entity_row(
     row.extend_from_slice(&reference.to_le_bytes()); // 64 record_id (= own ref)
     row.extend_from_slice(&dataset_id.to_le_bytes()); // 68 dataset_id
     row.extend_from_slice(&claims.to_le_bytes()); // 72 claims
-    row.resize(128, 0); // 76..128 reserved
+    row.extend(u32s(&payload_columns)); // 76..92 canonical_name, mangled, definition_ref, kind
+    row.extend_from_slice(&0_u32.to_le_bytes()); // 92 payload_block
+    row.resize(128, 0); // 96..128 reserved
     row
 }
 
@@ -572,6 +592,7 @@ fn entities_bytes() -> Vec<u8> {
         NONE,
         0,
         lid::CLAIM_B,
+        [NONE; 4],
     ));
     // E1: function/implementation (1, 3), build_scoped.
     out.extend(entity_row(
@@ -592,6 +613,7 @@ fn entities_bytes() -> Vec<u8> {
         0,
         0,
         lid::CLAIM_I,
+        [NONE; 4],
     ));
     // E2: symbol/symbol (4, 1), shared, with applicability_scopes.
     out.extend(entity_row(
@@ -612,6 +634,7 @@ fn entities_bytes() -> Vec<u8> {
         NONE,
         NONE,
         lid::CLAIM_S,
+        [sid::FOO, sid::FOO, rid::IMPL, sid::GLOBAL],
     ));
     out
 }
@@ -644,13 +667,23 @@ fn relocation(offset: u32, width: u8, kind: u16) -> Vec<u8> {
     row
 }
 
-fn payload_bytes(records: &[Value]) -> Vec<u8> {
-    let payloads: Vec<Vec<u8>> = records
+/// The raw bytes of a `PAYLOADS` block: end offsets, then the payloads.
+fn payload_block(payloads: &[&[u8]]) -> Vec<u8> {
+    let mut end = 0;
+    let mut out = u32s(&[end]);
+    for payload in payloads {
+        end += payload.len() as u32;
+        out.extend_from_slice(&end.to_le_bytes());
+    }
+    out.extend(payloads.concat());
+    out
+}
+
+fn payloads(records: &[Value]) -> Vec<Vec<u8>> {
+    records
         .iter()
         .map(|record| canonical_json(&record["payload"]).unwrap().into_bytes())
-        .collect();
-    let slices: Vec<&[u8]> = payloads.iter().map(Vec::as_slice).collect();
-    offset_pool(&slices)
+        .collect()
 }
 
 fn zlib(bytes: &[u8]) -> Vec<u8> {
@@ -659,22 +692,31 @@ fn zlib(bytes: &[u8]) -> Vec<u8> {
     encoder.finish().unwrap()
 }
 
-fn cold_bytes(records: &[Value]) -> Vec<u8> {
+fn cold_block(records: &[Value]) -> Vec<u8> {
     let raw: String = records
         .iter()
         .map(|record| canonical_json(record).unwrap() + "\n")
         .collect();
-    let compressed = zlib(raw.as_bytes());
-    let mut out = Vec::new();
-    out.extend_from_slice(&1_u64.to_le_bytes()); // block_count
-    out.extend_from_slice(&40_u64.to_le_bytes()); // stored_offset = 8 + 32 * 1
-    out.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
-    out.extend_from_slice(&(raw.len() as u32).to_le_bytes());
-    out.extend_from_slice(&0_u32.to_le_bytes()); // first_entity
-    out.extend_from_slice(&3_u32.to_le_bytes()); // entity_count
-    out.extend_from_slice(&0_u64.to_le_bytes()); // reserved
-    out.extend_from_slice(&compressed);
-    out
+    raw.into_bytes()
+}
+
+/// A block-compressed segment from `(entity count, raw bytes)` per block.
+fn blocks(blocks: &[(u32, Vec<u8>)]) -> Vec<u8> {
+    let mut table = (blocks.len() as u64).to_le_bytes().to_vec(); // block_count
+    let mut data = Vec::new();
+    let mut first_entity = 0;
+    for (entity_count, raw) in blocks {
+        let compressed = zlib(raw);
+        let stored_offset = 8 + 32 * blocks.len() + data.len();
+        table.extend_from_slice(&(stored_offset as u64).to_le_bytes());
+        table.extend_from_slice(&(compressed.len() as u32).to_le_bytes());
+        table.extend_from_slice(&(raw.len() as u32).to_le_bytes());
+        table.extend_from_slice(&u32s(&[first_entity, *entity_count, 0, 0]));
+        first_entity += entity_count;
+        data.extend(compressed);
+    }
+    table.extend(data);
+    table
 }
 
 /// One directory entry before layout.
@@ -718,6 +760,12 @@ fn key_index(name: u32, rows: &[(u32, u32)]) -> Seg {
 
 fn golden_segments(generation: &Generation) -> Vec<Seg> {
     let records = records();
+    let payloads = payloads(&records);
+    let payload_slices: Vec<&[u8]> = payloads.iter().map(Vec::as_slice).collect();
+    let digest_index: Vec<u32> = DIGEST_INDEX
+        .iter()
+        .flat_map(|(head, digest)| [*head, *digest])
+        .collect();
     let strings: Vec<&[u8]> = STRINGS.iter().map(|text| text.as_bytes()).collect();
     let digests: Vec<u8> = DIGEST_BYTES
         .iter()
@@ -821,7 +869,7 @@ fn golden_segments(generation: &Generation) -> Vec<Seg> {
     let intervals = u32s(&[4, 6, 20, 2]);
     let aliases = u32s(&[sid::DATASET, sid::LEGACY, eid::IMPL, 0]);
     vec![
-        seg(1, 0, meta_json(generation, 65_536)),
+        seg(1, 0, meta_json(generation)),
         seg(2, 32, Vec::new()), // filled by `assemble`
         seg(10, 0, offset_pool(&strings)),
         seg(11, 32, digests),
@@ -829,6 +877,7 @@ fn golden_segments(generation: &Generation) -> Vec<Seg> {
         seg(13, 0, u32s(&lists_words())),
         seg(14, 32, targets),
         seg(15, 16, datasets),
+        seg(16, 8, u32s(&digest_index)),
         seg(20, 128, entities_bytes()),
         seg(21, 16, applicability),
         seg(22, 16, trust),
@@ -854,12 +903,15 @@ fn golden_segments(generation: &Generation) -> Vec<Seg> {
         key_index(sid::IDX_SYMBOL, &[(sid::FOO, eid::SYMBOL)]),
         key_index(sid::IDX_LAYOUT, &[]),
         key_index(sid::IDX_TYPE_NAME, &[]),
-        seg(50, 0, payload_bytes(&records)),
+        Seg {
+            codec: 1,
+            ..seg(50, 0, blocks(&[(3, payload_block(&payload_slices))]))
+        },
         seg(51, 16, aliases),
         Seg {
             codec: 1,
             flags: 3,
-            ..seg(60, 0, cold_bytes(&records))
+            ..seg(60, 0, blocks(&[(3, cold_block(&records))]))
         },
     ]
 }
@@ -1036,7 +1088,8 @@ fn hand_assigned_ids_follow_the_spec_sort_orders() {
     assert!(STRINGS
         .windows(2)
         .all(|pair| pair[0].as_bytes() < pair[1].as_bytes()));
-    assert!(DIGEST_BYTES.windows(2).all(|pair| pair[0] < pair[1]));
+    let heads: Vec<u32> = DIGEST_INDEX.iter().map(|(head, _)| *head).collect();
+    assert!(heads.is_sorted());
     // REFS texts: the split rule applies only to the long IDs.
     assert_eq!(build_id().len(), "build:z:sha256:".len() + 64);
     assert!(SYMBOL_ID.len() <= 64);
@@ -1050,13 +1103,13 @@ fn golden_image_passes_deep_validation_with_the_pinned_root() {
     assert_eq!(report.root_sha256, sha256(&file[..128]));
     assert_eq!(report.page_size, 4096);
     assert_eq!(report.entity_count, 3);
-    // 24 data pages; plus the directory page and the PAGE_DIGESTS page.
-    assert_eq!(report.page_count, 24);
-    assert_eq!(report.file_size, 26 * 4096);
-    assert_eq!(file.len(), 26 * 4096);
+    // 25 data pages; plus the directory page and the PAGE_DIGESTS page.
+    assert_eq!(report.page_count, 25);
+    assert_eq!(report.file_size, 27 * 4096);
+    assert_eq!(file.len(), 27 * 4096);
     assert_eq!(report.cold_block_count, 1);
     assert_eq!(report.generation_id, "test/golden");
-    assert_eq!(report.segments.len(), 28);
+    assert_eq!(report.segments.len(), 29);
     let names: Vec<_> = report
         .segments
         .iter()
@@ -1184,7 +1237,7 @@ fn wrong_directory_and_page_table_digests_are_rejected() {
 #[test]
 fn non_zero_directory_padding_is_rejected() {
     let mut file = golden();
-    file[128 + 28 * 64 + 5] = 1;
+    file[128 + 29 * 64 + 5] = 1;
     reseal_directory(&mut file);
     assert!(matches!(
         deep(&file),
@@ -1375,20 +1428,320 @@ fn list_group_order_and_tiling_are_enforced() {
     assert!(matches!(result, Err(Fpk3Error::InvalidListLayout { .. })));
 }
 
+/// Swap rows `left` and `right` of a fixed-width segment.
+fn swap_rows(file: &mut [u8], segment_type: u16, row_size: usize, left: usize, right: usize) {
+    let start = segment(file, segment_type, None).start;
+    for byte in 0..row_size {
+        file.swap(
+            start + left * row_size + byte,
+            start + right * row_size + byte,
+        );
+    }
+}
+
 #[test]
-fn unsorted_entities_are_rejected() {
+fn entities_that_their_refs_do_not_name_are_rejected() {
+    let result = mutated(|file| swap_rows(file, 20, 128, 0, 1));
+    assert!(
+        matches!(
+            result,
+            Err(Fpk3Error::InvalidValue {
+                segment: "REFS",
+                field: "entity",
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn digests_out_of_owner_or_value_order_are_rejected() {
+    // Rows 0 and 1 both belong to E0; rows 5 and 6 to E0 and E1. The digests
+    // stay sorted by value within neither.
+    for (left, right, unsorted) in [(0, 1, 1), (5, 6, 5)] {
+        let result = mutated(|file| swap_rows(file, 11, 32, left, right));
+        assert!(
+            matches!(
+                result,
+                Err(Fpk3Error::NotSorted { segment: "DIGESTS", row }) if row == unsorted
+            ),
+            "{result:?}"
+        );
+    }
+    // E0 takes over E1's content digest, so row 6 no longer follows its owner.
     let result = mutated(|file| {
-        let range = segment(file, 20, None);
-        let (first, second) = file[range.start..range.start + 256].split_at_mut(128);
-        first.swap_with_slice(second);
+        let at = segment(file, 20, None).start + 32;
+        put_u32(file, at, did::I_CONTENT);
+        put_u32(file, at + 128, did::B_CONTENT);
     });
-    assert!(matches!(
-        result,
-        Err(Fpk3Error::NotSorted {
-            segment: "ENTITIES",
-            row: 1
-        })
-    ));
+    assert!(
+        matches!(
+            result,
+            Err(Fpk3Error::NotSorted {
+                segment: "DIGESTS",
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn a_digest_stored_twice_is_rejected() {
+    let result = mutated(|file| {
+        let at = segment(file, 11, None).start + 32 * did::I_CONTENT as usize;
+        file[at..at + 32].copy_from_slice(&digest_of(0x11));
+    });
+    assert!(
+        matches!(
+            result,
+            Err(Fpk3Error::InvalidValue {
+                segment: "DIGESTS",
+                row: 6,
+                field: "digest",
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn a_digest_index_that_is_not_the_derived_one_is_rejected() {
+    let wrong_row = |result: Result<(), Fpk3Error>, expected: u64| {
+        assert!(
+            matches!(
+                &result,
+                Err(Fpk3Error::InvalidIndex { index, row, .. })
+                    if index == "DIGEST_INDEX" && *row == expected
+            ),
+            "{result:?}"
+        );
+    };
+    // A wrong head, a wrong digest, and two rows out of order.
+    wrong_row(
+        mutated(|file| {
+            let at = segment(file, 16, None).start + 8;
+            put_u32(file, at, 0x6161_6160);
+        }),
+        1,
+    );
+    wrong_row(
+        mutated(|file| {
+            let at = segment(file, 16, None).start + 2 * 8 + 4;
+            put_u32(file, at, did::B_CONTENT);
+        }),
+        2,
+    );
+    wrong_row(mutated(|file| swap_rows(file, 16, 8, 3, 4)), 3);
+    // A missing row.
+    let mut segments = golden_segments(&generation());
+    let index = segments
+        .iter_mut()
+        .find(|segment| segment.segment_type == 16)
+        .unwrap();
+    index.data.truncate(5 * 8);
+    index.row_count = 5;
+    let meta = String::from_utf8(segments[0].data.clone()).unwrap();
+    segments[0].data = meta
+        .replace("\"digest_index\":6", "\"digest_index\":5")
+        .into_bytes();
+    wrong_row(deep(&assemble(segments, 3)).map(|_| ()), 5);
+}
+
+/// The golden image with other `PAYLOADS` bytes and block count.
+fn with_payloads(data: Vec<u8>, block_count: usize) -> Vec<u8> {
+    let mut segments = golden_segments(&generation());
+    let meta = String::from_utf8(segments[0].data.clone()).unwrap();
+    segments[0].data = meta
+        .replace(
+            "\"payload_blocks\":1",
+            &format!("\"payload_blocks\":{block_count}"),
+        )
+        .into_bytes();
+    segments
+        .iter_mut()
+        .find(|segment| segment.segment_type == 50)
+        .unwrap()
+        .data = data;
+    assemble(segments, 3)
+}
+
+#[test]
+fn malformed_payload_blocks_are_rejected() {
+    let payloads = payloads(&records());
+    let slices: Vec<&[u8]> = payloads.iter().map(Vec::as_slice).collect();
+    let raw = payload_block(&slices);
+    assert!(deep(&with_payloads(blocks(&[(3, raw.clone())]), 1)).is_ok());
+
+    let mut late_start = raw.clone();
+    late_start[0] = 1;
+    let mut decreasing = raw.clone();
+    put_u32(&mut decreasing, 4, raw.len() as u32);
+    let mut trailing = raw.clone();
+    trailing.push(b' ');
+    for (name, block) in [
+        ("first offset", late_start),
+        ("decreasing offsets", decreasing),
+        ("bytes after the last payload", trailing),
+        ("offsets cut short", raw[..8].to_vec()),
+    ] {
+        let result = deep(&with_payloads(blocks(&[(3, block)]), 1));
+        assert!(
+            matches!(
+                result,
+                Err(Fpk3Error::InvalidBlock {
+                    segment: "PAYLOADS",
+                    block: 0,
+                    ..
+                })
+            ),
+            "{name}: {result:?}"
+        );
+    }
+
+    // Two blocks where the fill rule allows only one.
+    let split = blocks(&[
+        (1, payload_block(&slices[..1])),
+        (2, payload_block(&slices[1..])),
+    ]);
+    let result = deep(&with_payloads(split, 2));
+    assert!(
+        matches!(
+            result,
+            Err(Fpk3Error::InvalidBlock {
+                segment: "PAYLOADS",
+                block: 1,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+
+    // A block count that META does not state.
+    let result = deep(&with_payloads(blocks(&[(3, raw)]), 2));
+    assert!(
+        matches!(result, Err(Fpk3Error::InvalidMeta { .. })),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn payload_contents_are_checked() {
+    let payloads = payloads(&records());
+    let with_symbol_payload = |payload: &[u8]| {
+        let raw = payload_block(&[&payloads[0], &payloads[1], payload]);
+        deep(&with_payloads(blocks(&[(3, raw)]), 1))
+    };
+    let result = with_symbol_payload(br#"{ "canonical_name":"foo"}"#);
+    assert!(
+        matches!(
+            result,
+            Err(Fpk3Error::InvalidValue {
+                segment: "PAYLOADS",
+                row: 2,
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+    let result = with_symbol_payload(b"\xff");
+    assert!(
+        matches!(
+            result,
+            Err(Fpk3Error::InvalidUtf8 {
+                segment: "PAYLOADS",
+                item: 2
+            })
+        ),
+        "{result:?}"
+    );
+    // ENTITIES still names block 0 for the entity without a payload.
+    let result = with_symbol_payload(b"");
+    assert!(
+        matches!(
+            result,
+            Err(Fpk3Error::InvalidValue {
+                segment: "ENTITIES",
+                row: 2,
+                field: "payload_block",
+                ..
+            })
+        ),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn payload_blocks_are_bounded_before_inflating() {
+    let bomb = mutated(|file| {
+        let start = segment(file, 50, None).start;
+        put_u32(file, start + 16, 16); // stored_len 16 ...
+        put_u32(file, start + 20, 15 << 20); // ... raw_len 15 MiB
+    });
+    assert!(
+        matches!(
+            bomb,
+            Err(Fpk3Error::ExpansionLimit {
+                segment: "PAYLOADS",
+                block: 0,
+                ..
+            })
+        ),
+        "{bomb:?}"
+    );
+    let limits = Limits {
+        max_payload_block_len: 100,
+        ..Limits::default()
+    };
+    let result = validate_deep(&golden(), &limits);
+    assert!(
+        matches!(result, Err(Fpk3Error::LimitExceeded { limit: 100, .. })),
+        "{result:?}"
+    );
+}
+
+#[test]
+fn equivalence_detects_payload_columns_that_differ_from_the_payload() {
+    let directory = scratch_dir("payload-columns");
+    write_generation(&directory, &generation());
+    for (field, offset, value) in [
+        ("canonical_name", 76, sid::LINUX),
+        ("mangled", 80, NONE),
+        ("definition_ref", 84, rid::BUILD),
+        ("kind", 88, sid::LINUX),
+    ] {
+        let mut file = golden();
+        let at = segment(&file, 20, None).start + 2 * 128 + offset;
+        put_u32(&mut file, at, value);
+        reseal(&mut file);
+        deep(&file).unwrap();
+        let error = check_projection(&file, &directory).unwrap_err();
+        assert!(
+            matches!(&error, Fpk3Error::Equivalence { what, .. } if what.contains(field)),
+            "{field}: {error}"
+        );
+    }
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn equivalence_detects_a_payload_that_differs_from_the_record() {
+    let directory = scratch_dir("payload");
+    write_generation(&directory, &generation());
+    let mut payloads = payloads(&records());
+    // The build payload feeds no column and no index.
+    payloads[0] = br#"{"build_role":"librarx"}"#.to_vec();
+    let slices: Vec<&[u8]> = payloads.iter().map(Vec::as_slice).collect();
+    let file = with_payloads(blocks(&[(3, payload_block(&slices))]), 1);
+    deep(&file).unwrap();
+    let error = check_projection(&file, &directory).unwrap_err();
+    assert!(
+        matches!(&error, Fpk3Error::Equivalence { what, .. } if what.contains("payload")),
+        "{error}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
 }
 
 #[test]
@@ -1594,7 +1947,13 @@ fn overflowing_offsets_are_rejected() {
         let start = segment(file, 60, None).start;
         put_u64(file, start + 8, u64::MAX - 1);
     });
-    assert!(matches!(result, Err(Fpk3Error::InvalidColdRecords { .. })));
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::InvalidBlock {
+            segment: "COLD_RECORDS",
+            ..
+        })
+    ));
 
     // A STRINGS offset of u64::MAX.
     let result = mutated(|file| {
@@ -1608,7 +1967,13 @@ fn overflowing_offsets_are_rejected() {
         let start = segment(file, 60, None).start;
         put_u64(file, start, u64::MAX);
     });
-    assert!(matches!(result, Err(Fpk3Error::InvalidColdRecords { .. })));
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::InvalidBlock {
+            segment: "COLD_RECORDS",
+            ..
+        })
+    ));
 }
 
 // ---------------------------------------------------------------------------
@@ -1661,7 +2026,7 @@ fn no_panic_on_resealed_mutations_of_segment_bytes() {
     let mut rejected = 0_usize;
     for entry in &entries {
         // Every byte of the fixed-width tables and LISTS; every 5th byte of
-        // the large pools, META and the compressed cold block.
+        // the large pools, META and the compressed blocks.
         let (step, masks): (usize, &[u8]) = match entry.segment_type {
             1 | 10 | 11 | 50 | 60 => (5, &[0xFF]),
             2 => continue,
@@ -1680,8 +2045,8 @@ fn no_panic_on_resealed_mutations_of_segment_bytes() {
         }
     }
     // Most single-byte changes break an invariant. Some leave a consistent
-    // image (a META hex digit, a payload character, a digest byte that keeps
-    // DIGESTS sorted); only the equivalence check can reject those.
+    // image (a META hex digit, a digest byte that keeps the
+    // digest orders); only the equivalence check can reject those.
     assert!(
         rejected > accepted,
         "{accepted} accepted, {rejected} rejected"
@@ -1712,12 +2077,8 @@ fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
     vec![
         ("golden.fpk3", golden()),
         (
-            "unsorted-entities.fpk3",
-            resealed(&|file| {
-                let range = segment(file, 20, None);
-                let (first, second) = file[range.start..range.start + 256].split_at_mut(128);
-                first.swap_with_slice(second);
-            }),
+            "unsorted-digests.fpk3",
+            resealed(&|file| swap_rows(file, 11, 32, 0, 1)),
         ),
         (
             "out-of-range-reference.fpk3",
@@ -1730,6 +2091,14 @@ fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
             "compression-bomb.fpk3",
             resealed(&|file| {
                 let start = segment(file, 60, None).start;
+                put_u32(file, start + 16, 16);
+                put_u32(file, start + 20, 15 << 20);
+            }),
+        ),
+        (
+            "payload-compression-bomb.fpk3",
+            resealed(&|file| {
+                let start = segment(file, 50, None).start;
                 put_u32(file, start + 16, 16);
                 put_u32(file, start + 20, 15 << 20);
             }),

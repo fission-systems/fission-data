@@ -102,15 +102,25 @@ pub enum Fpk3Error {
         detail: String,
     },
     /// A `COLD_RECORDS` block does not decompress to exactly `raw_len` bytes.
-    Decompression { block: u64, detail: String },
+    Decompression {
+        segment: &'static str,
+        block: u64,
+        detail: String,
+    },
     /// A block's `raw_len` exceeds the expansion guard of spec section 14.
     ExpansionLimit {
+        segment: &'static str,
         block: u64,
         raw_len: u64,
         stored_len: u64,
     },
-    /// The `COLD_RECORDS` block table or block contents break spec section 14.
-    InvalidColdRecords { block: u64, detail: String },
+    /// The block table or block contents of `PAYLOADS` or `COLD_RECORDS`
+    /// break spec sections 5.6, 12 or 14.
+    InvalidBlock {
+        segment: &'static str,
+        block: u64,
+        detail: String,
+    },
     /// A stored hot field differs from its projection of the canonical
     /// record (spec section 15, step 3), or a reconstructed digest differs
     /// (step 2).
@@ -227,20 +237,25 @@ impl fmt::Display for Fpk3Error {
             Self::InvalidIndex { index, row, detail } => {
                 write!(f, "KEY_INDEX {index}: row {row}: {detail}")
             }
-            Self::Decompression { block, detail } => {
-                write!(f, "COLD_RECORDS block {block}: {detail}")
+            Self::Decompression {
+                segment,
+                block,
+                detail,
             }
+            | Self::InvalidBlock {
+                segment,
+                block,
+                detail,
+            } => write!(f, "{segment} block {block}: {detail}"),
             Self::ExpansionLimit {
+                segment,
                 block,
                 raw_len,
                 stored_len,
             } => write!(
                 f,
-                "COLD_RECORDS block {block}: raw_len {raw_len} exceeds the expansion guard for stored_len {stored_len}"
+                "{segment} block {block}: raw_len {raw_len} exceeds the expansion guard for stored_len {stored_len}"
             ),
-            Self::InvalidColdRecords { block, detail } => {
-                write!(f, "COLD_RECORDS block {block}: {detail}")
-            }
             Self::Equivalence { what, detail } => {
                 write!(f, "equivalence check failed for {what}: {detail}")
             }

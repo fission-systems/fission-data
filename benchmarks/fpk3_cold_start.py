@@ -25,6 +25,7 @@ SCENARIOS = ["open", "functions", "misses", "types", "prototypes", "aggregates",
 CHUNK = 1 << 20
 # <sys/fcntl.h> on macOS; Python's fcntl does not name F_NOCACHE everywhere.
 F_NOCACHE = 48
+F_FULLFSYNC = 51
 
 
 def uncached_copy(source: Path, target: Path) -> None:
@@ -39,6 +40,10 @@ def uncached_copy(source: Path, target: Path) -> None:
         while chunk := reader.read(CHUNK):
             writer.write(chunk)
         os.fsync(writer.fileno())
+        if system == "Darwin":
+            # fsync leaves data in the drive's queue, and the first reads
+            # would wait for those writes.
+            fcntl.fcntl(writer, F_FULLFSYNC)
         if system == "Linux":
             os.posix_fadvise(writer.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
         elif system != "Darwin":

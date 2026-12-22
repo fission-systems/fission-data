@@ -5,8 +5,8 @@
 //! asks for (spec section 14). Nothing reads `COLD_RECORDS`.
 //!
 //! Every list returned here is sorted by entity id text, which is the order
-//! the JSONL backend iterates in. `EntityIx` order follows `REFS` order and
-//! differs from it, so the ids are sorted after they are read.
+//! the JSONL backend iterates in. `EntityIx` order groups entities by the
+//! symbol or type they describe, so the ids are sorted after they are read.
 
 use std::collections::HashMap;
 use std::hash::Hash;
@@ -316,18 +316,16 @@ impl<'a> RowEntity<'a> {
     }
 }
 
-/// Only the payload field that classifies an entity.
+/// Only the payload field that classifies a pattern.
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Kind {
-    kind: Option<String>,
     pattern_kind: Option<String>,
 }
 
 impl From<&Value> for Kind {
     fn from(payload: &Value) -> Self {
         Self {
-            kind: super::string_field(payload, "kind"),
             pattern_kind: super::string_field(payload, "pattern_kind"),
         }
     }
@@ -357,6 +355,17 @@ impl Fpk3Backend {
             entity_id: entity_id.to_owned(),
             row: self.reader.entity(index)?,
         })
+    }
+
+    pub(super) fn symbol_name(&self, index: u32) -> Result<Option<String>> {
+        let row = self.reader.entity(index)?;
+        let name = present(row.canonical_name).or_else(|| present(row.mangled));
+        Ok(name.map(|id| self.reader.string(id)).transpose()?)
+    }
+
+    pub(super) fn definition_ref(&self, index: u32) -> Result<Option<String>> {
+        let definition = present(self.reader.entity(index)?.definition_ref);
+        Ok(definition.map(|id| self.reader.ref_text(id)).transpose()?)
     }
 
     /// The payload fields `T` names. A payload whose fields have other types
@@ -510,10 +519,13 @@ impl Fpk3Backend {
     }
 
     pub(super) fn aggregate_structural_ids(&self) -> Result<Vec<Candidate>> {
+        let kinds: Vec<u32> = ["struct", "union"]
+            .into_iter()
+            .filter_map(|kind| self.reader.find_string(kind).transpose())
+            .collect::<std::result::Result<_, _>>()?;
         let mut aggregates = Vec::new();
         for index in self.entities_of_kind("type", "structural")? {
-            let kind = self.payload_as::<Kind>(index)?.and_then(|kind| kind.kind);
-            if matches!(kind.as_deref(), Some("struct" | "union")) {
+            if present(self.reader.entity(index)?.kind).is_some_and(|kind| kinds.contains(&kind)) {
                 aggregates.push(index);
             }
         }

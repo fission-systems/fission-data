@@ -8,11 +8,14 @@
 //! Every input is untrusted: all reads are bounds-checked, all arithmetic on
 //! file data is checked, and every violation is an [`Fpk3Error`].
 
+pub(crate) mod blocks;
 mod cold;
 pub(crate) mod container;
+mod digests;
 mod equivalence;
 mod error;
 pub(crate) mod meta;
+mod payloads;
 pub(crate) mod spec;
 mod tables;
 
@@ -36,8 +39,8 @@ pub struct Limits {
     pub max_meta_len: u64,
     /// Largest accepted single string. Default and ceiling 16 MiB.
     pub max_string_len: u64,
-    /// Largest accepted single payload. Default 16 MiB.
-    pub max_payload_len: u64,
+    /// Largest accepted raw length of one payload block. Default and ceiling 16 MiB.
+    pub max_payload_block_len: u64,
     /// Largest accepted raw length of one cold block. Default and ceiling 16 MiB.
     pub max_cold_block_len: u64,
 }
@@ -49,8 +52,8 @@ impl Default for Limits {
             max_segments: spec::MAX_SEGMENTS,
             max_meta_len: spec::MAX_META_LEN,
             max_string_len: spec::MAX_STRING_LEN,
-            max_payload_len: 16 << 20,
-            max_cold_block_len: spec::MAX_COLD_BLOCK_RAW_LEN,
+            max_payload_block_len: spec::MAX_BLOCK_RAW_LEN,
+            max_cold_block_len: spec::MAX_BLOCK_RAW_LEN,
         }
     }
 }
@@ -142,6 +145,8 @@ fn validate_image<'a>(
     let meta_segment = container.single(spec::seg::META)?;
     let meta = meta::parse(container.data(meta_segment)?, container.page_size)?;
     let image = tables::decode(container, meta, limits)?;
+    digests::check(&image)?;
+    payloads::check(&image, limits)?;
     let (cold_blocks, lines) = cold::check(&image, limits, keep_cold)?;
     Ok((image, cold_blocks, lines))
 }

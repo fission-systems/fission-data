@@ -130,7 +130,8 @@ At 10k with 16 KiB pages:
 
 The budget is a ceiling; a small image uses less. These queries repeat a
 fixed sample, so a consumer that touches more of a larger image will miss
-more often. FKB-PERF-08 has to measure that.
+more often. [FKB-PERF-08](FKB_PERF_08_SCALE.md#the-page-cache-decides) measures
+that.
 
 ## Correctness
 

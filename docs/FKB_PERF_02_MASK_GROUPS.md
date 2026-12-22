@@ -106,8 +106,9 @@ These follow from the data, not from timing.
 The synthetic generations replicate zlib's implementations together with
 their relocation lists. `M_n` is therefore zlib's distribution at every
 scale. These runs show that cost follows `M_n`. They do not show that a real
-multi-library corpus keeps `M_n` this small. FKB-PERF-08 must report the
-`M_n` distribution of a real corpus.
+multi-library corpus keeps `M_n` this small.
+[FKB-PERF-08](FKB_PERF_08_SCALE.md#identification-by-bytes-and-m_n) measured
+that it does not.
 
 ### 3.3 Warm query latency
 

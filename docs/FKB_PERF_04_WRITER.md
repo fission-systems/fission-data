@@ -98,6 +98,9 @@ The `build` and equivalence figures are dominated by
 writer for the million-entity runs of FKB-PERF-08 needs a streaming input
 path.
 
+[FKB-PERF-08](FKB_PERF_08_SCALE.md#the-images) later added one. `fpk3 build` at
+10k now takes 13.8 s and 2.4 GB.
+
 Byte-for-byte determinism holds: building the same generation twice gives the
 same image, and a test enforces it.
 

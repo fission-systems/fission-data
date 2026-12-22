@@ -24,6 +24,12 @@ writer = ["dep:miniz_oxide"]
 name = "fpk3"
 required-features = ["writer"]
 
+# Synthetic images for the scale measurements (FKB-PERF-08).
+[[example]]
+name = "scale_image"
+required-features = ["writer"]
+test = true
+
 [lints.rust]
 unsafe_code = "forbid"
 

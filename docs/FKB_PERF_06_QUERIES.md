@@ -152,7 +152,8 @@ corrupted. New unit tests cover:
   Revisit with the larger images of FKB-PERF-08.
 - **Cold LRU.** No query reads `COLD_RECORDS`.
 - **Cold storage reads.** Every figure here has the file in the operating
-  system's cache. First reads from disk are part of FKB-PERF-08.
+  system's cache. [Queries from a cold start](FKB_PERF_06_COLD_START.md)
+  covers first reads from disk.
 
 ## Size: the case for FKB-PERF-07
 

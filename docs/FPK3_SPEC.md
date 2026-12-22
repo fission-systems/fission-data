@@ -659,7 +659,9 @@ The FKB-PERF-05 reader also reads, at open, the `STRINGS` pages that hold the
 `KEY_INDEX` names (to check them against `META.indexes`) and the header pages
 of the `STRINGS` and `PAYLOADS` pools (for their counts). That is three
 verified pages on zlib and seven at 10k
-([results](FKB_PERF_05_READER.md)).
+([results](FKB_PERF_05_READER.md)). `PagedFile` serves these steps from one
+read of the first 1 MiB where they fit
+([results](FKB_PERF_06_COLD_START.md)).
 
 ### 8.3 Page verification is tied to the bytes a reader holds
 
@@ -670,7 +672,7 @@ reader holds, not of a page number. The rule differs by byte source
 | Source | Rule |
 |---|---|
 | `Bytes` (immutable owned buffer) | A page is verified the first time it is read. A per-file bitset may then skip re-verification, because the buffer cannot change |
-| `PagedFile` | Every read from disk is verified before the page enters the cache. A cached page stays verified for as long as it is cached. After eviction, the page must be read **and verified** again. No page-number bitset may outlive the buffer it describes |
+| `PagedFile` | Every page read from disk is verified before its first use. A page read ahead may wait in the cache unverified, but it carries that state and is never returned before its digest matches. A cached page stays verified for as long as it is cached. After eviction, the page must be read **and verified** again. No page-number bitset may outlive the buffer it describes |
 | `Mmap` | Same as `Bytes`, but only under the immutability contract in section 17. This contract cannot be enforced against other processes that can write the file, so `Mmap` is opt-in and documented as trusting the local filesystem after first touch |
 
 ### 8.4 Verification modes and validation state
@@ -1046,7 +1048,7 @@ The reference writer is `fission-kb`'s `fpk3` module (feature `writer`).
   | Source | `unsafe` | Copying | Use |
   |---|---|---|---|
   | `Bytes` (owned buffer) | none | zero-copy | tests and small images |
-  | `PagedFile` (positional reads via `FileExt::read_exact_at` / `seek_read`, bounded cache of verified pages) | none | one copy per page, amortized | default |
+  | `PagedFile` (positional reads via `FileExt::read_exact_at` / `seek_read`, bounded page cache, verified on first use) | none | one copy per page, amortized | default |
   | `Mmap` (cargo feature `mmap`) | one isolated module | zero-copy | large images |
 
   - **What `Mmap` assumes.** The file sits in an immutable, atomically
@@ -1179,7 +1181,7 @@ Still open:
 | FKB-PERF-02 | Mask groups on the current in-memory resolver. Done: [results](FKB_PERF_02_MASK_GROUPS.md) | none; can land first and proves section 10.2 |
 | FKB-PERF-04 | Done: [results](FKB_PERF_04_WRITER.md). Rust writer (feature `writer`), independent `Deep` validator and equivalence check on zlib; a fuzzing corpus for the `Deep` validator covering integer overflow, out-of-range offsets and references, broken sort orders, compression bombs and truncated extents | this spec accepted |
 | FKB-PERF-05 | Done: [results](FKB_PERF_05_READER.md). Rust reader with `Bytes` and `PagedFile` sources; FPK3 resolver backend; differential test against the current backend | PERF-04 |
-| FKB-PERF-06 | Done: [results](FKB_PERF_06_QUERIES.md). Column reads instead of rebuilt records, 16 KiB pages, cheaper page misses. `Mmap`, row reordering and a cold LRU were not needed | PERF-05 |
+| FKB-PERF-06 | Done: [results](FKB_PERF_06_QUERIES.md). Column reads instead of rebuilt records, 16 KiB pages, cheaper page misses, [read-ahead from a cold start](FKB_PERF_06_COLD_START.md). `Mmap`, row reordering and a cold LRU were not needed | PERF-05 |
 | FKB-PERF-07 | Codec comparison for `PAYLOADS` and `COLD_RECORDS` | PERF-05 |
 | FKB-PERF-08 | Re-run the PERF-00 harness at 10k, 60k, 100k and 1M. Measure cold and warm lookups, RSS, page faults, p99 latency and the `M_n` distribution | PERF-05 |
 | FKB-PERF-09 | Fission integration and FreshBench A/B | PERF-08 |

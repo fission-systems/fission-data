@@ -20,6 +20,7 @@
     "source",
     "code_sha256",
     "normalized_code_sha256",
+    "normalized_code_sample",
     "relocation_count",
     "relocations"
   ],
@@ -87,6 +88,11 @@
     },
     "code_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "normalized_code_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "normalized_code_sample": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{16}$",
+      "description": "Eight bytes of the code outside every relocation, evenly spaced: byte floor((2i+1)*n/16) of the n such bytes for i in 0..7. Fewer than eight are followed by zeros. Lets a lookup skip most hashes."
+    },
     "relocation_count": { "type": "integer", "minimum": 0 },
     "relocations": {
       "type": "array",

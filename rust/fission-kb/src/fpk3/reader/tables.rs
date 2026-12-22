@@ -199,6 +199,34 @@ pub(crate) struct MaskGroup {
     pub(crate) intervals_count: u32,
     pub(crate) members_start: u32,
     pub(crate) members_count: u32,
+    /// Whether members have samples; without them every sample is zero.
+    pub(crate) sampled: bool,
+}
+
+/// The mask groups of one size and their intervals.
+pub(crate) struct MaskGroups {
+    pub(crate) groups: Vec<MaskGroup>,
+    intervals: Vec<(u32, u32)>,
+    first_interval: u32,
+}
+
+impl MaskGroups {
+    /// A group's `(start, len)` intervals.
+    pub(crate) fn intervals(&self, group: &MaskGroup) -> Result<&[(u32, u32)]> {
+        group
+            .intervals_start
+            .checked_sub(self.first_interval)
+            .and_then(|start| {
+                self.intervals
+                    .get(start as usize..)?
+                    .get(..group.intervals_count as usize)
+            })
+            .ok_or_else(|| Fpk3Error::InvalidMask {
+                segment: "MASK_GROUPS",
+                row: u64::from(group.intervals_start),
+                detail: "the intervals are not in group order".into(),
+            })
+    }
 }
 
 impl Fpk3Reader {
@@ -576,66 +604,97 @@ impl Fpk3Reader {
         })
     }
 
-    fn mask_group(&self, index: u32) -> Result<(u32, MaskGroup)> {
-        let span = self.row(&self.segments.mask_groups, "MASK_GROUPS", 32, index)?;
-        Ok((
-            word(&span, 0),
-            MaskGroup {
-                intervals_start: word(&span, 4),
-                intervals_count: word(&span, 8),
-                members_start: word(&span, 12),
-                members_count: word(&span, 16),
-            },
-        ))
-    }
-
-    /// The mask groups of implementations of `size` bytes.
-    pub(crate) fn mask_groups_of_size(&self, size: u32) -> Result<Vec<MaskGroup>> {
-        let count = self.segments.mask_groups.row_count;
-        let mut index = self.lower_bound(count, |index| {
-            Ok(self.mask_group(index as u32)?.0.cmp(&size))
-        })?;
-        let mut groups = Vec::new();
-        while index < count {
-            let (group_size, group) = self.mask_group(index as u32)?;
-            if group_size != size {
-                break;
-            }
-            groups.push(group);
-            index += 1;
-        }
-        Ok(groups)
-    }
-
-    /// A group's `(start, len)` intervals.
-    pub(crate) fn mask_intervals(&self, group: &MaskGroup) -> Result<Vec<(u32, u32)>> {
-        (0..group.intervals_count)
-            .map(|offset| {
-                let index = group.intervals_start.checked_add(offset).ok_or_else(|| {
-                    Fpk3Error::Overflow {
-                        what: "interval index",
-                    }
-                })?;
-                let span = self.row(&self.segments.mask_intervals, "MASK_INTERVALS", 8, index)?;
-                Ok((word(&span, 0), word(&span, 4)))
+    /// The mask groups of implementations of `size` bytes. Both tables keep
+    /// them together, so each is read in one piece.
+    pub(crate) fn mask_groups_of_size(&self, size: u32) -> Result<MaskGroups> {
+        let segment = &self.segments.mask_groups;
+        let first_of = |wanted: u64| {
+            self.lower_bound(segment.row_count, |index| {
+                let span = self.pages.read(segment, index * 32, 4)?;
+                Ok(u64::from(word(&span, 0)).cmp(&wanted))
             })
-            .collect()
+        };
+        let first = first_of(u64::from(size))?;
+        let after = first_of(u64::from(size) + 1)?.max(first);
+        let rows = self.pages.read(segment, first * 32, (after - first) * 32)?;
+        let groups: Vec<MaskGroup> = rows
+            .chunks_exact(32)
+            .map(|row| MaskGroup {
+                intervals_start: word(row, 4),
+                intervals_count: word(row, 8),
+                members_start: word(row, 12),
+                members_count: word(row, 16),
+                sampled: word(row, 20) != 0,
+            })
+            .collect();
+        let first_interval = groups.first().map_or(0, |group| group.intervals_start);
+        let after = groups.last().map_or(0, |group| {
+            u64::from(group.intervals_start) + u64::from(group.intervals_count)
+        });
+        let count = after.saturating_sub(u64::from(first_interval));
+        let rows = self.pages.read(
+            &self.segments.mask_intervals,
+            u64::from(first_interval) * 8,
+            count * 8,
+        )?;
+        let intervals = rows
+            .chunks_exact(8)
+            .map(|row| (word(row, 0), word(row, 4)))
+            .collect();
+        Ok(MaskGroups {
+            groups,
+            intervals,
+            first_interval,
+        })
     }
 
-    fn mask_member(&self, index: u32) -> Result<(u32, u32)> {
-        let span = self.row(&self.segments.mask_members, "MASK_MEMBERS", 8, index)?;
-        Ok((word(&span, 0), word(&span, 4)))
+    /// A member's sample as a big-endian number, its `DigestId` and its
+    /// implementation row.
+    fn mask_member(&self, index: u64) -> Result<(u64, u32, u32)> {
+        let index = u32::try_from(index).map_err(|_| Fpk3Error::Overflow {
+            what: "MASK_MEMBERS row",
+        })?;
+        let span = self.row(&self.segments.mask_members, "MASK_MEMBERS", 16, index)?;
+        let sample = u64::from_be_bytes(dword(&span, 0).to_le_bytes());
+        Ok((sample, word(&span, 8), word(&span, 12)))
     }
 
-    /// The implementation rows of a group whose normalized digest is `digest`.
-    pub(crate) fn mask_members_with(&self, group: &MaskGroup, digest: u32) -> Result<Vec<u32>> {
-        let start = group.members_start;
-        let first = self.lower_bound(u64::from(group.members_count), |offset| {
-            Ok(self.mask_member(start + offset as u32)?.0.cmp(&digest))
+    /// The members of a group whose sample is `sample`, as a row range.
+    /// Members are sorted by it.
+    pub(crate) fn mask_members_like(
+        &self,
+        group: &MaskGroup,
+        sample: [u8; 8],
+    ) -> Result<std::ops::Range<u64>> {
+        let sample = u64::from_be_bytes(sample);
+        let start = u64::from(group.members_start);
+        let count = u64::from(group.members_count);
+        let first = self.lower_bound(count, |offset| {
+            Ok(self.mask_member(start + offset)?.0.cmp(&sample))
+        })?;
+        let after = first
+            + self.lower_bound(count - first, |offset| {
+                Ok(match self.mask_member(start + first + offset)?.0 {
+                    found if found == sample => Ordering::Less,
+                    _ => Ordering::Greater,
+                })
+            })?;
+        Ok(start + first..start + after)
+    }
+
+    /// The implementation rows in `members`, which share a sample, whose
+    /// normalized digest is `digest`.
+    pub(crate) fn mask_members_with(
+        &self,
+        members: std::ops::Range<u64>,
+        digest: u32,
+    ) -> Result<Vec<u32>> {
+        let first = self.lower_bound(members.end - members.start, |offset| {
+            Ok(self.mask_member(members.start + offset)?.1.cmp(&digest))
         })?;
         let mut rows = Vec::new();
-        for offset in first..u64::from(group.members_count) {
-            let (member_digest, row) = self.mask_member(start + offset as u32)?;
+        for index in members.start + first..members.end {
+            let (_, member_digest, row) = self.mask_member(index)?;
             if member_digest != digest {
                 break;
             }

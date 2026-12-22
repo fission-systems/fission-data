@@ -65,6 +65,7 @@ from typing import Any, Iterable, Iterator
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
+from build_functiondb import normalized_code_sample  # noqa: E402
 from build_zlib_v2 import Builder  # noqa: E402
 from fpk2 import pack_fpk2  # noqa: E402
 from kb_common import canonical_json  # noqa: E402
@@ -275,6 +276,8 @@ def replicate_record(
                 payload["code_sha256"] = _sha256_hex(raw)
             if "normalized_code_sha256" in payload:
                 payload["normalized_code_sha256"] = _sha256_hex(normalized)
+            if "normalized_code_sample" in payload:
+                payload["normalized_code_sample"] = normalized_code_sample(raw, ranges)
             probe = {
                 "entity_id": draft["entity_id"],
                 "dataset_id": draft["dataset_id"],

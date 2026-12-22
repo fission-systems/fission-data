@@ -383,10 +383,28 @@ fn copy_tree(source: &Path, destination: &Path) {
     }
 }
 
+/// `normalized_code_sample` of `code`, with its relocated bytes marked.
+fn code_sample(code: &[u8], relocated: &[bool]) -> String {
+    let kept: Vec<u8> = code
+        .iter()
+        .zip(relocated)
+        .filter_map(|(byte, relocated)| (!relocated).then_some(*byte))
+        .collect();
+    (0..8)
+        .map(|index| {
+            let position = match kept.len() {
+                0..=8 => index,
+                count => (2 * index + 1) * count / 16,
+            };
+            format!("{:02x}", kept.get(position).unwrap_or(&0))
+        })
+        .collect()
+}
+
 /// Give every implementation its own code bytes, as `resolver_e2e` does for
 /// one size: `linked` has non-zero bytes in every relocation field and
 /// `object` has them zeroed, so `object` is a raw hit and `linked` a
-/// normalized hit.
+/// normalized hit. Every seventh implementation has no code sample.
 fn generation_with_code_bytes(directory: &Path) -> Vec<(String, Vec<u8>, Vec<u8>)> {
     copy_tree(&zlib_generation(), directory);
     let entities_path = directory.join("generation-entities.jsonl");
@@ -406,6 +424,7 @@ fn generation_with_code_bytes(directory: &Path) -> Vec<(String, Vec<u8>, Vec<u8>
             .map(|index| seed[index % seed.len()] | 1)
             .collect();
         let mut object = linked.clone();
+        let mut relocated = vec![false; size];
         for relocation in entity["payload"]["relocations"]
             .as_array()
             .into_iter()
@@ -414,10 +433,18 @@ fn generation_with_code_bytes(directory: &Path) -> Vec<(String, Vec<u8>, Vec<u8>
             let offset = usize::try_from(relocation["offset"].as_u64().unwrap()).unwrap();
             let width = usize::try_from(relocation["width"].as_u64().unwrap()).unwrap();
             object[offset..offset + width].fill(0);
+            relocated[offset..offset + width].fill(true);
         }
         let object_sha = sha256_hex(&object);
         entity["payload"]["code_sha256"] = Value::String(object_sha.clone());
         entity["payload"]["normalized_code_sha256"] = Value::String(object_sha);
+        if samples.len() % 7 == 0 {
+            let payload = entity["payload"].as_object_mut().unwrap();
+            payload.remove("normalized_code_sample").unwrap();
+        } else {
+            entity["payload"]["normalized_code_sample"] =
+                Value::String(code_sample(&linked, &relocated));
+        }
         samples.push((entity_id, object, linked));
     }
     let lines: Vec<String> = entities

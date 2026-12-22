@@ -19,7 +19,7 @@ const NONE: u32 = 0xFFFF_FFFF;
 const PAGE: usize = 4096;
 
 /// Pinned root digest of the golden image (SHA-256 of its 128-byte header).
-const GOLDEN_ROOT: &str = "93ee64dbdfb6be52d6951201d4ecd884978888be217fe8df6c2cdf9b886519dc";
+const GOLDEN_ROOT: &str = "613494b16208004d811824c197fea66fb2f162b5f6f56d145d77bc83b40d1d2e";
 
 // ---------------------------------------------------------------------------
 // Hand-assigned IDs.
@@ -268,6 +268,7 @@ fn impl_payload() -> Value {
         "binding": "global",
         "code_sha256": hex_of(0x71),
         "instance_ref": "fninst:z:missing",
+        "normalized_code_sample": "a1b2c3d4e5f60718",
         "normalized_code_sha256": hex_of(0x72),
         "object": "a.o",
         "relocations": [
@@ -965,9 +966,10 @@ fn golden_segments(generation: &Generation) -> Vec<Seg> {
         relocation(20, 2, 4),
     ]
     .concat();
-    let mut group = u32s(&[32, 0, 2, 0, 1]);
+    let mut group = u32s(&[32, 0, 2, 0, 1, 1]);
     group.resize(32, 0);
-    let members = u32s(&[did::NORMALIZED, 0]);
+    let mut members = vec![0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x07, 0x18];
+    members.extend(u32s(&[did::NORMALIZED, 0]));
     let intervals = u32s(&[4, 6, 20, 2]);
     let mut type_layout = u32s(&[
         eid::LAYOUT,
@@ -996,7 +998,7 @@ fn golden_segments(generation: &Generation) -> Vec<Seg> {
         seg(30, 64, impl_bytes()),
         seg(31, 8, relocations),
         seg(32, 32, group),
-        seg(33, 8, members),
+        seg(33, 16, members),
         seg(34, 8, intervals),
         seg(35, 32, type_layout),
         // entity.kind keys are (domain << 8) | record_kind.
@@ -1952,11 +1954,11 @@ fn type_columns_belong_to_structural_types_only() {
 }
 
 #[test]
-fn equivalence_detects_type_fields_that_differ_from_the_payload() {
+fn equivalence_detects_columns_that_differ_from_the_payload() {
     type Change = fn(&mut Vec<u8>);
-    let directory = scratch_dir("type-fields");
+    let directory = scratch_dir("columns");
     write_generation(&directory, &generation());
-    let changes: [(&str, Change); 5] = [
+    let changes: [(&str, Change); 7] = [
         ("qualified_name", |file| {
             let at = segment(file, 20, None).start + 3 * 128 + 96;
             put_u32(file, at, sid::NAME_PT);
@@ -1977,6 +1979,16 @@ fn equivalence_detects_type_fields_that_differ_from_the_payload() {
             let at = string_start(file, sid::DETAIL + 1) - "6}}".len();
             assert_eq!(&file[at..at + 3], b"6}}");
             file[at] = b'7';
+        }),
+        ("MASK_MEMBERS.sample", |file| {
+            let at = segment(file, 33, None).start;
+            file[at] ^= 1;
+        }),
+        ("MASK_GROUPS row 0 sampled", |file| {
+            let at = segment(file, 32, None).start + 20;
+            put_u32(file, at, 0);
+            let at = segment(file, 33, None).start;
+            file[at..at + 8].fill(0);
         }),
         ("TYPE_LAYOUTS.layout_sha256", |file| {
             let at = segment(file, 35, None).start + 12;
@@ -2056,6 +2068,41 @@ fn mask_that_is_not_the_canonical_mask_is_rejected() {
         result,
         Err(Fpk3Error::InvalidMask {
             segment: "MASK_MEMBERS",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn samples_of_an_unsampled_group_are_zero() {
+    // The group says that it has no samples, but its member has one.
+    let result = mutated(|file| {
+        let at = segment(file, 32, None).start + 20;
+        put_u32(file, at, 0);
+    });
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::InvalidMask {
+            segment: "MASK_MEMBERS",
+            ..
+        })
+    ));
+    // Without samples anywhere, the tables are consistent again.
+    let result = mutated(|file| {
+        let at = segment(file, 32, None).start + 20;
+        put_u32(file, at, 0);
+        let at = segment(file, 33, None).start;
+        file[at..at + 8].fill(0);
+    });
+    assert!(result.is_ok(), "{result:?}");
+    let result = mutated(|file| {
+        let at = segment(file, 32, None).start + 20;
+        put_u32(file, at, 2);
+    });
+    assert!(matches!(
+        result,
+        Err(Fpk3Error::InvalidMask {
+            segment: "MASK_GROUPS",
             ..
         })
     ));

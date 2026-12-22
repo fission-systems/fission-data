@@ -124,6 +124,7 @@ struct Entity {
 /// build are mentions, and `mask_group` is an id in `mask_groups`.
 struct Impl {
     row: [u32; 16],
+    sample: Option<[u8; 8]>,
 }
 const IMPL_RELOCATIONS: usize = 7;
 const IMPL_MASK_GROUP: usize = 9;
@@ -529,7 +530,10 @@ impl ImageBuilder {
             self.opt_string(source.source_file.as_ref())?,
             source.source_line,
         ];
-        self.impls.push(Impl { row });
+        self.impls.push(Impl {
+            row,
+            sample: source.sample,
+        });
         u32_len(self.impls.len() - 1, "FUNCTION_IMPLS")
     }
 
@@ -685,6 +689,7 @@ impl ImageBuilder {
         // Typed tables, in entity order.
         let mut typed_rows = vec![NONE; self.entities.len()];
         let mut impl_rows: Vec<[u32; 16]> = Vec::with_capacity(self.impls.len());
+        let mut samples = Vec::with_capacity(self.impls.len());
         let mut layout_rows: Vec<[u32; 5]> = Vec::with_capacity(self.layouts.len());
         let mut relocations_data = Vec::with_capacity(self.relocations.len() * 8);
         for (index, id) in order.iter().enumerate() {
@@ -695,7 +700,8 @@ impl ImageBuilder {
             }
             if entity[COLUMN_PACKED] & 0xff == u32::from(project::DOMAIN_FUNCTION) {
                 typed_rows[index] = impl_rows.len() as u32;
-                let row = self.impls[typed_row as usize].row;
+                let Impl { row, sample } = self.impls[typed_row as usize];
+                samples.push(sample);
                 let first = row[IMPL_RELOCATIONS] as usize;
                 let relocations = &self.relocations[first..first + row[8] as usize];
                 impl_rows.push([
@@ -731,7 +737,7 @@ impl ImageBuilder {
                 ]);
             }
         }
-        let masks = self.mask_tables(&mut impl_rows)?;
+        let masks = self.mask_tables(&mut impl_rows, &samples)?;
 
         // Payloads and records, compressed in entity order.
         let payloads = self.compressed_blocks(
@@ -921,7 +927,7 @@ impl ImageBuilder {
             Segment::rows(SEGMENT_FUNCTION_IMPLS, 64, row_bytes(&impl_rows, 64)),
             Segment::rows(SEGMENT_RELOCATIONS, 8, relocations_data),
             Segment::rows(SEGMENT_MASK_GROUPS, 32, row_bytes(&masks.groups, 32)),
-            Segment::rows(SEGMENT_MASK_MEMBERS, 8, row_bytes(&masks.members, 8)),
+            Segment::rows(SEGMENT_MASK_MEMBERS, 16, row_bytes(&masks.members, 16)),
             Segment::rows(SEGMENT_MASK_INTERVALS, 8, row_bytes(&masks.intervals, 8)),
             Segment::rows(SEGMENT_TYPE_LAYOUTS, 32, row_bytes(&layout_rows, 32)),
             Segment::rows(SEGMENT_ALIASES, 16, row_bytes(&alias_rows, 16)),
@@ -1156,18 +1162,41 @@ impl ImageBuilder {
 
     /// `MASK_GROUPS` and its pools (spec section 10.2). Replaces the
     /// provisional group ids in `impl_rows`.
-    fn mask_tables(&self, impl_rows: &mut [[u32; 16]]) -> Result<MaskTables, WriteError> {
+    fn mask_tables(
+        &self,
+        impl_rows: &mut [[u32; 16]],
+        samples: &[Option<[u8; 8]>],
+    ) -> Result<MaskTables, WriteError> {
         let keys = &self.mask_groups;
         let mut order: Vec<u32> = (0..keys.len() as u32).collect();
         order.sort_unstable_by(|left, right| words(keys.get(*left)).cmp(words(keys.get(*right))));
         let groups = inverse(&order);
+        // A group is sampled when all of its members are.
+        let mut sampled = vec![true; order.len()];
         let mut grouped = Vec::new();
         for (row, implementation) in impl_rows.iter_mut().enumerate() {
             let group = map(&groups, implementation[IMPL_MASK_GROUP]);
             implementation[IMPL_MASK_GROUP] = group;
             if group != NONE {
-                grouped.push([group, implementation[6], row as u32]);
+                sampled[group as usize] &= samples[row].is_some();
+                grouped.push((group, [0; 8], implementation[6], row as u32));
             }
+        }
+        for (group, sample, _, row) in &mut grouped {
+            if sampled[*group as usize] {
+                *sample = samples[*row as usize].unwrap_or_default();
+            }
+        }
+        grouped.sort_unstable_by_key(|(group, _, digest, _)| (*group, *digest));
+        if let Some(pair) = grouped
+            .windows(2)
+            .find(|pair| (pair[0].0, pair[0].2) == (pair[1].0, pair[1].2) && pair[0].1 != pair[1].1)
+        {
+            let [left, right] = [pair[0].3, pair[1].3];
+            return Err(invalid(format!(
+                "implementations {left} and {right} have the same normalized code but \
+                 different normalized_code_sample values"
+            )));
         }
         grouped.sort_unstable();
         let mut tables = MaskTables {
@@ -1175,12 +1204,22 @@ impl ImageBuilder {
             intervals: Vec::new(),
             members: grouped
                 .iter()
-                .map(|[_, digest, row]| [*digest, *row])
+                .map(|(_, sample, digest, row)| {
+                    let word = |at: usize| {
+                        u32::from_le_bytes([
+                            sample[at],
+                            sample[at + 1],
+                            sample[at + 2],
+                            sample[at + 3],
+                        ])
+                    };
+                    [word(0), word(4), *digest, *row]
+                })
                 .collect(),
         };
-        let mut members = grouped.chunk_by(|left, right| left[0] == right[0]);
+        let mut members = grouped.chunk_by(|left, right| left.0 == right.0);
         let mut first_member = 0;
-        for id in order {
+        for (id, sampled) in order.into_iter().zip(sampled) {
             let mut key = words(keys.get(id));
             let size = key.next().unwrap_or_default();
             let first_interval = u32_len(tables.intervals.len(), "MASK_INTERVALS")?;
@@ -1194,6 +1233,7 @@ impl ImageBuilder {
                 u32_len(tables.intervals.len(), "MASK_INTERVALS")? - first_interval,
                 first_member,
                 count,
+                u32::from(sampled),
             ]);
             first_member += count;
         }
@@ -1300,9 +1340,10 @@ impl ImageBuilder {
 }
 
 struct MaskTables {
-    groups: Vec<[u32; 5]>,
+    groups: Vec<[u32; 6]>,
     intervals: Vec<[u32; 2]>,
-    members: Vec<[u32; 2]>,
+    /// The sample in two words, the digest and the implementation.
+    members: Vec<[u32; 4]>,
 }
 
 struct Blocks {

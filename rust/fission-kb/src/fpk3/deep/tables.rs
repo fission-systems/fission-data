@@ -1,7 +1,7 @@
 //! Pools and tables (spec sections 5-7 and 10-13): decoding and every
 //! structural invariant that `Deep` checks.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use crate::canonical::parse_canonical_json;
 use crate::target::TargetContext;
@@ -169,6 +169,7 @@ pub(crate) struct GroupRow {
     pub(crate) intervals_count: u32,
     pub(crate) members_start: u32,
     pub(crate) members_count: u32,
+    pub(crate) sampled: bool,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -247,6 +248,7 @@ pub(crate) struct Image<'a> {
     pub(crate) relocations: Vec<RelocationRow>,
     pub(crate) groups: Vec<GroupRow>,
     pub(crate) intervals: Vec<(u32, u32)>,
+    pub(crate) members: Vec<MemberRow>,
     pub(crate) type_layouts: Vec<TypeLayoutRow>,
     pub(crate) indexes: Vec<KeyIndex>,
     pub(crate) aliases: Vec<AliasRow>,
@@ -1664,7 +1666,8 @@ pub(crate) fn decode<'a>(
     }
 
     // MASK_GROUPS, MASK_INTERVALS, MASK_MEMBERS (10.2).
-    let (groups, intervals) = decode_masks(&container, &mut tracker, &impls, &relocations)?;
+    let (groups, intervals, members) =
+        decode_masks(&container, &mut tracker, &impls, &relocations)?;
 
     // TYPE_LAYOUTS (10.3).
     let type_layouts = decode_type_layouts(&container, &mut tracker, &strings, &entities)?;
@@ -1799,6 +1802,7 @@ pub(crate) fn decode<'a>(
         relocations,
         groups,
         intervals,
+        members,
         type_layouts,
         indexes,
         aliases,
@@ -1836,7 +1840,9 @@ pub(crate) fn canonical_mask(intervals: impl IntoIterator<Item = (u64, u64)>) ->
         .collect()
 }
 
-type Masks = (Vec<GroupRow>, Vec<(u32, u32)>);
+/// A `MASK_MEMBERS` row: the sample, the digest and the implementation.
+pub(crate) type MemberRow = ([u8; 8], u32, u32);
+type Masks = (Vec<GroupRow>, Vec<(u32, u32)>, Vec<MemberRow>);
 
 fn decode_masks(
     container: &Container<'_>,
@@ -1848,9 +1854,13 @@ fn decode_masks(
         .into_iter()
         .map(|chunk| (le_u32(chunk, 0), le_u32(chunk, 4)))
         .collect();
-    let members: Vec<(u32, u32)> = rows(container, seg::MASK_MEMBERS, 8)?
+    let members: Vec<MemberRow> = rows(container, seg::MASK_MEMBERS, 16)?
         .into_iter()
-        .map(|chunk| (le_u32(chunk, 0), le_u32(chunk, 4)))
+        .map(|chunk| {
+            let mut sample = [0; 8];
+            sample.copy_from_slice(chunk.get(..8).unwrap_or(&[0; 8]));
+            (sample, le_u32(chunk, 8), le_u32(chunk, 12))
+        })
         .collect();
     let mut groups: Vec<GroupRow> = Vec::new();
     let mut membership = vec![0_u8; impls.len()];
@@ -1873,8 +1883,13 @@ fn decode_masks(
             intervals_count: le_u32(chunk, 8),
             members_start: le_u32(chunk, 12),
             members_count: le_u32(chunk, 16),
+            sampled: match le_u32(chunk, 20) {
+                0 => false,
+                1 => true,
+                other => return Err(mask_error(format!("sampled is {other}, not 0 or 1"))),
+            },
         };
-        reserved_zero(chunk.get(20..32).unwrap_or(&[]), "MASK_GROUPS reserved")?;
+        reserved_zero(chunk.get(24..32).unwrap_or(&[]), "MASK_GROUPS reserved")?;
         if u64::from(group.intervals_start) != next_interval {
             return Err(mask_error(format!(
                 "intervals_start {} must be {next_interval}",
@@ -1932,8 +1947,15 @@ fn decode_masks(
             .get(index(group.members_start)..)
             .and_then(|rest| rest.get(..index(group.members_count)))
             .ok_or_else(|| mask_error("members run past MASK_MEMBERS".into()))?;
-        let mut previous_member: Option<(u32, u32)> = None;
-        for (offset, (digest, implementation)) in own_members.iter().enumerate() {
+        // Bytes outside the mask; a sample has no more than these.
+        let kept = u64::from(group.size)
+            - own_intervals
+                .iter()
+                .map(|(_, len)| u64::from(*len))
+                .sum::<u64>();
+        let mut sample_of: HashMap<u32, [u8; 8]> = HashMap::new();
+        let mut previous_member: Option<MemberRow> = None;
+        for (offset, (sample, digest, implementation)) in own_members.iter().enumerate() {
             let member_row = u64::from(group.members_start).saturating_add(position(offset));
             let at = At {
                 segment: "MASK_MEMBERS",
@@ -1948,18 +1970,37 @@ fn decode_masks(
                 position(impls.len()),
                 Nullable::No,
             )?;
-            if previous_member.is_some_and(|previous| previous >= (*digest, *implementation)) {
+            if previous_member
+                .is_some_and(|previous| previous >= (*sample, *digest, *implementation))
+            {
                 return Err(Fpk3Error::NotSorted {
                     segment: "MASK_MEMBERS",
                     row: member_row,
                 });
             }
-            previous_member = Some((*digest, *implementation));
+            previous_member = Some((*sample, *digest, *implementation));
             let member_error = |detail: String| Fpk3Error::InvalidMask {
                 segment: "MASK_MEMBERS",
                 row: member_row,
                 detail,
             };
+            if !group.sampled && *sample != [0; 8] {
+                return Err(member_error("a sample in a group without samples".into()));
+            }
+            if sample
+                .iter()
+                .zip(0_u64..)
+                .any(|(byte, position)| *byte != 0 && position >= kept)
+            {
+                return Err(member_error(format!(
+                    "the sample has more than the {kept} bytes outside the mask"
+                )));
+            }
+            if *sample_of.entry(*digest).or_insert(*sample) != *sample {
+                return Err(member_error(
+                    "the same normalized code has two different samples".into(),
+                ));
+            }
             let owner = impls
                 .get(index(*implementation))
                 .ok_or_else(|| member_error("no such implementation".into()))?;
@@ -2022,7 +2063,7 @@ fn decode_masks(
             });
         }
     }
-    Ok((groups, intervals))
+    Ok((groups, intervals, members))
 }
 
 /// Value-kind rules of section 11, and the indexes `Deep` can derive from

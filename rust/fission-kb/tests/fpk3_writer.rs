@@ -295,6 +295,36 @@ fn a_builder_rejects_records_that_do_not_fit_together() {
     );
 }
 
+/// Two functions with the same masked code have the same bytes outside the
+/// mask, so samples that differ mean that a record is wrong.
+#[test]
+fn equal_code_with_different_samples_is_rejected() {
+    let (source, mut lines, aliases) = source();
+    let mut seen = std::collections::HashSet::new();
+    let line = lines
+        .iter_mut()
+        .find(|line| {
+            let record: Value = serde_json::from_str(line).unwrap();
+            let digest = &record["payload"]["normalized_code_sha256"];
+            digest.is_string() && !seen.insert(digest.to_string())
+        })
+        .expect("two builds share a function");
+    let mut record: Value = serde_json::from_str(line).unwrap();
+    record["payload"]["normalized_code_sample"] = "0123456789abcdef".into();
+    *line = fission_kb::canonical::canonical_json(&record).unwrap();
+
+    let mut builder = ImageBuilder::new(&small_pages(), &ScratchSpace::Memory).unwrap();
+    for line in &lines {
+        builder.add(prepared(line)).unwrap();
+    }
+    for [dataset_id, legacy_id, target] in &aliases {
+        builder.alias(dataset_id, legacy_id, target).unwrap();
+    }
+    let result = builder.finish(&source, &mut std::io::Cursor::new(Vec::new()));
+    let message = result.unwrap_err().to_string();
+    assert!(message.contains("normalized_code_sample"), "{message}");
+}
+
 #[test]
 fn a_prepared_record_needs_its_canonical_line() {
     let (_, lines, _) = source();

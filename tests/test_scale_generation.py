@@ -18,6 +18,7 @@ from build_scale_generation import (  # noqa: E402
     compatibility_rows,
     replicate_record,
 )
+from build_functiondb import normalized_code_sample  # noqa: E402
 from build_zlib_v2 import AUTHORITY_REGISTRY, RULESETS  # noqa: E402
 from kb_envelope import validate_record_against_provenance  # noqa: E402
 from kb_references import validate_legacy_aliases, validate_reference_closure  # noqa: E402
@@ -105,6 +106,13 @@ class ScaleGenerationTests(unittest.TestCase):
                     linked[start : start + relocation["width"]] = bytes(relocation["width"])
                 self.assertEqual(
                     hashlib.sha256(bytes(linked)).hexdigest(), payload["normalized_code_sha256"]
+                )
+                ranges = [
+                    (relocation["offset"], relocation["offset"] + relocation["width"])
+                    for relocation in payload.get("relocations", [])
+                ]
+                self.assertEqual(
+                    normalized_code_sample(raw, ranges), payload["normalized_code_sample"]
                 )
 
     def test_replica_assembles_without_conflicts(self):

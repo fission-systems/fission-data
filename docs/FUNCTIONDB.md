@@ -27,6 +27,10 @@ a pinned Linux x86_64 GCC toolchain.
 - raw code SHA-256;
 - normalized code SHA-256, with bytes covered by `.rela.text` relocations
   zeroed so link-time offsets do not change the hash;
+- normalized code sample (`normalized_code_sample`): eight evenly spaced bytes
+  among those that no relocation covers, as 16 hex digits. A lookup by bytes
+  compares it first and skips most hashes
+  ([`FPK3_SPEC.md`](FPK3_SPEC.md), section 10.2);
 - relocation count and relocation descriptors (`offset`, `type`, `width`)
   relative to the function start, which Fission's consumer uses to normalize
   linked copies of the function bytes before hashing.

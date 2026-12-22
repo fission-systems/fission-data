@@ -53,11 +53,12 @@ class RelocationMaskTests(unittest.TestCase):
     def test_masks_are_relative_to_the_function_and_merged(self) -> None:
         data = elf_object([(0, 16), (16, 16)], [(1, PC32), (17, PLT32), (21, PC32), (26, PC32)])
         found = [(size, mask) for size, mask, _ in masks.functions(data)]
+        self.assertEqual(list(masks.functions(data).values()), [b"\x90" * 16] * 2)
         self.assertEqual(found, [(16, ((1, 5),)), (16, ((1, 9), (10, 14)))])
 
     def test_the_width_follows_the_relocation_type(self) -> None:
         data = elf_object([(0, 16)], [(2, ABS64)])
-        self.assertEqual(masks.functions(data)[0][1], ((2, 10),))
+        self.assertEqual([mask for _, mask, _ in masks.functions(data)], [((2, 10),)])
 
     def test_archive_members_skip_the_symbol_index(self) -> None:
         objects = [elf_object([(0, 3)], []), elf_object([(0, 8)], [])]
@@ -65,12 +66,25 @@ class RelocationMaskTests(unittest.TestCase):
 
     def test_the_report_weighs_by_function_and_ignores_empty_masks(self) -> None:
         a, b = ((1, 5),), ((2, 6),)
-        functions = [(8, a, b"1"), (8, b, b"2"), (8, (), b"3"), (9, (), b"4")]
+        functions = dict.fromkeys(
+            [(8, a, b"1"), (8, b, b"2"), (8, (), b"3"), (9, (), b"4")], b""
+        )
         report = masks.distribution(functions)
         self.assertEqual(report["implementations"], 4)
         self.assertEqual(report["masks_max"], 2)
         self.assertEqual(report["masks_mean"], (2 * 3 + 0) / 4)
         self.assertEqual(report["candidates_mean"], (3 * 3 + 1) / 4)
+
+    def test_a_sample_saves_the_hash_of_unlike_members(self) -> None:
+        code = [bytes(range(first, first + 16)) for first in (0, 16, 32)]
+        relocated = ((4, 8),)
+        corpus = {
+            (16, relocated, b"1"): code[0],
+            (16, ((8, 12),), b"2"): code[1],
+            (16, (), b"3"): code[2],
+        }
+        # Both groups have a mask. A function matches its own member only.
+        self.assertEqual(masks.hashes(corpus, 3), {"without_samples": 3.0, "with_samples": 5 / 3})
 
 
 if __name__ == "__main__":

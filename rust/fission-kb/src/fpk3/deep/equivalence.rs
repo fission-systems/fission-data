@@ -1107,6 +1107,7 @@ pub(crate) fn project(
     }
     check_payloads(image, &records)?;
     check_payload_indexes(&projector, &records)?;
+    check_samples(image, &records)?;
 
     // DATASETS: one row per generation.json shard.
     ensure(
@@ -1197,6 +1198,43 @@ fn check_payloads(image: &Image<'_>, records: &[(String, Value)]) -> Result<()> 
 }
 
 /// Re-derive the `KEY_INDEX` segments that depend on payloads (section 11).
+/// `MASK_MEMBERS.sample` and `MASK_GROUPS.sampled` (section 10.2): a group is
+/// sampled when every member's payload has a sample.
+fn check_samples(image: &Image<'_>, records: &[(String, Value)]) -> Result<()> {
+    for (row, group) in image.groups.iter().enumerate() {
+        let start = usize::try_from(group.members_start).unwrap_or(usize::MAX);
+        let count = usize::try_from(group.members_count).unwrap_or(usize::MAX);
+        let members = image.members.iter().skip(start).take(count);
+        let mut every_member_has_one = true;
+        for (stored, _, implementation) in members {
+            let entity = usize::try_from(*implementation)
+                .ok()
+                .and_then(|row| image.impls.get(row))
+                .and_then(|row| usize::try_from(row.entity).ok());
+            let (entity_id, record) = entity
+                .and_then(|entity| records.get(entity))
+                .ok_or_else(|| mismatch("MASK_MEMBERS.impl", "no such implementation"))?;
+            let what = || format!("entity {entity_id} MASK_MEMBERS.sample");
+            let Some(sample) = record.pointer("/payload/normalized_code_sample") else {
+                every_member_has_one = false;
+                continue;
+            };
+            let expected: String = stored.iter().map(|byte| format!("{byte:02x}")).collect();
+            ensure(
+                !group.sampled || sample.as_str() == Some(expected.as_str()),
+                &what(),
+                format!("stores {expected}, the payload has {sample}"),
+            )?;
+        }
+        ensure(
+            group.sampled == every_member_has_one,
+            &format!("MASK_GROUPS row {row} sampled"),
+            format!("stores {}, expected {every_member_has_one}", group.sampled),
+        )?;
+    }
+    Ok(())
+}
+
 fn check_payload_indexes(projector: &Projector<'_, '_>, records: &[(String, Value)]) -> Result<()> {
     let image = projector.image;
     let mut derived: HashMap<&str, Vec<(u32, u32)>> = HashMap::new();

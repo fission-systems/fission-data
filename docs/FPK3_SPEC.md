@@ -1,12 +1,17 @@
 # FPK3 format specification (draft)
 
-Status: **Accepted, revision 5** (FKB-PERF-07), format version `1`. The
+Status: **Accepted, revision 6** (FKB-PERF-08), format version `1`. The
 writer and the `Deep` validator are implemented in the `fission-kb` crate
 (section 15). The normative keywords *must*, *must not* and *may* apply.
 
-Revision 5 lets type queries read no payloads
-([results](FKB_PERF_07_TYPES.md)). No image has been released, so
+Revision 6 lets a lookup by function bytes skip most hashes
+([results](FKB_PERF_08_SAMPLES.md)). No image has been released, so
 `format_version` stays `1`; a reader rejects images of earlier revisions.
+- `MASK_MEMBERS` rows carry eight bytes of the code and are sorted by them;
+- `MASK_GROUPS` says whether its members have them (section 10.2).
+
+Revision 5 let type queries read no payloads
+([results](FKB_PERF_07_TYPES.md)):
 - the new `TYPE_LAYOUTS` holds one row per type layout (section 10.3);
 - `ENTITIES` carries the names of structural types (section 6.1).
 
@@ -250,7 +255,7 @@ verification (section 8) and of I/O for a paging reader.
 | 30 | `FUNCTION_IMPLS` | rows of 64 B | hot | section 10.1 |
 | 31 | `RELOCATIONS` | rows of 8 B | hot | section 10.1 |
 | 32 | `MASK_GROUPS` | rows of 32 B | hot | section 10.2 |
-| 33 | `MASK_MEMBERS` | rows of 8 B | hot | section 10.2 |
+| 33 | `MASK_MEMBERS` | rows of 16 B | hot | section 10.2 |
 | 34 | `MASK_INTERVALS` | rows of 8 B | hot | section 10.2 |
 | 35 | `TYPE_LAYOUTS` | rows of 32 B | hot | section 10.3 |
 | 40 | `KEY_INDEX` (named) | rows of 8 B | hot | section 11 |
@@ -928,33 +933,50 @@ relocation's `[offset, offset + width)` set to zero.
 
 | Table | Row | Content |
 |---|---|---|
-| `MASK_GROUPS` | 32 B | `size u32`, `intervals_start u32`, `intervals_count u32`, `members_start u32`, `members_count u32`, 12 reserved bytes; sorted by `(size, mask)` with the mask compared as a sequence of `(start, len)` |
+| `MASK_GROUPS` | 32 B | `size u32`, `intervals_start u32`, `intervals_count u32`, `members_start u32`, `members_count u32`, `sampled u32` (0 or 1), 8 reserved bytes; sorted by `(size, mask)` with the mask compared as a sequence of `(start, len)` |
 | `MASK_INTERVALS` | 8 B | `start u32`, `len u32`; each group's intervals are contiguous and ascending |
-| `MASK_MEMBERS` | 8 B | `normalized_code_sha256 DigestId`, `impl ImplRow`; contiguous per group, sorted by `(DigestId, ImplRow)` within each group |
+| `MASK_MEMBERS` | 16 B | `sample [u8; 8]`, `normalized_code_sha256 DigestId`, `impl ImplRow`; contiguous per group, sorted by `(sample, DigestId, ImplRow)` within each group, with the sample compared as bytes |
 
 Groups store their intervals and members in group order, so
 `intervals_start` and `members_start` are the sums of the counts over earlier
 groups, and every group has at least one member.
+
+**Samples.** The sample of code under a mask is eight of the bytes that the
+mask leaves. With `k` such bytes in ascending order, numbered from 0:
+- if `k > 8`, sample byte `i` is number `floor((2i + 1) * k / 16)`, for `i`
+  from 0 to 7;
+- otherwise it is all `k` bytes, followed by zeros.
+
+A linked copy of a function has the same sample as the object file. An image
+holds no code, so the sample comes from the record's
+`payload.normalized_code_sample`, 16 lowercase hex digits that the extractor
+computed from the code.
+- A group is `sampled` when every member's payload has the field. Otherwise all
+  of its samples are zero.
+- Two members with the same digest must have the same sample.
 
 Identifying input bytes `b` of length `n`:
 
 1. Hash `b` once, find the digest through `DIGEST_INDEX`, then look it up in the
    `function.code_sha256` index (section 11). This finds raw hits.
 2. Find the groups with `size == n` by binary search on `MASK_GROUPS`. For
-   each group, zero its intervals in a scratch copy of `b`, hash it once, and
-   look the digest up among that group's members.
+   each group:
+   - compute the sample of `b` under the group's mask, or take zeros if the group
+     is not sampled, and find the members with that sample by binary search;
+   - if there are none, go on to the next group: no member can match;
+   - otherwise zero the group's intervals in a scratch copy of `b`, hash it once,
+     and look the digest up among the members found.
 
 **Cost.** Let `C_n` be the number of candidates of size `n` and `M_n` the
 number of distinct masks among them.
 - Today's resolver does `O(C_n · n)` hashing work.
-- Mask groups do `O((1 + M_n) · n)`, plus `O(log N)` searches and the cost of
-  returning matches.
-
-Lookup cost therefore follows the mask distribution, not the candidate
-count. It stays flat as the corpus grows only as long as `M_n` does.
-[FKB-PERF-08](FKB_PERF_08_SCALE.md#identification-by-bytes-and-m_n) measured
-that it does not: across 159 real static libraries, `M_n` grows almost in
-proportion to the corpus and is about half of `C_n`.
+- Mask groups without samples do `O((1 + M_n) · n)`, plus `O(log N)` searches
+  and the cost of returning matches. Across 159 real static libraries, `M_n`
+  [grows almost in proportion to the corpus](FKB_PERF_08_SCALE.md#identification-by-bytes-and-m_n)
+  and is about half of `C_n`.
+- With samples, each of the `M_n` groups costs one sample and one search, and only
+  groups with a member of the same sample cost a hash. On the same libraries that
+  is 1.9 hashes per lookup instead of 94, whatever the size of the corpus.
 
 Matching semantics are unchanged: a raw hash is never compared with a
 normalized one.
@@ -1291,9 +1313,9 @@ Measured: 3.29 MB for zlib, with `PAYLOADS` compressed since revision 4, and
 - The target is cost that follows `M_n`. For example, 5,000 candidates that
   share 50 masks would need 51 hashes instead of 5,000. That is a reduction
   in hash count, not a measured speed-up.
-- Measured: 1 µs per miss while masks are shared, up to 100k implementations.
-  With almost no shared masks a miss takes 108 µs at 100k and 16.5 ms at a
-  million. Real libraries are closer to the second case.
+- Measured: with almost no shared masks, a miss took 108 µs at 100k
+  implementations and 16.5 ms at a million. Samples (revision 6) bring that to
+  12 µs and 0.11 ms.
 
 ## 20. Decisions and open questions
 
@@ -1319,9 +1341,6 @@ Still open:
    JSONL artifacts?
 2. **Windows installers.** If zstd is adopted for cold data, should they use
    a pure-Rust zstd decoder?
-3. **Byte identification at scale.** Eight unmasked bytes per `MASK_MEMBERS` row
-   would let a lookup skip almost every hash
-   ([proposal](FKB_PERF_08_SCALE.md#what-should-change)).
 
 ## 21. Implementation plan
 
@@ -1332,7 +1351,7 @@ Still open:
 | FKB-PERF-05 | Done: [results](FKB_PERF_05_READER.md). Rust reader with `Bytes` and `PagedFile` sources; FPK3 resolver backend; differential test against the current backend | PERF-04 |
 | FKB-PERF-06 | Done: [results](FKB_PERF_06_QUERIES.md). Column reads instead of rebuilt records, 16 KiB pages, cheaper page misses, [read-ahead from a cold start](FKB_PERF_06_COLD_START.md). `Mmap`, row reordering and a cold LRU were not needed | PERF-05 |
 | FKB-PERF-07 | Layout and `PAYLOADS` compression done: [results](FKB_PERF_07_LAYOUT.md). Type queries without payloads done: [results](FKB_PERF_07_TYPES.md). The zstd comparison is still open | PERF-05 |
-| FKB-PERF-08 | Done: [results](FKB_PERF_08_SCALE.md) at 10k, 60k, 100k and 1M: cold and warm lookups, RSS, page faults, p99 latency and the `M_n` distribution. Byte identification does not scale with real masks; a filter in `MASK_MEMBERS` is proposed | PERF-05 |
+| FKB-PERF-08 | Done: [results](FKB_PERF_08_SCALE.md) at 10k, 60k, 100k and 1M: cold and warm lookups, RSS, page faults, p99 latency and the `M_n` distribution. Byte identification did not scale with real masks; [samples in `MASK_MEMBERS`](FKB_PERF_08_SAMPLES.md) fix it | PERF-05 |
 | FKB-PERF-09 | Fission integration and FreshBench A/B | PERF-08 |
 
 The old FKB-PERF-01 (lazy generation reader) is folded into PERF-05. Moving

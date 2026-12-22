@@ -372,12 +372,33 @@ impl Code {
                 payload[field] = Value::String(sha256_hex(bytes));
             }
         }
+        if payload.get("normalized_code_sample").is_some() {
+            payload["normalized_code_sample"] = json!(sample(&raw, &ranges));
+        }
         Some(Self {
             raw,
             linked,
             has_relocations: !ranges.is_empty(),
         })
     }
+}
+
+/// `normalized_code_sample` of `code` (`tools/build_functiondb.py`).
+fn sample(code: &[u8], relocated: &[std::ops::Range<usize>]) -> String {
+    let mut kept = Vec::with_capacity(code.len());
+    let mut position = 0;
+    for (start, end) in mask(relocated.to_vec()) {
+        kept.extend_from_slice(&code[position..start as usize]);
+        position = end as usize;
+    }
+    kept.extend_from_slice(&code[position..]);
+    if kept.len() > 8 {
+        kept = (0..8)
+            .map(|index| kept[(2 * index + 1) * kept.len() / 16])
+            .collect();
+    }
+    kept.resize(8, 0);
+    hex(&kept)
 }
 
 /// Move every relocation to a pseudo-random offset.
@@ -397,7 +418,7 @@ fn scatter(payload: &mut Value, size: usize, label: &str) {
 }
 
 /// Which `(copy, record)` pairs end up in the probe file.
-fn sample(records: &[usize], options: &Options, label: &str) -> HashSet<(u32, usize)> {
+fn pick_probes(records: &[usize], options: &Options, label: &str) -> HashSet<(u32, usize)> {
     // Copy 0 has no known code bytes, so probes come from the others.
     let first = u32::from(options.replicas > 1);
     let copies = u64::from(options.replicas - first);
@@ -468,7 +489,7 @@ impl<'a> Plan<'a> {
         }
         let samples = kinds
             .into_iter()
-            .map(|(kind, records)| (kind, sample(&records, options, kind)))
+            .map(|(kind, records)| (kind, pick_probes(&records, options, kind)))
             .collect();
         Self {
             source,

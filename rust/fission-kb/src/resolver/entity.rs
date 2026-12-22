@@ -236,8 +236,6 @@ impl From<&Value> for InstancePayload {
 }
 
 /// The payload fields of a structural type.
-#[derive(Default, Deserialize)]
-#[serde(default)]
 pub(super) struct StructuralPayload {
     pub(super) kind: Option<String>,
     pub(super) qualified_name: Option<String>,
@@ -293,6 +291,22 @@ pub(super) struct LayoutPayload {
     pub(super) underlying_type: Option<String>,
     pub(super) layout_sha256: Option<String>,
     pub(super) structural_sha256: Option<String>,
+    /// The FPK3 row of `type_ref`, which then stands in for its text.
+    #[serde(skip)]
+    pub(super) type_row: Option<u32>,
+}
+
+impl LayoutPayload {
+    /// Whether this is a layout of `structural`.
+    pub(super) fn describes(&self, structural: &Entity<'_>) -> bool {
+        match structural {
+            Entity::Record(entity) => {
+                self.type_ref.is_some()
+                    && self.type_ref.as_deref() == entity.get("entity_id").and_then(Value::as_str)
+            }
+            Entity::Row(row) => self.type_row == Some(row.index()),
+        }
+    }
 }
 
 impl From<&Value> for LayoutPayload {
@@ -309,6 +323,7 @@ impl From<&Value> for LayoutPayload {
             underlying_type: string_field(payload, "underlying_type"),
             layout_sha256: string_field(payload, "layout_sha256"),
             structural_sha256: string_field(payload, "structural_sha256"),
+            type_row: None,
         }
     }
 }
@@ -492,6 +507,20 @@ impl<'a> Entity<'a> {
         match self {
             Self::Record(_) => self.payload_as(),
             Self::Row(row) => row.function(),
+        }
+    }
+
+    pub(super) fn structural(&self) -> Result<Option<StructuralPayload>> {
+        match self {
+            Self::Record(entity) => Ok(entity.get("payload").map(StructuralPayload::from)),
+            Self::Row(row) => row.structural(),
+        }
+    }
+
+    pub(super) fn layout(&self) -> Result<Option<LayoutPayload>> {
+        match self {
+            Self::Record(entity) => Ok(entity.get("payload").map(LayoutPayload::from)),
+            Self::Row(row) => row.layout().map(Some),
         }
     }
 }

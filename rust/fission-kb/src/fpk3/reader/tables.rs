@@ -17,14 +17,22 @@ use super::Fpk3Reader;
 
 type Result<T> = std::result::Result<T, Fpk3Error>;
 
-pub(crate) fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut text = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        text.push(char::from(DIGITS[usize::from(byte >> 4)]));
-        text.push(char::from(DIGITS[usize::from(byte & 15)]));
-    }
+pub(crate) fn hex(digest: &[u8; 32]) -> String {
+    let mut text = String::with_capacity(64);
+    push_hex(&mut text, digest);
     text
+}
+
+/// Append the 64 lowercase hex characters of `digest`. Results carry many
+/// digests, so the characters are written to a buffer and appended at once.
+fn push_hex(text: &mut String, digest: &[u8; 32]) {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut characters = [0; 64];
+    for (pair, byte) in characters.chunks_exact_mut(2).zip(digest) {
+        pair[0] = DIGITS[usize::from(byte >> 4)];
+        pair[1] = DIGITS[usize::from(byte & 15)];
+    }
+    text.push_str(std::str::from_utf8(&characters).unwrap_or_default());
 }
 
 /// 64 lowercase hex characters to a digest; anything else is `None`.
@@ -159,6 +167,9 @@ pub(crate) struct EntityRow {
     pub(crate) kind: u32,
     /// The `PAYLOADS` block with the payload, or `NONE` without one.
     pub(crate) payload_block: u32,
+    /// Payload fields of structural types; `NONE` and 0 for other kinds.
+    pub(crate) qualified_name: u32,
+    pub(crate) names: u32,
 }
 
 /// A `FUNCTION_IMPLS` row (spec section 10.1); only the fields queries use.
@@ -170,6 +181,15 @@ pub(crate) struct FunctionImpl {
     pub(crate) size: u32,
     pub(crate) code_sha256: u32,
     pub(crate) normalized_code_sha256: u32,
+}
+
+/// A `TYPE_LAYOUTS` row (spec section 10.3) without its own `entity`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct TypeLayout {
+    pub(crate) type_entity: u32,
+    pub(crate) detail: u32,
+    pub(crate) layout_sha256: u32,
+    pub(crate) structural_sha256: u32,
 }
 
 /// A `MASK_GROUPS` row (spec section 10.2).
@@ -222,7 +242,7 @@ impl Fpk3Reader {
         Ok(dword(&self.pages.read(segment, 0, 8)?, 0))
     }
 
-    fn string_span(&self, id: u32) -> Result<ReadSpan<'_>> {
+    pub(crate) fn string_span(&self, id: u32) -> Result<ReadSpan<'_>> {
         let segment = &self.segments.strings;
         let count = self.string_count;
         if u64::from(id) >= count {
@@ -256,26 +276,46 @@ impl Fpk3Reader {
     }
 
     pub(crate) fn string(&self, id: u32) -> Result<String> {
+        self.string_with_room(id, 0)
+    }
+
+    /// [`Fpk3Reader::string`] with capacity for `room` more bytes.
+    fn string_with_room(&self, id: u32, room: usize) -> Result<String> {
         let span = self.string_span(id)?;
-        std::str::from_utf8(&span)
-            .map(str::to_owned)
-            .map_err(|_| Fpk3Error::InvalidUtf8 {
-                segment: "STRINGS",
-                item: u64::from(id),
-            })
+        let text = std::str::from_utf8(&span).map_err(|_| Fpk3Error::InvalidUtf8 {
+            segment: "STRINGS",
+            item: u64::from(id),
+        })?;
+        let mut owned = String::with_capacity(text.len() + room);
+        owned.push_str(text);
+        Ok(owned)
     }
 
     pub(crate) fn find_string(&self, text: &str) -> Result<Option<u32>> {
-        let count = self.string_count;
         let key = text.as_bytes();
-        let found = self.lower_bound(count, |index| {
-            Ok(self.string_span(index as u32)?.as_ref().cmp(key))
-        })?;
-        if found < count && *self.string_span(found as u32)? == *key {
-            Ok(Some(found as u32))
-        } else {
-            Ok(None)
+        let (mut low, mut high) = (0, self.string_count);
+        let mut node = 1_usize;
+        while low < high {
+            let middle = low + (high - low) / 2;
+            let order = match self.string_fences.compare(node, key) {
+                Some(order) => order,
+                None => {
+                    let string = self.string_span(middle as u32)?;
+                    self.string_fences.keep(node, &string);
+                    (*string).cmp(key)
+                }
+            };
+            node = node.saturating_mul(2);
+            match order {
+                Ordering::Equal => return Ok(Some(middle as u32)),
+                Ordering::Less => {
+                    low = middle + 1;
+                    node = node.saturating_add(1);
+                }
+                Ordering::Greater => high = middle,
+            }
         }
+        Ok(None)
     }
 
     // ---- DIGESTS (5.2) ----
@@ -313,10 +353,11 @@ impl Fpk3Reader {
     /// The text of a reference: `STR(prefix) + hex(DIGEST(digest))`.
     pub(crate) fn ref_text(&self, index: u32) -> Result<String> {
         let (prefix, digest, _) = self.ref_row(index)?;
-        let mut text = self.string(prefix)?;
-        if let Some(digest) = present(digest) {
-            text.push_str(&self.digest_hex(digest)?);
-        }
+        let Some(digest) = present(digest) else {
+            return self.string(prefix);
+        };
+        let mut text = self.string_with_room(prefix, 64)?;
+        push_hex(&mut text, &self.digest(digest)?);
         Ok(text)
     }
 
@@ -458,6 +499,8 @@ impl Fpk3Reader {
             definition_ref: at(84),
             kind: at(88),
             payload_block: at(92),
+            qualified_name: at(96),
+            names: at(100),
         })
     }
 
@@ -518,6 +561,18 @@ impl Fpk3Reader {
             size: word(&span, 16),
             code_sha256: word(&span, 20),
             normalized_code_sha256: word(&span, 24),
+        })
+    }
+
+    // ---- TYPE_LAYOUTS (10.3) ----
+
+    pub(crate) fn type_layout(&self, row: u32) -> Result<TypeLayout> {
+        let span = self.row(&self.segments.type_layouts, "TYPE_LAYOUTS", 32, row)?;
+        Ok(TypeLayout {
+            type_entity: word(&span, 4),
+            detail: word(&span, 8),
+            layout_sha256: word(&span, 12),
+            structural_sha256: word(&span, 16),
         })
     }
 
@@ -695,6 +750,14 @@ fn to_range(start: u64, end: u64) -> Option<std::ops::Range<usize>> {
 mod tests {
     use super::*;
     use crate::fpk3::deep::container::sha256;
+
+    #[test]
+    fn hex_is_the_inverse_of_parsing() {
+        let digest = std::array::from_fn(|index| index as u8 * 8 + index as u8 % 8);
+        let text = hex(&digest);
+        assert!(text.starts_with("0009121b"), "{text}");
+        assert_eq!(parse_digest_hex(&text), Some(digest));
+    }
 
     /// Search a sorted table and count the rows read.
     fn search(rows: &[[u8; 32]], key: &[u8; 32]) -> (Option<u32>, usize) {

@@ -119,9 +119,17 @@ fn check_order(image: &Image<'_>) -> Result<()> {
         owners.references(entity, row.attestation_refs);
         owners.trust(entity, row.trust);
         owners.claims(entity, row.claims);
-        if let Some(implementation) = image.impls.get(index(row.typed_row)) {
-            owners.digest(entity, implementation.code_sha256);
-            owners.digest(entity, implementation.normalized_code_sha256);
+        let typed_row = index(row.typed_row);
+        if row.is_function_implementation() {
+            if let Some(implementation) = image.impls.get(typed_row) {
+                owners.digest(entity, implementation.code_sha256);
+                owners.digest(entity, implementation.normalized_code_sha256);
+            }
+        } else if row.is_type_layout() {
+            if let Some(layout) = image.type_layouts.get(typed_row) {
+                owners.digest(entity, layout.layout_sha256);
+                owners.digest(entity, layout.structural_sha256);
+            }
         }
     }
     let mut previous = None;

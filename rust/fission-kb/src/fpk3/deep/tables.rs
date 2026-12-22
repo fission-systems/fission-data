@@ -69,11 +69,21 @@ pub(crate) struct EntityRow {
     pub(crate) kind: u32,
     /// Checked by `payloads::check`.
     pub(crate) payload_block: u32,
+    pub(crate) qualified_name: u32,
+    pub(crate) names: u32,
 }
 
 impl EntityRow {
     pub(crate) fn has_applicability_scopes(&self) -> bool {
         self.flags & 1 != 0
+    }
+
+    pub(crate) fn is_structural_type(&self) -> bool {
+        self.domain == spec::DOMAIN_TYPE && self.record_kind == spec::KIND_TYPE_STRUCTURAL
+    }
+
+    pub(crate) fn is_type_layout(&self) -> bool {
+        self.domain == spec::DOMAIN_TYPE && self.record_kind == spec::KIND_TYPE_LAYOUT
     }
 
     pub(crate) fn is_function_implementation(&self) -> bool {
@@ -162,6 +172,15 @@ pub(crate) struct GroupRow {
 }
 
 #[derive(Debug, Clone, Copy)]
+pub(crate) struct TypeLayoutRow {
+    pub(crate) entity: u32,
+    pub(crate) type_entity: u32,
+    pub(crate) detail: u32,
+    pub(crate) layout_sha256: u32,
+    pub(crate) structural_sha256: u32,
+}
+
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct AliasRow {
     pub(crate) dataset: u32,
     pub(crate) legacy_id: u32,
@@ -228,6 +247,7 @@ pub(crate) struct Image<'a> {
     pub(crate) relocations: Vec<RelocationRow>,
     pub(crate) groups: Vec<GroupRow>,
     pub(crate) intervals: Vec<(u32, u32)>,
+    pub(crate) type_layouts: Vec<TypeLayoutRow>,
     pub(crate) indexes: Vec<KeyIndex>,
     pub(crate) aliases: Vec<AliasRow>,
 }
@@ -339,6 +359,7 @@ struct Tracker {
     entities: u64,
     impls: u64,
     groups: u64,
+    type_layouts: u64,
     lists: BTreeMap<u32, ListKind>,
 }
 
@@ -710,6 +731,7 @@ pub(crate) fn decode<'a>(
         entities: entity_count,
         impls: container.rows(seg::FUNCTION_IMPLS)?,
         groups: container.rows(seg::MASK_GROUPS)?,
+        type_layouts: container.rows(seg::TYPE_LAYOUTS)?,
         lists: BTreeMap::new(),
     };
 
@@ -1004,8 +1026,10 @@ pub(crate) fn decode<'a>(
             definition_ref: le_u32(chunk, 84),
             kind: le_u32(chunk, 88),
             payload_block: le_u32(chunk, 92),
+            qualified_name: le_u32(chunk, 96),
+            names: le_u32(chunk, 100),
         };
-        reserved_zero(chunk.get(96..128).unwrap_or(&[]), "ENTITIES reserved")?;
+        reserved_zero(chunk.get(104..128).unwrap_or(&[]), "ENTITIES reserved")?;
         tracker.reference(at, "ref", entity.reference, Nullable::No)?;
         if !spec::valid_kind(entity.domain, entity.record_kind) {
             return Err(Fpk3Error::InvalidValue {
@@ -1126,13 +1150,45 @@ pub(crate) fn decode<'a>(
             ListKind::Claim,
             Nullable::No,
         )?;
-        if entity.is_function_implementation() {
+        if entity.is_structural_type() {
+            tracker.string(at, "qualified_name", entity.qualified_name, Nullable::Yes)?;
+            tracker.list(
+                &words,
+                at,
+                "names",
+                entity.names,
+                ListKind::Str,
+                Nullable::No,
+            )?;
+        } else {
+            for (field, value, empty) in [
+                ("qualified_name", entity.qualified_name, NONE),
+                ("names", entity.names, 0),
+            ] {
+                if value != empty {
+                    return Err(Fpk3Error::InvalidValue {
+                        segment: "ENTITIES",
+                        row: at.row,
+                        field,
+                        detail: "only a structural type may have it".into(),
+                    });
+                }
+            }
+        }
+        let typed_rows = if entity.is_function_implementation() {
+            Some(tracker.impls)
+        } else if entity.is_type_layout() {
+            Some(tracker.type_layouts)
+        } else {
+            None
+        };
+        if let Some(typed_rows) = typed_rows {
             check_range(
                 at.segment,
                 at.row,
                 "typed_row",
                 entity.typed_row,
-                tracker.impls,
+                typed_rows,
                 Nullable::No,
             )
             .map_err(|error| Fpk3Error::TypedRowMismatch {
@@ -1610,6 +1666,9 @@ pub(crate) fn decode<'a>(
     // MASK_GROUPS, MASK_INTERVALS, MASK_MEMBERS (10.2).
     let (groups, intervals) = decode_masks(&container, &mut tracker, &impls, &relocations)?;
 
+    // TYPE_LAYOUTS (10.3).
+    let type_layouts = decode_type_layouts(&container, &mut tracker, &strings, &entities)?;
+
     // KEY_INDEX (11).
     let mut indexes = Vec::with_capacity(meta.indexes.len());
     for (decl, segment) in meta.indexes.iter().zip(&index_segments) {
@@ -1669,7 +1728,7 @@ pub(crate) fn decode<'a>(
             }
             index_rows.push((key, value));
         }
-        check_index_semantics(decl, &index_rows, &entities, &impls)?;
+        check_index_semantics(decl, &index_rows, &entities, &impls, &type_layouts)?;
         indexes.push(KeyIndex {
             decl: decl.clone(),
             rows: index_rows,
@@ -1740,6 +1799,7 @@ pub(crate) fn decode<'a>(
         relocations,
         groups,
         intervals,
+        type_layouts,
         indexes,
         aliases,
     })
@@ -1967,11 +2027,106 @@ fn decode_masks(
 
 /// Value-kind rules of section 11, and the indexes `Deep` can derive from
 /// hot tables alone (`entity.kind`, `function.*`).
+/// `TYPE_LAYOUTS`: one row per layout, in entity order, whose detail is a
+/// canonical object of the fields that a layout query returns.
+fn decode_type_layouts(
+    container: &Container<'_>,
+    tracker: &mut Tracker,
+    strings: &[&str],
+    entities: &[EntityRow],
+) -> Result<Vec<TypeLayoutRow>> {
+    let mut type_layouts: Vec<TypeLayoutRow> = Vec::new();
+    // Many layouts share a detail, so each is parsed once.
+    let mut parsed = vec![false; strings.len()];
+    for (row, chunk) in rows(container, seg::TYPE_LAYOUTS, 32)?
+        .into_iter()
+        .enumerate()
+    {
+        let at = At::new("TYPE_LAYOUTS", row);
+        let entry = TypeLayoutRow {
+            entity: le_u32(chunk, 0),
+            type_entity: le_u32(chunk, 4),
+            detail: le_u32(chunk, 8),
+            layout_sha256: le_u32(chunk, 12),
+            structural_sha256: le_u32(chunk, 16),
+        };
+        reserved_zero(chunk.get(20..32).unwrap_or(&[]), "TYPE_LAYOUTS reserved")?;
+        tracker.entity(at, "entity", entry.entity, Nullable::No)?;
+        if type_layouts
+            .last()
+            .is_some_and(|previous| previous.entity >= entry.entity)
+        {
+            return Err(not_sorted("TYPE_LAYOUTS", row));
+        }
+        let owns_row = entities.get(index(entry.entity)).is_some_and(|entity| {
+            entity.is_type_layout() && u32::try_from(row).ok() == Some(entity.typed_row)
+        });
+        if !owns_row {
+            return Err(Fpk3Error::TypedRowMismatch {
+                entity: u64::from(entry.entity),
+                detail: format!(
+                    "TYPE_LAYOUTS row {row} names this entity, which does not point back at it"
+                ),
+            });
+        }
+        tracker.entity(at, "type", entry.type_entity, Nullable::Yes)?;
+        tracker.string(at, "detail", entry.detail, Nullable::No)?;
+        tracker.digest(at, "layout_sha256", entry.layout_sha256, Nullable::Yes)?;
+        tracker.digest(
+            at,
+            "structural_sha256",
+            entry.structural_sha256,
+            Nullable::Yes,
+        )?;
+        let first_use = parsed
+            .get_mut(index(entry.detail))
+            .is_some_and(|parsed| !std::mem::replace(parsed, true));
+        if first_use {
+            let text = strings.get(index(entry.detail)).copied().unwrap_or("");
+            check_layout_detail(text).map_err(|detail| Fpk3Error::InvalidValue {
+                segment: "TYPE_LAYOUTS",
+                row: at.row,
+                field: "detail",
+                detail,
+            })?;
+        }
+        type_layouts.push(entry);
+    }
+    // Every row belongs to the layout that points at it, so a layout without
+    // a row of its own can only show in the count.
+    let expected = entities
+        .iter()
+        .filter(|entity| entity.is_type_layout())
+        .count();
+    if type_layouts.len() != expected {
+        return Err(layout(
+            "TYPE_LAYOUTS",
+            format!("{} rows for {expected} layouts", type_layouts.len()),
+        ));
+    }
+    Ok(type_layouts)
+}
+
+fn check_layout_detail(text: &str) -> std::result::Result<(), String> {
+    let value = parse_canonical_json(text.as_bytes()).map_err(|error| error.to_string())?;
+    let object = value.as_object().ok_or("must be a JSON object")?;
+    match object
+        .keys()
+        .find(|key| !spec::LAYOUT_DETAIL_FIELDS.contains(&key.as_str()))
+    {
+        Some(key) => Err(format!("has the unknown field {key:?}")),
+        None => Ok(()),
+    }
+}
+
+/// Indexes that the hot tables determine equal their derived entries; the
+/// others name entities of the right kind.
 fn check_index_semantics(
     decl: &IndexDecl,
     rows: &[(u32, u32)],
     entities: &[EntityRow],
     impls: &[ImplRow],
+    type_layouts: &[TypeLayoutRow],
 ) -> Result<()> {
     let derived: Option<Vec<(u32, u32)>> = match decl.name.as_str() {
         spec::INDEX_ENTITY_KIND => Some(
@@ -2012,6 +2167,13 @@ fn check_index_semantics(
                 })
                 .collect(),
         ),
+        spec::INDEX_TYPE_LAYOUT_BY_TYPE => Some(
+            type_layouts
+                .iter()
+                .filter(|row| row.type_entity != NONE)
+                .map(|row| (row.type_entity, row.entity))
+                .collect(),
+        ),
         _ => None,
     };
     if let Some(mut derived) = derived {
@@ -2027,7 +2189,6 @@ fn check_index_semantics(
     }
     let required = match decl.name.as_str() {
         spec::INDEX_TYPE_NAME => Some((spec::DOMAIN_TYPE, spec::KIND_TYPE_STRUCTURAL)),
-        spec::INDEX_TYPE_LAYOUT_BY_TYPE => Some((spec::DOMAIN_TYPE, spec::KIND_TYPE_LAYOUT)),
         spec::INDEX_SYMBOL_NAME => Some((spec::DOMAIN_SYMBOL, spec::KIND_SYMBOL_SYMBOL)),
         spec::INDEX_SEMANTIC_SYMBOL => Some((spec::DOMAIN_SEMANTIC, spec::KIND_SEMANTIC_RECORD)),
         _ => None,

@@ -1,12 +1,17 @@
 # FPK3 format specification (draft)
 
-Status: **Accepted, revision 4** (FKB-PERF-07), format version `1`. The
+Status: **Accepted, revision 5** (FKB-PERF-07), format version `1`. The
 writer and the `Deep` validator are implemented in the `fission-kb` crate
 (section 15). The normative keywords *must*, *must not* and *may* apply.
 
-Revision 4 changes the layout so that a query touches fewer pages
-([results](FKB_PERF_07_LAYOUT.md)). No image has been released, so
-`format_version` stays `1`; a reader rejects images of revision 3.
+Revision 5 lets type queries read no payloads
+([results](FKB_PERF_07_TYPES.md)). No image has been released, so
+`format_version` stays `1`; a reader rejects images of earlier revisions.
+- the new `TYPE_LAYOUTS` holds one row per type layout (section 10.3);
+- `ENTITIES` carries the names of structural types (section 6.1).
+
+Revision 4 changed the layout so that a query touches fewer pages
+([results](FKB_PERF_07_LAYOUT.md)):
 - `ENTITIES` rows are grouped by the symbol or type they belong to
   (section 6.1), and `DIGESTS` rows by the entity that uses them
   (section 5.2);
@@ -247,6 +252,7 @@ verification (section 8) and of I/O for a paging reader.
 | 32 | `MASK_GROUPS` | rows of 32 B | hot | section 10.2 |
 | 33 | `MASK_MEMBERS` | rows of 8 B | hot | section 10.2 |
 | 34 | `MASK_INTERVALS` | rows of 8 B | hot | section 10.2 |
+| 35 | `TYPE_LAYOUTS` | rows of 32 B | hot | section 10.3 |
 | 40 | `KEY_INDEX` (named) | rows of 8 B | hot | section 11 |
 | 50 | `PAYLOADS` | zlib blocks | warm | section 12 |
 | 51 | `ALIASES` | rows of 16 B | warm | section 13 |
@@ -319,8 +325,8 @@ JSON a reader parses at open.
 - **`counts`.** Holds the row or item count of `entities`, `strings`,
   `digests`, `digest_index`, `refs`, `targets`, `datasets`, `applicability`,
   `trust`, `trust_scopes`, `claims`, `function_impls`, `relocations`,
-  `mask_groups`, `aliases`, `payload_blocks` and `cold_blocks`, each equal to
-  the matching segment's count.
+  `mask_groups`, `type_layouts`, `aliases`, `payload_blocks` and
+  `cold_blocks`, each equal to the matching segment's count.
 
 Shard rulesets are not repeated in `META`. The shard manifests carry them, and
 `source` binds those manifests by digest.
@@ -386,7 +392,8 @@ as the shard manifest digests in `DATASETS`, come last. An entity refers to:
   `attestation_refs` and `conflict_refs`;
 - the two digests of each of its claims, and the tails of the claim's
   `record_id` and `attestation_refs`;
-- `code_sha256` and `normalized_code_sha256` of its `FUNCTION_IMPLS` row.
+- `code_sha256` and `normalized_code_sha256` of its `FUNCTION_IMPLS` row;
+- `layout_sha256` and `structural_sha256` of its `TYPE_LAYOUTS` row.
 
 `build_refs` are not included. A result for one entity then reads its digests
 from adjacent rows, while a lookup by value goes through `DIGEST_INDEX`
@@ -559,7 +566,7 @@ is stated in section 14.
 | 44 | 4 | `evidence_refs` (`ListId` of `RefIx`) |
 | 48 | 4 | `attestation_refs` (`ListId` of `RefIx`) |
 | 52 | 4 | `legacy_ids` (`ListId` of `StrId`) |
-| 56 | 4 | `typed_row` (row in the record kind's typed table, for example `FUNCTION_IMPLS`; `NONE` if the kind has none) |
+| 56 | 4 | `typed_row` (row in the record kind's typed table, `FUNCTION_IMPLS` or `TYPE_LAYOUTS`; `NONE` if the kind has none) |
 | 60 | 4 | `schema` (`StrId`, or `NONE` when the record has none) |
 | 64 | 4 | `record_id` (`RefIx`, or `NONE` when the record has none) |
 | 68 | 4 | `dataset_id` (`DatasetIx`, or `NONE` when the record has none) |
@@ -569,7 +576,9 @@ is stated in section 14.
 | 84 | 4 | `definition_ref` (`RefIx`, or `NONE`) |
 | 88 | 4 | `kind` (`StrId`, or `NONE`) |
 | 92 | 4 | `payload_block` (block in `PAYLOADS`, or `NONE` when the payload is empty) |
-| 96 | 32 | reserved |
+| 96 | 4 | `qualified_name` (`StrId`, or `NONE`) |
+| 100 | 4 | `names` (`ListId` of `StrId`) |
+| 104 | 24 | reserved |
 
 **Projection from the canonical record.** Each column up to offset 72 comes
 from the top-level field of the same name:
@@ -586,7 +595,8 @@ from the top-level field of the same name:
 - **Datasets.** Every `dataset_id` and `dataset_ids` entry must name a row in
   `DATASETS`.
 - **Typed rows.** `typed_row` is the `FUNCTION_IMPLS` row for
-  `function`/`implementation` records and `NONE` for every other kind.
+  `function`/`implementation` records, the `TYPE_LAYOUTS` row for
+  `type`/`layout` records and `NONE` for every other kind.
 - **Applicability.** `applicability` and every `applicability_scopes` entry
   are applicability objects (section 6.2).
 
@@ -594,6 +604,13 @@ from the top-level field of the same name:
 copy the `payload` field of the same name for every record kind. They are
 `NONE` when that field is absent or not a string. With them, a function
 query and the scan of `resolve_aggregates` read no payload.
+
+`qualified_name` and `names` are set for `type`/`structural` records only; for
+every other kind they are `NONE` and `0`.
+- `qualified_name` copies `payload.qualified_name`, or is `NONE` when that is
+  absent or not a string.
+- `names` lists the strings of `payload.names` in their order. Items that are
+  not strings are left out. It is `0` when the field is absent or not an array.
 
 **Target filtering** keeps today's semantics:
 - if flag bit 0 is set, an entity matches when any of its
@@ -940,6 +957,33 @@ FKB-PERF-08 must report the `M_n` distribution.
 Matching semantics are unchanged: a raw hash is never compared with a
 normalized one.
 
+### 10.3 TYPE_LAYOUTS (32-byte rows)
+
+One row for each `type`/`layout` entity, sorted by `entity`.
+`ENTITIES.typed_row` points back to the row.
+
+| Offset | Size | Field |
+|---:|---:|---|
+| 0 | 4 | `entity` (`EntityIx`) |
+| 4 | 4 | `type` (`EntityIx` named by `payload.type_ref`, or `NONE` when the image has no such entity) |
+| 8 | 4 | `detail` (`StrId`) |
+| 12 | 4 | `layout_sha256` (`DigestId`, or `NONE` when the payload has none) |
+| 16 | 4 | `structural_sha256` (`DigestId`, or `NONE` when the payload has none) |
+| 20 | 12 | reserved |
+
+`detail` is a canonical JSON object (JCS) with the fields of the payload that a
+type or prototype result returns: `enumerators`, `fields`, `layout`,
+`parameters`, `return_type`, `return_type_canonical`, `underlying_type` and
+`variadic`. It holds those that the payload has, with their values unchanged,
+and no others; it is `{}` when the payload has none of them.
+
+Layouts of the same type in different builds often have the same detail, and
+`STRINGS` stores it once. The digests stay in columns because they would make
+almost every detail distinct.
+
+The writer rejects a `layout_sha256` or `structural_sha256` that is present but
+is not a digest string.
+
 ## 11. KEY_INDEX: named secondary indexes
 
 Each named index is its own segment with 8-byte rows `(key u32, value u32)`,
@@ -975,7 +1019,8 @@ mirror `ResolverIndex::build`:
   distinct string in `payload.names` plus `payload.qualified_name` when it is
   a non-empty string. Entries that are not strings are skipped.
 - **`type.layout_by_type`.** For each `type`/`layout` entity whose
-  `payload.type_ref` names an entity in the image, keyed by that entity.
+  `payload.type_ref` names an entity in the image, keyed by that entity. It
+  follows from `TYPE_LAYOUTS`, so `Deep` checks it.
 - **`symbol.name`.** For each `symbol`/`symbol` entity with a string
   `payload.canonical_name`.
 - **`semantic.symbol`.** For each `semantic`/`record` entity with a string
@@ -999,18 +1044,19 @@ u8  bytes[ends[entity_count]]
 - `ENTITIES.payload_block` names the block, so a reader does not search the
   block table.
 
-Domains without typed tables keep their payloads
-here:
+Function and type queries do not read this segment. It serves the domains
+without typed tables:
 - SemanticDB facts, including per-fact trust and scope;
-- type members and parameters;
 - symbol, library, compiler, runtime and pattern details.
+
+It holds the payloads of functions and types too, so that every entity's
+payload can be read the same way.
 
 A query parses **only the payloads of the entities it returns**, at query
 time. That costs microseconds per entity instead of the whole generation at
 open. A reader keeps a bounded cache of decompressed blocks (section 17).
 
-Typed tables for TypeDB and SemanticDB may be added later as optional
-segments, guided by FKB-PERF-04 measurements.
+A typed table for SemanticDB may be added later, guided by measurements.
 
 ## 13. ALIASES (16-byte rows)
 
@@ -1055,8 +1101,8 @@ image:
    with the stored rows and pools:
    - the `ENTITIES` columns, applicability and applicability scopes, trust,
      `CLAIMS`, `FUNCTION_IMPLS`, relocations,
-     mask groups, every `KEY_INDEX`, the `ENTITIES` order and the
-     `PAYLOADS` bytes;
+     mask groups, `TYPE_LAYOUTS`, every `KEY_INDEX`, the `ENTITIES` order and
+     the `PAYLOADS` bytes;
    - so the typed tables are checked projections of the canonical records,
      never an independent source;
 4. run the cross-shard checks that `VerifiedGeneration::load` runs today on
@@ -1181,7 +1227,8 @@ The reference writer is `fission-kb`'s `fpk3` module (feature `writer`).
   - the directory, the page table and `META`;
   - for `Bytes` and `Mmap` only, the verified-page bitset;
   - bounded caches: verified pages, decompressed payload blocks (8 MiB by
-    default), and validated applicability and trust scopes.
+    default), validated applicability and trust scopes, and the first steps of
+    string searches (at most 1,023 strings).
 
   The page table and the bitset grow with file size (32 bytes and 1 bit per
   page). Nothing grows with the entity count.
@@ -1248,7 +1295,7 @@ The first design review recommended these decisions for version 1:
 | `PAYLOADS` codec | zlib in 16 KiB blocks since revision 4; it was raw before |
 | `COLD_RECORDS` codec | zlib; zstd has not been compared yet |
 | `REFS` lookup | Binary search, with interpolation in `DIGEST_INDEX`; add a minimal perfect hash only if profiling shows lookup is a bottleneck |
-| Typed tables beyond FunctionDB | TypeDB and SemanticDB are the first candidates, added only after query profiling in Fission |
+| Typed tables beyond FunctionDB | `TYPE_LAYOUTS` since revision 5, after profiling type queries; SemanticDB only after query profiling in Fission |
 | Layered or delta generations | Deferred to format version 2 |
 | `Mmap` | Off by default |
 | Byte order | Little-endian only |
@@ -1271,7 +1318,7 @@ Still open:
 | FKB-PERF-04 | Done: [results](FKB_PERF_04_WRITER.md). Rust writer (feature `writer`), independent `Deep` validator and equivalence check on zlib; a fuzzing corpus for the `Deep` validator covering integer overflow, out-of-range offsets and references, broken sort orders, compression bombs and truncated extents | this spec accepted |
 | FKB-PERF-05 | Done: [results](FKB_PERF_05_READER.md). Rust reader with `Bytes` and `PagedFile` sources; FPK3 resolver backend; differential test against the current backend | PERF-04 |
 | FKB-PERF-06 | Done: [results](FKB_PERF_06_QUERIES.md). Column reads instead of rebuilt records, 16 KiB pages, cheaper page misses, [read-ahead from a cold start](FKB_PERF_06_COLD_START.md). `Mmap`, row reordering and a cold LRU were not needed | PERF-05 |
-| FKB-PERF-07 | Layout and `PAYLOADS` compression done: [results](FKB_PERF_07_LAYOUT.md). The zstd comparison is still open | PERF-05 |
+| FKB-PERF-07 | Layout and `PAYLOADS` compression done: [results](FKB_PERF_07_LAYOUT.md). Type queries without payloads done: [results](FKB_PERF_07_TYPES.md). The zstd comparison is still open | PERF-05 |
 | FKB-PERF-08 | Re-run the PERF-00 harness at 10k, 60k, 100k and 1M. Measure cold and warm lookups, RSS, page faults, p99 latency and the `M_n` distribution | PERF-05 |
 | FKB-PERF-09 | Fission integration and FreshBench A/B | PERF-08 |
 

@@ -207,7 +207,7 @@ fn queries_never_read_cold_records() {
 }
 
 #[test]
-fn function_queries_read_no_payloads() {
+fn function_and_type_queries_read_no_payloads() {
     let entities =
         std::fs::read_to_string(zlib_generation().join("generation-entities.jsonl")).unwrap();
     let code_sha256 = entities
@@ -224,6 +224,10 @@ fn function_queries_read_no_payloads() {
         KnowledgeResolver::from_fpk3(Fpk3Reader::from_bytes(bytes.clone(), &pinned()).unwrap());
     let expected = intact.identify_function(&fingerprint, &context()).unwrap();
     assert!(!expected.is_empty());
+    let prototype = intact.resolve_prototype("deflateEnd", &context()).unwrap();
+    assert!(!prototype.as_ref().unwrap().layouts.is_empty());
+    let aggregates = intact.resolve_aggregates(&context()).unwrap();
+    assert!(!aggregates.is_empty());
 
     // Open reads the first page, which holds the block count.
     let (offset, _, pages) = segment(bytes, PAYLOADS);
@@ -237,14 +241,38 @@ fn function_queries_read_no_payloads() {
         .identify_function(&fingerprint, &context())
         .unwrap();
     assert_eq!(format!("{found:?}"), format!("{expected:?}"));
-    // A prototype comes from a payload.
-    let error = resolver
+    let found = resolver
         .resolve_prototype("deflateEnd", &context())
-        .unwrap_err();
-    assert!(
-        matches!(error, Error::Fpk3(Fpk3Error::PageDigestMismatch { .. })),
-        "{error}"
-    );
+        .unwrap();
+    assert_eq!(format!("{found:?}"), format!("{prototype:?}"));
+    let found = resolver.resolve_aggregates(&context()).unwrap();
+    assert_eq!(format!("{found:?}"), format!("{aggregates:?}"));
+}
+
+/// Without a page cache every read verifies its pages again, so the counter
+/// shows how much a repeated query still reads.
+#[test]
+fn repeated_queries_do_not_search_from_scratch() {
+    let path = temporary_file("repeated", &image().0);
+    let options = OpenOptions {
+        page_cache_bytes: 0,
+        ..pinned()
+    };
+    let resolver = KnowledgeResolver::from_fpk3(Fpk3Reader::open_file(&path, &options).unwrap());
+    let reader = resolver.fpk3().unwrap();
+    let cost = |query: &dyn Fn()| {
+        let before = reader.page_verifications();
+        query();
+        reader.page_verifications() - before
+    };
+    // A name the image does not have costs only the search for it.
+    let missing = || {
+        let found = resolver.resolve_prototype("no_such_name", &context());
+        assert!(found.unwrap().is_none());
+    };
+    let (first, second) = (cost(&missing), cost(&missing));
+    assert!(second * 3 < first, "{second} pages after {first}");
+    std::fs::remove_file(path).unwrap();
 }
 
 /// Page digests computed by one `resolve_aggregates` call.

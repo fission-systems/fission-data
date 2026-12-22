@@ -9,6 +9,7 @@
 //! [`deep`](super::deep) validator. It shares nothing with the writer.
 
 mod blocks;
+mod fences;
 // The accessors in `source` and `tables` run many times per query, and
 // `ok_or` would build and drop an `Fpk3Error` on every successful call.
 #[allow(clippy::unnecessary_lazy_evaluations)]
@@ -27,6 +28,7 @@ use crate::fpk3::deep::spec::{self, seg};
 use crate::fpk3::deep::{validate_deep, Fpk3Error, Limits};
 
 use blocks::BlockCache;
+use fences::Fences;
 use source::Pages;
 pub use source::{PageSlice, ReadSpan};
 pub(crate) use tables::{parse_digest_hex, present, EntityRow};
@@ -136,6 +138,7 @@ struct Segments {
     mask_groups: Segment,
     mask_members: Segment,
     mask_intervals: Segment,
+    type_layouts: Segment,
     payloads: Segment,
 }
 
@@ -152,6 +155,7 @@ pub struct Fpk3Reader {
     string_count: u64,
     payload_block_count: u64,
     payload_blocks: Mutex<BlockCache>,
+    string_fences: Fences,
     state: ValidationState,
     limits: Limits,
 }
@@ -303,6 +307,7 @@ impl Fpk3Reader {
             mask_groups: single(&segment_list, seg::MASK_GROUPS)?,
             mask_members: single(&segment_list, seg::MASK_MEMBERS)?,
             mask_intervals: single(&segment_list, seg::MASK_INTERVALS)?,
+            type_layouts: single(&segment_list, seg::TYPE_LAYOUTS)?,
             payloads: single(&segment_list, seg::PAYLOADS)?,
         };
         if segments.entities.row_count != header.entity_count {
@@ -324,6 +329,7 @@ impl Fpk3Reader {
             string_count: 0,
             payload_block_count: 0,
             payload_blocks: Mutex::new(BlockCache::new(options.payload_cache_bytes)),
+            string_fences: Fences::new(),
             state,
             limits: limits.clone(),
         };

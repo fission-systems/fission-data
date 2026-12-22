@@ -22,10 +22,7 @@ use crate::provenance::{KnowledgeClaimProvenance, KnowledgeProvenance};
 use crate::target::ConsumerContext;
 use crate::trust::{resolve_trust_object, TrustDecision};
 
-use entity::{
-    Entity, FunctionPayload, InstancePayload, LayoutPayload, Query, StructuralPayload,
-    SymbolPayload, Text, Texts,
-};
+use entity::{Entity, FunctionPayload, InstancePayload, Query, SymbolPayload, Text, Texts};
 
 /// Function fingerprint supplied by a consumer (for example Fission bytes).
 #[derive(Debug, Clone, Default)]
@@ -870,8 +867,8 @@ impl KnowledgeResolver {
         query: &Query<'_>,
     ) -> Result<TypeResolution> {
         let structural_id = structural.entity_id()?;
-        let payload: StructuralPayload = structural
-            .payload_as()?
+        let payload = structural
+            .structural()?
             .ok_or_else(|| Error::Generation("structural type missing payload".into()))?;
         let structural_trust = structural.trust_as_given(query)?;
         let structural_provenance =
@@ -885,10 +882,10 @@ impl KnowledgeResolver {
             if !entity.matches_targets(query)? {
                 continue;
             }
-            let Some(payload) = entity.payload_as::<LayoutPayload>()? else {
+            let Some(payload) = entity.layout()? else {
                 continue;
             };
-            if payload.type_ref.as_deref() != Some(structural_id.as_str()) {
+            if !payload.describes(structural) {
                 continue;
             }
             let layout_field = |field: &str| {

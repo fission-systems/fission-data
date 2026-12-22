@@ -17,7 +17,6 @@ const PAGE_DIGESTS: u16 = 2;
 const STRINGS: u16 = 10;
 const ENTITIES: u16 = 20;
 const PAYLOADS: u16 = 50;
-const COLD_RECORDS: u16 = 60;
 
 fn zlib_generation() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -30,7 +29,6 @@ fn image() -> &'static (Vec<u8>, [u8; 32]) {
     IMAGE.get_or_init(|| {
         let options = WriterOptions {
             page_size: 4096,
-            cold_block_target: 4096,
             payload_block_target: 4096,
         };
         let written = write_generation(&zlib_generation(), &options).unwrap();
@@ -176,34 +174,6 @@ fn a_corrupt_hot_page_fails_the_queries_that_read_it_and_never_returns_its_bytes
             "{error}"
         );
     }
-}
-
-#[test]
-fn queries_never_read_cold_records() {
-    let (bytes, _) = image();
-    let (offset, len, _) = segment(bytes, COLD_RECORDS);
-    let mut corrupt = bytes.clone();
-    for byte in &mut corrupt[offset..offset + len] {
-        *byte = !*byte;
-    }
-    let full = OpenOptions {
-        mode: VerificationMode::Full,
-        ..pinned()
-    };
-    assert!(Fpk3Reader::from_bytes(corrupt.clone(), &full).is_err());
-
-    let resolver =
-        KnowledgeResolver::from_fpk3(Fpk3Reader::from_bytes(corrupt, &pinned()).unwrap());
-    let context = context();
-    assert!(!resolver.resolve_aggregates(&context).unwrap().is_empty());
-    assert!(resolver
-        .resolve_semantics("deflateEnd", &context)
-        .unwrap()
-        .is_some());
-    assert!(resolver
-        .library_membership("crc32", &context)
-        .unwrap()
-        .is_some());
 }
 
 #[test]

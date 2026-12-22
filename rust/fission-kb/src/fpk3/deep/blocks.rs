@@ -1,5 +1,4 @@
-//! The compressed-block layout that `PAYLOADS` and `COLD_RECORDS` share
-//! (spec section 5.6): block table, bounded zlib inflation and greedy fill.
+//! The compressed-block layout of `PAYLOADS` (spec section 5.6): block table, bounded zlib inflation and greedy fill.
 
 use flate2::{Decompress, FlushDecompress, Status};
 

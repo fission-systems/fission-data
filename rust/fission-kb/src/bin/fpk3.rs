@@ -1,7 +1,7 @@
 //! `fpk3`: compile a canonical FKB generation into an FPK3 image.
 //!
 //! ```text
-//! fpk3 build <generation-dir> <output> [--page-size N] [--payload-block-target N] [--cold-block-target N]
+//! fpk3 build <generation-dir> <output> [--page-size N] [--payload-block-target N]
 //! fpk3 verify <image> [--generation <generation-dir>]
 //! ```
 //!
@@ -16,7 +16,6 @@ use fission_kb::fpk3::writer::{write_generation, WriterOptions};
 
 const USAGE: &str =
     "usage: fpk3 build <generation-dir> <output> [--page-size N] [--payload-block-target N]
-                  [--cold-block-target N]
        fpk3 verify <image> [--generation <generation-dir>]";
 
 fn hex(bytes: &[u8]) -> String {
@@ -77,7 +76,6 @@ fn run(args: &[String]) -> Result<(), String> {
         match flag.as_str() {
             "--page-size" => options.page_size = value,
             "--payload-block-target" => options.payload_block_target = value,
-            "--cold-block-target" => options.cold_block_target = value,
             _ => return Err(format!("unknown option {flag}\n{USAGE}")),
         }
     }

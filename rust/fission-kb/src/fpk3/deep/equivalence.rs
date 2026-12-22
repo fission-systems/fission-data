@@ -28,11 +28,6 @@ type Result<T> = std::result::Result<T, Fpk3Error>;
 pub struct EquivalenceReport {
     /// The `Deep` validation of step 1.
     pub deep: DeepReport,
-    /// SHA-256 of the `generation-entities.jsonl` reconstructed from
-    /// `COLD_RECORDS` (step 2).
-    pub entities_jsonl_sha256: String,
-    /// JCS digest of the reconstructed entity index (step 2).
-    pub entity_index_sha256: String,
     /// Records whose hot fields were re-derived and compared (step 3).
     pub entities_checked: u64,
     /// `ALIASES` rows compared with `generation-aliases.jsonl` (step 3).
@@ -954,11 +949,80 @@ fn load_generation(directory: &Path) -> Result<GenerationFiles> {
     })
 }
 
-/// Steps 2 and 3 of spec section 15. `lines` are the `COLD_RECORDS` lines
-/// in `EntityIx` order.
+/// Step 2 of spec section 15: the records of `generation-entities.jsonl`,
+/// which must be the ones that `META.source` names and exactly the entities
+/// of the image. They are returned in `EntityIx` order.
+fn load_records(
+    image: &Image<'_>,
+    manifest: &Value,
+    directory: &Path,
+    entity_index_sha256: &str,
+) -> Result<Vec<(String, Value)>> {
+    const FILE: &str = "generation-entities.jsonl";
+    let path = json_str(manifest, "/files/entities/path", "generation.json")?;
+    let bytes = read_file(&directory.join(path))?;
+    ensure(
+        sha256_hex(&bytes) == json_str(manifest, "/files/entities/sha256", "generation.json")?,
+        FILE,
+        "the SHA-256 differs from files.entities.sha256",
+    )?;
+    let text = std::str::from_utf8(&bytes).map_err(|_| mismatch(FILE, "not valid UTF-8"))?;
+    let mut values = Vec::with_capacity(image.entities.len());
+    for line in text.split('\n').filter(|line| !line.is_empty()) {
+        values.push(
+            parse_canonical_json(line.as_bytes())
+                .map_err(|error| mismatch(FILE, error.to_string()))?,
+        );
+    }
+    ensure(
+        u64::try_from(values.len()).ok()
+            == Some(json_u64(
+                manifest,
+                "/files/entities/record_count",
+                "generation.json",
+            )?),
+        FILE,
+        "the record count differs from files.entities.record_count",
+    )?;
+    let index = Value::Array(values);
+    ensure(
+        jcs_sha256(&index).map_err(|error| mismatch(FILE, error.to_string()))?
+            == entity_index_sha256,
+        FILE,
+        "the JCS digest differs from entity_index_sha256",
+    )?;
+    let Value::Array(values) = index else {
+        return Err(mismatch(FILE, "not a list of records"));
+    };
+
+    let mut by_id = HashMap::with_capacity(values.len());
+    for value in values {
+        let id = json_str(&value, "/entity_id", FILE)?.to_owned();
+        if by_id.contains_key(&id) {
+            return Err(mismatch(FILE, format!("{id} is not unique")));
+        }
+        by_id.insert(id, value);
+    }
+    let mut records = Vec::with_capacity(image.entities.len());
+    for ix in 0..image.entities.len() {
+        let ix = u32::try_from(ix).map_err(|_| Fpk3Error::Overflow { what: "entities" })?;
+        let record = by_id.remove_entry(&image.entity_id(ix)).ok_or_else(|| {
+            mismatch(
+                FILE,
+                format!("no record for entity {ix}, {:?}", image.entity_id(ix)),
+            )
+        })?;
+        records.push(record);
+    }
+    match by_id.keys().min() {
+        None => Ok(records),
+        Some(id) => Err(mismatch(FILE, format!("{id} is not in the image"))),
+    }
+}
+
+/// Steps 2 and 3 of spec section 15.
 pub(crate) fn project(
     image: &Image<'_>,
-    lines: &[String],
     directory: &Path,
     deep: DeepReport,
 ) -> Result<EquivalenceReport> {
@@ -1021,63 +1085,7 @@ pub(crate) fn project(
         )?;
     }
 
-    // Step 2: reconstruct generation-entities.jsonl in canonical order
-    // (ascending entity_id, as the Python pipeline writes it).
-    let mut records: Vec<(String, Value)> = Vec::with_capacity(lines.len());
-    for line in lines {
-        let value = parse_canonical_json(line.as_bytes())
-            .map_err(|error| mismatch("COLD_RECORDS", error.to_string()))?;
-        let entity_id = value
-            .get("entity_id")
-            .and_then(Value::as_str)
-            .ok_or_else(|| mismatch("COLD_RECORDS", "a record has no entity_id"))?
-            .to_owned();
-        records.push((entity_id, value));
-    }
-    ensure(
-        records.len() == image.entities.len(),
-        "COLD_RECORDS",
-        "the record count differs from ENTITIES",
-    )?;
-    let mut order: Vec<usize> = (0..records.len()).collect();
-    order.sort_by(|left, right| {
-        let left_id = records.get(*left).map_or("", |record| record.0.as_str());
-        let right_id = records.get(*right).map_or("", |record| record.0.as_str());
-        left_id.as_bytes().cmp(right_id.as_bytes())
-    });
-    let mut jsonl = String::new();
-    let mut canonical_values = Vec::with_capacity(records.len());
-    for position in &order {
-        let line = lines.get(*position).map_or("", String::as_str);
-        jsonl.push_str(line);
-        jsonl.push('\n');
-        if let Some((_, value)) = records.get(*position) {
-            canonical_values.push(value.clone());
-        }
-    }
-    let entities_jsonl_sha256 = sha256_hex(jsonl.as_bytes());
-    ensure(
-        entities_jsonl_sha256 == json_str(manifest, "/files/entities/sha256", "generation.json")?,
-        "generation-entities.jsonl",
-        "the SHA-256 of the reconstruction differs from files.entities.sha256",
-    )?;
-    ensure(
-        u64::try_from(records.len()).ok()
-            == Some(json_u64(
-                manifest,
-                "/files/entities/record_count",
-                "generation.json",
-            )?),
-        "generation-entities.jsonl",
-        "the record count differs from files.entities.record_count",
-    )?;
-    let reconstructed_index = jcs_sha256(&Value::Array(canonical_values))
-        .map_err(|error| mismatch("generation-entities.jsonl", error.to_string()))?;
-    ensure(
-        reconstructed_index == entity_index_sha256,
-        "generation-entities.jsonl",
-        "the JCS digest of the reconstruction differs from entity_index_sha256",
-    )?;
+    let records = load_records(image, manifest, directory, entity_index_sha256)?;
 
     // Step 3: re-derive every hot field.
     let mut entity_ix = HashMap::with_capacity(records.len());
@@ -1132,8 +1140,6 @@ pub(crate) fn project(
 
     Ok(EquivalenceReport {
         deep,
-        entities_jsonl_sha256,
-        entity_index_sha256: reconstructed_index,
         entities_checked: u64::try_from(records.len()).unwrap_or(u64::MAX),
         aliases_checked,
         datasets_checked: u64::try_from(image.datasets.len()).unwrap_or(u64::MAX),

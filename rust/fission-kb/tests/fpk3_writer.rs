@@ -24,7 +24,6 @@ fn zlib_generation() -> PathBuf {
 fn small_pages() -> WriterOptions {
     WriterOptions {
         page_size: 4096,
-        cold_block_target: 16_384,
         payload_block_target: 16_384,
     }
 }
@@ -80,7 +79,6 @@ fn page_size_changes_layout_but_not_meta_content() {
         &zlib_generation(),
         &WriterOptions {
             page_size: 65_536,
-            cold_block_target: 16_384,
             payload_block_target: 16_384,
         },
     )
@@ -161,7 +159,6 @@ fn invalid_page_sizes_are_rejected_before_any_work() {
     for page_size in [0, 1000, 2048, 2 * 1_048_576] {
         let options = WriterOptions {
             page_size,
-            cold_block_target: 4096,
             payload_block_target: 4096,
         };
         assert!(write_generation(&zlib_generation(), &options).is_err());
@@ -176,7 +173,6 @@ fn deep_validation_and_equivalence_accept_writer_output() {
         small_pages(),
         WriterOptions {
             page_size: 65_536,
-            cold_block_target: 65_536,
             payload_block_target: 65_536,
         },
     ] {
@@ -226,7 +222,7 @@ fn source() -> (ImageSource, Vec<String>, Vec<[String; 3]>) {
 }
 
 fn prepared(line: &str) -> PreparedRecord {
-    PreparedRecord::new(&serde_json::from_str(line).unwrap(), line).unwrap()
+    PreparedRecord::new(&serde_json::from_str(line).unwrap()).unwrap()
 }
 
 #[test]
@@ -323,12 +319,4 @@ fn equal_code_with_different_samples_is_rejected() {
     let result = builder.finish(&source, &mut std::io::Cursor::new(Vec::new()));
     let message = result.unwrap_err().to_string();
     assert!(message.contains("normalized_code_sample"), "{message}");
-}
-
-#[test]
-fn a_prepared_record_needs_its_canonical_line() {
-    let (_, lines, _) = source();
-    let record: Value = serde_json::from_str(&lines[0]).unwrap();
-    let pretty = serde_json::to_string_pretty(&record).unwrap();
-    assert!(PreparedRecord::new(&record, &pretty).is_err());
 }

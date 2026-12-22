@@ -1,7 +1,7 @@
 //! Builds an image from records given one at a time.
 //!
 //! Adding a record replaces its strings, digests and references with
-//! provisional ids and moves its text to scratch space, so memory grows with
+//! provisional ids and moves its payload to scratch space, so memory grows with
 //! the size of the hot tables and not with the size of the records. The
 //! final ids follow the sort orders of the specification, which are known
 //! only at the end: [`ImageBuilder::finish`] sorts each pool once and maps
@@ -73,27 +73,16 @@ pub struct ShardSource {
 /// another thread.
 pub struct PreparedRecord {
     source: EntitySrc,
-    line: String,
-    /// The payload's canonical JSON within `line`.
-    payload: Range<usize>,
 }
 
 impl PreparedRecord {
-    /// `line` is the canonical JSON of `record`, without a line break.
-    pub fn new(record: &Value, line: &str) -> Result<Self, WriteError> {
-        let mut source = project::entity(record)?;
-        let id = source.entity_id.as_str();
-        let payload_jcs = std::mem::take(&mut source.payload_jcs);
-        if payload_jcs.len() > MAX_ITEM_BYTES {
+    pub fn new(record: &Value) -> Result<Self, WriteError> {
+        let source = project::entity(record)?;
+        if source.payload_jcs.len() > MAX_ITEM_BYTES {
+            let id = &source.entity_id;
             return Err(invalid(format!("{id}: payload exceeds 16 MiB")));
         }
-        let start = line.find(&payload_jcs).filter(|_| !line.contains('\n'));
-        let start = start.ok_or_else(|| invalid(format!("{id}: the line is not canonical")))?;
-        Ok(Self {
-            payload: start..start + payload_jcs.len(),
-            source,
-            line: line.to_owned(),
-        })
+        Ok(Self { source })
     }
 }
 
@@ -113,10 +102,8 @@ struct Entity {
     anchors: [u32; 2],
     /// `payload.symbol` of a semantic record.
     semantic_symbol: u32,
-    line_offset: u64,
-    line_len: u32,
-    /// Within the line.
-    payload_offset: u32,
+    /// In `ImageBuilder::payloads`.
+    payload_offset: u64,
     payload_len: u32,
 }
 
@@ -135,7 +122,7 @@ type LayoutRow = [u32; 4];
 pub struct ImageBuilder {
     options: WriterOptions,
     space: ScratchSpace,
-    records: Scratch,
+    payloads: Scratch,
     strings: Interner,
     digests: Interner,
     /// Digests that a reader looks up by value.
@@ -208,18 +195,14 @@ impl ImageBuilder {
                 "page_size must be a power of two from 4096 to 1048576",
             ));
         }
-        for (name, target) in [
-            ("payload_block_target", options.payload_block_target),
-            ("cold_block_target", options.cold_block_target),
-        ] {
-            if target == 0 || target as usize > MAX_ITEM_BYTES {
-                return Err(invalid(format!("{name} must be 1 byte to 16 MiB")));
-            }
+        let target = options.payload_block_target;
+        if target == 0 || target as usize > MAX_ITEM_BYTES {
+            return Err(invalid("payload_block_target must be 1 byte to 16 MiB"));
         }
         Ok(Self {
             options: *options,
             space: space.clone(),
-            records: Scratch::new(space)?,
+            payloads: Scratch::new(space)?,
             strings: Interner::new(),
             digests: Interner::with_width(32),
             is_key: Vec::new(),
@@ -383,11 +366,7 @@ impl ImageBuilder {
 
     /// Add one entity of the generation, in any order.
     pub fn add(&mut self, record: PreparedRecord) -> Result<(), WriteError> {
-        let PreparedRecord {
-            source,
-            line,
-            payload,
-        } = record;
+        let PreparedRecord { source } = record;
         let reference = self.reference(&source.entity_id)?;
         let applicability = match &source.applicability {
             Some(applicability) => self.applicability(applicability)?,
@@ -487,10 +466,8 @@ impl ImageBuilder {
                 self.mention(type_ref.as_ref())?,
             ],
             semantic_symbol: self.opt_string(source.semantic_symbol.as_ref())?,
-            line_offset: self.records.append(line.as_bytes())?,
-            line_len: u32_len(line.len(), "a record")?,
-            payload_offset: u32_len(payload.start, "a record")?,
-            payload_len: u32_len(payload.len(), "a payload")?,
+            payload_offset: self.payloads.append(source.payload_jcs.as_bytes())?,
+            payload_len: u32_len(source.payload_jcs.len(), "a payload")?,
         };
         self.entities.push(entity);
         Ok(())
@@ -559,7 +536,7 @@ impl ImageBuilder {
         source: &ImageSource,
         out: &mut W,
     ) -> Result<Digest, WriteError> {
-        self.records.flush()?;
+        self.payloads.flush()?;
         u32_len(self.entities.len(), "ENTITIES")?;
 
         // What follows belongs to no entity.
@@ -739,21 +716,7 @@ impl ImageBuilder {
         }
         let masks = self.mask_tables(&mut impl_rows, &samples)?;
 
-        // Payloads and records, compressed in entity order.
-        let payloads = self.compressed_blocks(
-            &order,
-            4,
-            self.options.payload_block_target,
-            |entity| 4 + entity.payload_len as usize,
-            |entities| self.payload_block(entities),
-        )?;
-        let cold = self.compressed_blocks(
-            &order,
-            0,
-            self.options.cold_block_target,
-            |entity| entity.line_len as usize + 1,
-            |entities| self.record_block(entities),
-        )?;
+        let payloads = self.payload_blocks(&order)?;
 
         let mut entities_data = Vec::with_capacity(order.len() * 128);
         let mut indexes: BTreeMap<&str, Vec<[u32; 2]>> = INDEXES
@@ -887,7 +850,6 @@ impl ImageBuilder {
             "type_layouts": layout_rows.len(),
             "aliases": alias_rows.len(),
             "payload_blocks": payloads.ranges.len(),
-            "cold_blocks": cold.ranges.len(),
         });
         let meta = meta(source, &shards, &self.options, &counts)?;
 
@@ -934,11 +896,6 @@ impl ImageBuilder {
             Segment {
                 codec: CODEC_ZLIB_BLOCKS,
                 ..Segment::with_data(SEGMENT_PAYLOADS, payloads.data)
-            },
-            Segment {
-                codec: CODEC_ZLIB_BLOCKS,
-                flags: FLAG_REQUIRED | FLAG_COLD,
-                ..Segment::with_data(SEGMENT_COLD_RECORDS, cold.data)
             },
         ];
         for ((_, mut entries), name) in indexes.into_iter().zip(index_names) {
@@ -1254,44 +1211,26 @@ impl ImageBuilder {
         }
         for id in entities {
             let entity = &self.entities[*id as usize];
-            self.records.read(
-                entity.line_offset + u64::from(entity.payload_offset),
-                entity.payload_len as usize,
-                &mut raw,
-            )?;
+            self.payloads
+                .read(entity.payload_offset, entity.payload_len as usize, &mut raw)?;
         }
         Ok(raw)
     }
 
-    fn record_block(&self, entities: &[u32]) -> Result<Vec<u8>, WriteError> {
-        let mut raw = Vec::new();
-        for id in entities {
-            let entity = &self.entities[*id as usize];
-            self.records
-                .read(entity.line_offset, entity.line_len as usize, &mut raw)?;
-            raw.push(b'\n');
-        }
-        Ok(raw)
-    }
-
-    /// A block table followed by the compressed blocks (spec section 5.6).
-    fn compressed_blocks(
-        &self,
-        order: &[u32],
-        header: usize,
-        target: u32,
-        cost: impl Fn(&Entity) -> usize,
-        raw: impl Fn(&[u32]) -> Result<Vec<u8>, WriteError> + Sync,
-    ) -> Result<Blocks, WriteError> {
-        let costs = order.iter().map(|id| cost(&self.entities[*id as usize]));
-        let ranges = block_ranges(costs, header, target as usize);
+    /// `PAYLOADS`: a block table followed by the compressed blocks, in entity
+    /// order (spec section 5.6).
+    fn payload_blocks(&self, order: &[u32]) -> Result<Blocks, WriteError> {
+        let costs = order
+            .iter()
+            .map(|id| 4 + self.entities[*id as usize].payload_len as usize);
+        let ranges = block_ranges(costs, 4, self.options.payload_block_target as usize);
         let mut table = Vec::with_capacity(8 + 32 * ranges.len());
         table.extend_from_slice(&(ranges.len() as u64).to_le_bytes());
         let base = 8 + 32 * ranges.len() as u64;
         let mut blocks = Scratch::new(&self.space)?;
         for batch in ranges.chunks(BLOCK_BATCH) {
             let compressed = parallel(batch, |range| {
-                let raw = raw(&order[range.clone()])?;
+                let raw = self.payload_block(&order[range.clone()])?;
                 if raw.len() > MAX_ITEM_BYTES {
                     return Err(invalid("a compressed block exceeds 16 MiB"));
                 }
@@ -1538,7 +1477,6 @@ fn meta(
             "compressor": {"name": "miniz_oxide", "version": COMPRESSOR_VERSION, "level": ZLIB_LEVEL, "strategy": "default"},
             "page_size": options.page_size,
             "payload_block_target": options.payload_block_target,
-            "cold_block_target": options.cold_block_target,
         },
         "counts": counts,
     });

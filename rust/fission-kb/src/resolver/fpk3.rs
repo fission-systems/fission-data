@@ -2,7 +2,7 @@
 //!
 //! Candidate entities come from `KEY_INDEX`, `FUNCTION_IMPLS` and the mask
 //! groups. An entity is a [`RowEntity`], which reads the hot columns a query
-//! asks for (spec section 14). Nothing reads `COLD_RECORDS`.
+//! asks for (spec section 14).
 //!
 //! Every list returned here is sorted by entity id text, which is the order
 //! the JSONL backend iterates in. `EntityIx` order groups entities by the

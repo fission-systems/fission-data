@@ -24,7 +24,8 @@ change. The writer did, because it could not build an image this large.
 
 [What should change](#what-should-change) proposes a fix for the third point,
 which [is done](FKB_PERF_08_SAMPLES.md). This document keeps the measurements
-from before it.
+from before it, and from before images became
+[42% smaller](FKB_PERF_08_SIZE.md).
 
 ## The images
 
@@ -194,9 +195,9 @@ growth.
 
 ## What should change
 
-1. **Compare a few bytes before hashing** ([done](FKB_PERF_08_SAMPLES.md)). Each row of `MASK_MEMBERS` can carry
-   eight bytes of the function, taken at evenly spaced positions outside the
-   mask. A lookup compares them first and hashes only when they match. In a
+1. **Compare a few bytes before hashing** ([done](FKB_PERF_08_SAMPLES.md)). Each
+   row of `MASK_MEMBERS` can carry eight bytes of the function, taken at evenly
+   spaced positions outside the mask. A lookup compares them first and hashes only when they match. In a
    trial, 3,000 functions of the real corpus were looked up this way, and the
    mean number of hashes fell from 93.7 to 1.9, counting the first. The filter
    also avoids the `DIGEST_INDEX` reads. It only skips hashes that cannot
@@ -207,6 +208,8 @@ growth.
 3. **A way to ask for aggregates by name or in parts**, before anything calls
    `resolve_aggregates` on a large image.
 4. **A streaming `Deep` validator**, before images of several GiB are released.
+   Less urgent since images shrank: a million functions now validate in 66 s with
+   6.8 GB of memory.
 
 The first should come before the Fission integration (FKB-PERF-09): it changes
 the format, and it is the only cost here that grows with the corpus and that a

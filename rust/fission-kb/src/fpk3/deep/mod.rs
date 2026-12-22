@@ -9,7 +9,6 @@
 //! file data is checked, and every violation is an [`Fpk3Error`].
 
 pub(crate) mod blocks;
-mod cold;
 pub(crate) mod container;
 mod digests;
 mod equivalence;
@@ -27,7 +26,7 @@ pub use error::Fpk3Error;
 /// Resource limits for validation (spec section 17).
 ///
 /// The limits that the format itself fixes (at most 1,024 segments, `META`
-/// at most 1 MiB, a string or cold block at most 16 MiB) can only be
+/// at most 1 MiB, a string or payload block at most 16 MiB) can only be
 /// tightened: a larger value here still enforces the normative bound.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Limits {
@@ -41,8 +40,6 @@ pub struct Limits {
     pub max_string_len: u64,
     /// Largest accepted raw length of one payload block. Default and ceiling 16 MiB.
     pub max_payload_block_len: u64,
-    /// Largest accepted raw length of one cold block. Default and ceiling 16 MiB.
-    pub max_cold_block_len: u64,
 }
 
 impl Default for Limits {
@@ -53,7 +50,6 @@ impl Default for Limits {
             max_meta_len: spec::MAX_META_LEN,
             max_string_len: spec::MAX_STRING_LEN,
             max_payload_block_len: spec::MAX_BLOCK_RAW_LEN,
-            max_cold_block_len: spec::MAX_BLOCK_RAW_LEN,
         }
     }
 }
@@ -81,7 +77,6 @@ pub struct DeepReport {
     pub entity_count: u64,
     /// Pages covered by `PAGE_DIGESTS`.
     pub page_count: u64,
-    pub cold_block_count: u64,
     pub generation_id: String,
     pub segments: Vec<SegmentSummary>,
 }
@@ -100,13 +95,12 @@ impl DeepReport {
 /// A successful result means the image is self-consistent
 /// (`StructurallyValid`), not that it is authentic (spec section 8.4).
 pub fn validate_deep(bytes: &[u8], limits: &Limits) -> Result<DeepReport, Fpk3Error> {
-    let (image, cold_blocks, _) = validate_image(bytes, limits, false)?;
-    Ok(report(&image, cold_blocks))
+    Ok(report(&validate_image(bytes, limits)?))
 }
 
-/// Spec section 15, steps 1-3: `Deep` validation, reconstruction of
-/// `generation-entities.jsonl` from `COLD_RECORDS`, and re-derivation of
-/// every hot field from the canonical records of `generation_dir`.
+/// Spec section 15, steps 1-3: `Deep` validation, the digests of the
+/// generation files, and re-derivation of every stored field from the
+/// canonical records of `generation_dir`.
 ///
 /// This is [`check_equivalence`] without step 4, for generation directories
 /// whose physical shards are not available.
@@ -114,9 +108,8 @@ pub fn check_projection(
     bytes: &[u8],
     generation_dir: &Path,
 ) -> Result<EquivalenceReport, Fpk3Error> {
-    let (image, cold_blocks, lines) = validate_image(bytes, &Limits::default(), true)?;
-    let deep = report(&image, cold_blocks);
-    equivalence::project(&image, &lines.unwrap_or_default(), generation_dir, deep)
+    let image = validate_image(bytes, &Limits::default())?;
+    equivalence::project(&image, generation_dir, report(&image))
 }
 
 /// Spec section 15, steps 1-4: everything [`check_projection`] checks, then
@@ -126,32 +119,23 @@ pub fn check_equivalence(
     bytes: &[u8],
     generation_dir: &Path,
 ) -> Result<EquivalenceReport, Fpk3Error> {
-    let (image, cold_blocks, lines) = validate_image(bytes, &Limits::default(), true)?;
-    let deep = report(&image, cold_blocks);
-    let mut result =
-        equivalence::project(&image, &lines.unwrap_or_default(), generation_dir, deep)?;
+    let image = validate_image(bytes, &Limits::default())?;
+    let mut result = equivalence::project(&image, generation_dir, report(&image))?;
     result.shards_verified = equivalence::verify_shards(&image, generation_dir)?;
     Ok(result)
 }
 
-type Validated<'a> = (tables::Image<'a>, u64, Option<Vec<String>>);
-
-fn validate_image<'a>(
-    bytes: &'a [u8],
-    limits: &Limits,
-    keep_cold: bool,
-) -> Result<Validated<'a>, Fpk3Error> {
+fn validate_image<'a>(bytes: &'a [u8], limits: &Limits) -> Result<tables::Image<'a>, Fpk3Error> {
     let container = container::open(bytes, limits)?;
     let meta_segment = container.single(spec::seg::META)?;
     let meta = meta::parse(container.data(meta_segment)?, container.page_size)?;
     let image = tables::decode(container, meta, limits)?;
     digests::check(&image)?;
     payloads::check(&image, limits)?;
-    let (cold_blocks, lines) = cold::check(&image, limits, keep_cold)?;
-    Ok((image, cold_blocks, lines))
+    Ok(image)
 }
 
-fn report(image: &tables::Image<'_>, cold_block_count: u64) -> DeepReport {
+fn report(image: &tables::Image<'_>) -> DeepReport {
     let container = &image.container;
     DeepReport {
         root_sha256: container.root,
@@ -159,7 +143,6 @@ fn report(image: &tables::Image<'_>, cold_block_count: u64) -> DeepReport {
         file_size: u64::try_from(container.bytes.len()).unwrap_or(u64::MAX),
         entity_count: container.entity_count,
         page_count: container.total_pages,
-        cold_block_count,
         generation_id: image.meta.generation_id.clone(),
         segments: container
             .segments

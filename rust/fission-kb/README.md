@@ -37,7 +37,7 @@ FPK3 runtime images (`docs/FPK3_SPEC.md`, FKB-PERF-04) live in `src/fpk3/`:
 
   Output is byte-identical for the same generation, writer version, layout
   parameters and `miniz_oxide` version (pinned exactly in `Cargo.toml`).
-  `ImageBuilder` takes records one at a time and can keep their text in a
+  `ImageBuilder` takes records one at a time and can keep their payloads in a
   scratch file, for images larger than memory. The `scale_image` example uses it
   to write synthetic images of up to a million functions
   (`docs/FKB_PERF_08_SCALE.md`).

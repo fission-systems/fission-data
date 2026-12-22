@@ -1,12 +1,19 @@
 # FPK3 format specification (draft)
 
-Status: **Accepted, revision 6** (FKB-PERF-08), format version `1`. The
+Status: **Accepted, revision 7** (FKB-PERF-08), format version `1`. The
 writer and the `Deep` validator are implemented in the `fission-kb` crate
 (section 15). The normative keywords *must*, *must not* and *may* apply.
 
-Revision 6 lets a lookup by function bytes skip most hashes
-([results](FKB_PERF_08_SAMPLES.md)). No image has been released, so
-`format_version` stays `1`; a reader rejects images of earlier revisions.
+Revision 7 leaves the raw records out of the image, which makes it 42% smaller
+([results](FKB_PERF_08_SIZE.md), [ADR 0002](adr/0002-fpk3-distribution.md)). No
+image has been released, so `format_version` stays `1`; a reader rejects images
+of earlier revisions.
+- `COLD_RECORDS`, the `cold` segment flag, `writer.cold_block_target` and
+  `counts.cold_blocks` are gone. Section 14 is kept as the hot coverage rule;
+- the equivalence check reads the records from the generation (section 15).
+
+Revision 6 let a lookup by function bytes skip most hashes
+([results](FKB_PERF_08_SAMPLES.md)):
 - `MASK_MEMBERS` rows carry eight bytes of the code and are sorted by them;
 - `MASK_GROUPS` says whether its members have them (section 10.2).
 
@@ -149,13 +156,12 @@ The data itself is highly redundant. Measured on the committed zlib generation
 | Segment 1 (PAGE_DIGESTS)         |
 | Hot segments (pools, tables,     |
 |   indexes, payloads)             |
-| Cold segments (block-compressed) |
 +----------------------------------+ total_file_size (a multiple of page_size)
 ```
 
 Segments are ordered by `(segment_type, name)`. Segment type numbers are
-assigned so that hot data comes before cold data, which keeps the hot working
-set physically contiguous.
+assigned so that the tables most queries read come before `PAYLOADS` and
+`ALIASES`, which keeps the hot working set physically contiguous.
 
 ### 2.1 Header (128 bytes)
 
@@ -190,7 +196,7 @@ digest (section 9).
 |---:|---:|---|---|
 | 0 | 2 | `segment_type` | section 3 |
 | 2 | 2 | `codec` | `0` raw, `1` zlib blocks, `2` reserved for zstd blocks |
-| 4 | 4 | `segment_flags` | bit 0 `required`, bit 1 `cold`; other bits zero |
+| 4 | 4 | `segment_flags` | bit 0 `required`; other bits zero |
 | 8 | 8 | `offset` | absolute, multiple of `page_size` |
 | 16 | 8 | `stored_len` | bytes of data; may be 0 |
 | 24 | 8 | `row_count` | row tables only, otherwise 0 |
@@ -214,11 +220,10 @@ Directory rules:
   `required` set. It may ignore an unknown optional segment.
 - `first_page` is the number of pages in the segments before it, for every
   segment, `PAGE_DIGESTS` included.
-- Every segment of version 1 has `required` set; only `COLD_RECORDS` has
-  `cold` set. `codec` is 1 for `PAYLOADS` and `COLD_RECORDS` and 0 for every
-  other segment.
+- Every segment of version 1 has `required` set. `codec` is 1 for `PAYLOADS`
+  and 0 for every other segment.
 - The row tables are the segments with a row size in section 3. `META`,
-  `STRINGS`, `LISTS`, `PAYLOADS` and `COLD_RECORDS` are not row tables and
+  `STRINGS`, `LISTS` and `PAYLOADS` are not row tables and
   have `row_count = 0` and `row_size = 0`. `PAGE_DIGESTS` is a row table with
   one row per page.
 
@@ -236,7 +241,7 @@ verification (section 8) and of I/O for a paging reader.
 
 ## 3. Segment types
 
-| Type | Name | Kind | Hot or cold | Content |
+| Type | Name | Kind | Use | Content |
 |---:|---|---|---|---|
 | 1 | `META` | raw JSON | hot (read at open) | section 4 |
 | 2 | `PAGE_DIGESTS` | rows of 32 B | hot (read at open) | section 2.3 |
@@ -261,7 +266,6 @@ verification (section 8) and of I/O for a paging reader.
 | 40 | `KEY_INDEX` (named) | rows of 8 B | hot | section 11 |
 | 50 | `PAYLOADS` | zlib blocks | warm | section 12 |
 | 51 | `ALIASES` | rows of 16 B | warm | section 13 |
-| 60 | `COLD_RECORDS` | zlib blocks | cold | section 14 |
 
 "Required" and "non-empty" are separate properties:
 - **Required.** Every segment type in this table, and every `KEY_INDEX` that
@@ -272,10 +276,9 @@ verification (section 8) and of I/O for a paging reader.
   - row tables may have `row_count = 0`;
   - an empty `STRINGS` is `count = 0` with `offsets = [0]`;
   - an empty `LISTS` is the single word `0`;
-  - an empty `PAYLOADS` or `COLD_RECORDS` is `block_count = 0`.
+  - an empty `PAYLOADS` is `block_count = 0`.
 
-  `stored_len` is therefore never 0 for `STRINGS`, `LISTS`, `PAYLOADS` or
-  `COLD_RECORDS`.
+  `stored_len` is therefore never 0 for `STRINGS`, `LISTS` or `PAYLOADS`.
 - **Never empty.** Only `META`, and `PAGE_DIGESTS` in any file that has
   pages.
 
@@ -306,8 +309,7 @@ JSON a reader parses at open.
     "version": "0.1.0",
     "compressor": {"name": "miniz_oxide", "version": "0.9.1", "level": 9, "strategy": "default"},
     "page_size": 16384,
-    "payload_block_target": 16384,
-    "cold_block_target": 65536
+    "payload_block_target": 16384
   },
   "counts": {"entities": 1764, "strings": 2937, "digests": 15214, "…": 0}
 }
@@ -325,13 +327,13 @@ JSON a reader parses at open.
   whose `enums` differ from its compiled copy.
 - **`indexes`.** Lists every `KEY_INDEX` segment in segment order, each with
   `name`, `key` and `value` (section 11).
-- **`writer`.** Records the writer, its compressor (section 16) and the three
+- **`writer`.** Records the writer, its compressor (section 16) and the two
   layout parameters. `page_size` must equal the header's `page_size`.
 - **`counts`.** Holds the row or item count of `entities`, `strings`,
   `digests`, `digest_index`, `refs`, `targets`, `datasets`, `applicability`,
   `trust`, `trust_scopes`, `claims`, `function_impls`, `relocations`,
-  `mask_groups`, `type_layouts`, `aliases`, `payload_blocks` and
-  `cold_blocks`, each equal to the matching segment's count.
+  `mask_groups`, `type_layouts`, `aliases` and
+  `payload_blocks`, each equal to the matching segment's count.
 
 Shard rulesets are not repeated in `META`. The shard manifests carry them, and
 `source` binds those manifests by digest.
@@ -453,7 +455,7 @@ otherwise, items keep the order of the canonical JSON array they come from.
 and `TRUST_SCOPES`, when its key is absent from the source object. There an
 absent key means "unconstrained" and a present list constrains matching, so
 the two must stay distinct. Every other list field is `ListId 0` both for an
-absent key and for an empty array, and the cold record keeps the exact
+absent key and for an empty array, and the record in the JSONL keeps the exact
 shape.
 
 **Construction order.** Integer IDs are positions in sorted tables, and
@@ -505,8 +507,7 @@ are not.
 
 ### 5.6 Compressed blocks
 
-`PAYLOADS` and `COLD_RECORDS` are block-compressed (`codec = 1`) and share
-one layout:
+`PAYLOADS` is block-compressed (`codec = 1`) with this layout:
 
 ```text
 u64 block_count
@@ -625,8 +626,8 @@ every other kind they are `NONE` and `0`.
 
 `NONE` and an empty list are both kept distinct from a present value, so the
 record's original shape can be recovered exactly. Fields that no resolver
-result uses live only in `COLD_RECORDS`, for example `fact_attestation_refs`
-on members.
+result uses are not in the image (section 14), for example
+`fact_attestation_refs` on members.
 
 ### 6.2 APPLICABILITY (16-byte rows, interned)
 
@@ -686,7 +687,8 @@ build-scoped ones. Each row is stored faithfully, with absent fields as
   there are none when `projection` is absent or `null`. A `build_scoped`
   entity's claims are `members`. Each claim is an object. Its `dataset_id`,
   `record_id`, `claim_sha256`, `record_sha256` and `attestation_refs` become
-  the row. Any other key, for example `fact_attestation_refs`, stays cold.
+  the row. Any other key, for example `fact_attestation_refs`, is not in the
+  image.
 - **Order and identity.** Rows are interned and sorted as `u32` tuples. An
   entity's `claims` list holds its claims in the order of the source array.
 - **Readers.** A reader applies the same fallbacks as today's resolver: a
@@ -1090,27 +1092,21 @@ The fields are `dataset` (`StrId`), `legacy_id` (`StrId`), `entity`
 Together they hold exactly the alias index the generation manifest commits to
 (`alias_index_sha256`).
 
-## 14. COLD_RECORDS
+## 14. Hot coverage rule
 
-The segment uses the compressed blocks of section 5.6, with
-`writer.cold_block_target` as the fill target.
+An image holds what queries need and nothing else. The canonical records stay in
+`generation-entities.jsonl`, which `META.source` binds by digest
+(`entity_index_sha256`).
 
-- **What a block holds:** decompressed, a block is the exact
-  `generation-entities.jsonl` line of each entity in
-  `[first_entity, first_entity + entity_count)`, in `EntityIx` order, each line
-  ending in `\n`. Cold data therefore keeps every field (`members`,
-  `projection`, `applicability_scopes` and anything new) byte for byte.
-- **Use:** the equivalence check (section 15) and explicit raw-record APIs
-  use `COLD_RECORDS`.
-
-**Hot coverage rule.**
-- Resolver query results must be computable from hot segments alone,
-  including their `KnowledgeProvenance`, claims, trust and target context.
-- A field becomes hot when some query result needs it.
-- No query may read `COLD_RECORDS`.
+- Resolver query results must be computable from the image alone, including
+  their `KnowledgeProvenance`, claims, trust and target context.
+- A field enters the image when some query result needs it. A tool that needs
+  any other field reads the JSONL.
 - The differential test (section 17) compares complete results, provenance
-  included, against the current backend, so a missing hot field fails the
-  test.
+  included, against the current backend, so a missing field fails the test.
+
+Up to revision 6 the image also held every record as text, in `COLD_RECORDS`
+(segment type 60). No query read it. Type 60 is not reused.
 
 ## 15. Build-time validation and equivalence
 
@@ -1118,10 +1114,11 @@ The release pipeline (`tools/validate.py --release`) must, for every FPK3
 image:
 
 1. run `Deep` verification;
-2. reconstruct `generation-entities.jsonl` from `COLD_RECORDS` by sorting the
-   lines in canonical JSONL order. Check that its SHA-256 equals
-   `files.entities.sha256` and its JCS digest equals `entity_index_sha256`;
-3. re-derive every hot field from each record's canonical JSON and compare it
+2. read `generation-entities.jsonl` from the generation that `META.source`
+   names. Check that its SHA-256 equals `files.entities.sha256`, its JCS digest
+   equals `entity_index_sha256`, and its records are exactly the entities of the
+   image;
+3. re-derive every stored field from each record's canonical JSON and compare it
    with the stored rows and pools:
    - the `ENTITIES` columns, applicability and applicability scopes, trust,
      `CLAIMS`, `FUNCTION_IMPLS`, relocations,
@@ -1148,9 +1145,8 @@ keeps that protection in three other ways:
   caught by the other.
 - **Golden vectors.** Bytes are written out by hand from this text and pin
   the layout of a small image.
-- **Python digests.** The equivalence check (step 2) compares against
-  `files.entities.sha256` and `entity_index_sha256`, which the Python
-  pipeline produced.
+- **Python records.** The equivalence check compares against the records and
+  digests that the Python pipeline produced.
 
 Writing in Rust also lets the writer reuse `VerifiedGeneration::load` for
 step 4, and pins the compressor in the crate manifest (section 16).
@@ -1158,8 +1154,7 @@ step 4, and pins the compressor in the crate manifest (section 16).
 ## 16. Deterministic writer rules
 
 Given the same canonical generation, kind registry, writer version and the
-parameters `page_size`, `payload_block_target` and `cold_block_target`, the
-writer must produce
+parameters `page_size` and `payload_block_target`, the writer must produce
 byte-identical output:
 
 - pools and interned tables are sorted as specified, and lists use the order
@@ -1293,19 +1288,19 @@ images of up to a million implementations.
 - The target is milliseconds and a retained heap independent of the number of
   entities.
 - Measured: 2.4 ms cold and 12 MiB of resident memory at 60k; 11.4 ms and 39 MiB
-  at a million (6.4 GiB image). What grows is the page table.
+  at a million (6.4 GiB image, with raw records). What grows is the page table,
+  which is 42% smaller since revision 7.
 
 **Image size**
 
 Estimates from the zlib pool statistics in section 0:
 - hot core (pools, entities, trust, function tables, indexes): about 1–2 MB;
-- `PAYLOADS`: about 3.5 MB raw;
-- `COLD_RECORDS`: about 1.1–1.3 MB compressed.
+- `PAYLOADS`: about 3.5 MB raw.
 
 For comparison, the open path reads 25 MB today.
 
-Measured: 3.29 MB for zlib, with `PAYLOADS` compressed since revision 4, and
-6.9 KB per implementation in synthetic images.
+Measured: 2.05 MB for zlib, with `PAYLOADS` compressed since revision 4, and
+[4.0 KB per implementation](FKB_PERF_08_SIZE.md) in synthetic images.
 
 **Byte identification**
 - Cost is `1 + M_n` hashes per lookup, plus binary searches (section 10.2).
@@ -1325,7 +1320,7 @@ The first design review recommended these decisions for version 1:
 |---|---|
 | Page digest | SHA-256. Revisit only if measurements show hashing is a bottleneck. `sha2` 0.11 uses hardware SHA where the CPU has it |
 | `PAYLOADS` codec | zlib in 16 KiB blocks since revision 4; it was raw before |
-| `COLD_RECORDS` codec | zlib; zstd has not been compared yet |
+| Raw records | Not in the image since revision 7; they ship as JSONL in the metadata archive ([ADR 0002](adr/0002-fpk3-distribution.md)) |
 | `REFS` lookup | Binary search, with interpolation in `DIGEST_INDEX`; add a minimal perfect hash only if profiling shows lookup is a bottleneck |
 | Typed tables beyond FunctionDB | `TYPE_LAYOUTS` since revision 5, after profiling type queries; SemanticDB only after query profiling in Fission |
 | Layered or delta generations | Deferred to format version 2 |
@@ -1336,11 +1331,8 @@ The first design review recommended these decisions for version 1:
 
 Still open:
 
-1. **Explanation APIs.** Do they ever need the physical shard records? If so,
-   should those go into an optional cold segment, or stay in the release's
-   JSONL artifacts?
-2. **Windows installers.** If zstd is adopted for cold data, should they use
-   a pure-Rust zstd decoder?
+1. **`PAYLOADS` codec.** Is zstd worth a second decoder? On Windows it would
+   have to be a pure-Rust one.
 
 ## 21. Implementation plan
 
@@ -1351,7 +1343,7 @@ Still open:
 | FKB-PERF-05 | Done: [results](FKB_PERF_05_READER.md). Rust reader with `Bytes` and `PagedFile` sources; FPK3 resolver backend; differential test against the current backend | PERF-04 |
 | FKB-PERF-06 | Done: [results](FKB_PERF_06_QUERIES.md). Column reads instead of rebuilt records, 16 KiB pages, cheaper page misses, [read-ahead from a cold start](FKB_PERF_06_COLD_START.md). `Mmap`, row reordering and a cold LRU were not needed | PERF-05 |
 | FKB-PERF-07 | Layout and `PAYLOADS` compression done: [results](FKB_PERF_07_LAYOUT.md). Type queries without payloads done: [results](FKB_PERF_07_TYPES.md). The zstd comparison is still open | PERF-05 |
-| FKB-PERF-08 | Done: [results](FKB_PERF_08_SCALE.md) at 10k, 60k, 100k and 1M: cold and warm lookups, RSS, page faults, p99 latency and the `M_n` distribution. Byte identification did not scale with real masks; [samples in `MASK_MEMBERS`](FKB_PERF_08_SAMPLES.md) fix it | PERF-05 |
+| FKB-PERF-08 | Done: [results](FKB_PERF_08_SCALE.md) at 10k, 60k, 100k and 1M: cold and warm lookups, RSS, page faults, p99 latency and the `M_n` distribution. Byte identification did not scale with real masks; [samples in `MASK_MEMBERS`](FKB_PERF_08_SAMPLES.md) fix it. Images are [42% smaller](FKB_PERF_08_SIZE.md) without raw records | PERF-05 |
 | FKB-PERF-09 | Fission integration and FreshBench A/B | PERF-08 |
 
 The old FKB-PERF-01 (lazy generation reader) is folded into PERF-05. Moving

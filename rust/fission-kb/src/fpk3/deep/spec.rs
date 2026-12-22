@@ -21,14 +21,13 @@ pub(crate) const DIGEST_SIZE: u64 = 32;
 pub(crate) const MAX_META_LEN: u64 = 1 << 20;
 /// A string is at most 16 MiB (section 5.1).
 pub(crate) const MAX_STRING_LEN: u64 = 16 << 20;
-/// A cold block's raw length is at most 16 MiB (section 14).
+/// A block's raw length is at most 16 MiB (section 5.6).
 pub(crate) const MAX_BLOCK_RAW_LEN: u64 = 16 << 20;
-/// FPK2 expansion-ratio guard reused by section 14.
+/// FPK2 expansion-ratio guard reused by section 5.6.
 pub(crate) const EXPANSION_RATIO: u64 = 1024;
 pub(crate) const EXPANSION_SLACK: u64 = 64;
 
 pub(crate) const FLAG_REQUIRED: u32 = 1;
-pub(crate) const FLAG_COLD: u32 = 2;
 
 pub(crate) const CODEC_RAW: u16 = 0;
 pub(crate) const CODEC_ZLIB: u16 = 1;
@@ -61,7 +60,6 @@ pub(crate) mod seg {
     pub(crate) const KEY_INDEX: u16 = 40;
     pub(crate) const PAYLOADS: u16 = 50;
     pub(crate) const ALIASES: u16 = 51;
-    pub(crate) const COLD_RECORDS: u16 = 60;
 }
 
 /// One row of the section 3 table: type, name and row size (0 when the
@@ -187,11 +185,6 @@ pub(crate) const SEGMENT_KINDS: &[SegmentKind] = &[
         segment_type: seg::ALIASES,
         name: "ALIASES",
         row_size: 16,
-    },
-    SegmentKind {
-        segment_type: seg::COLD_RECORDS,
-        name: "COLD_RECORDS",
-        row_size: 0,
     },
 ];
 
@@ -365,5 +358,4 @@ pub(crate) const COUNT_KEYS: &[(&str, u16)] = &[
     ("type_layouts", seg::TYPE_LAYOUTS),
     ("aliases", seg::ALIASES),
     ("payload_blocks", seg::PAYLOADS),
-    ("cold_blocks", seg::COLD_RECORDS),
 ];

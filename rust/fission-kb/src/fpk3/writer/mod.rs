@@ -24,7 +24,7 @@ use serde_json::{json, Map, Value};
 use crate::canonical::{canonical_json, sha256_hex};
 use crate::generation::{GenerationReader, VerifiedGeneration};
 pub use builder::{ImageBuilder, ImageSource, PreparedRecord, ShardSource};
-use container::{CODEC_ZLIB_BLOCKS, FLAG_COLD, FLAG_REQUIRED, SEGMENT_META};
+use container::{CODEC_ZLIB_BLOCKS, SEGMENT_META};
 use project::{DOMAINS, SHARINGS};
 pub use scratch::ScratchSpace;
 
@@ -59,7 +59,6 @@ const SEGMENT_TYPE_LAYOUTS: u16 = 35;
 const SEGMENT_KEY_INDEX: u16 = 40;
 const SEGMENT_PAYLOADS: u16 = 50;
 const SEGMENT_ALIASES: u16 = 51;
-const SEGMENT_COLD_RECORDS: u16 = 60;
 
 /// Version 1 named indexes: `(name, key kind, value kind)` (section 11).
 const INDEXES: &[(&str, &str, &str)] = &[
@@ -79,8 +78,6 @@ pub struct WriterOptions {
     pub page_size: u32,
     /// Raw bytes a `PAYLOADS` block is filled up to.
     pub payload_block_target: u32,
-    /// Raw bytes a `COLD_RECORDS` block is filled up to.
-    pub cold_block_target: u32,
 }
 
 impl Default for WriterOptions {
@@ -88,7 +85,6 @@ impl Default for WriterOptions {
         Self {
             page_size: 16_384,
             payload_block_target: 16_384,
-            cold_block_target: 65_536,
         }
     }
 }
@@ -195,7 +191,7 @@ pub fn write_generation(
     let mut added = 0;
     for line in text.split('\n').filter(|line| !line.is_empty()) {
         let record: Value = serde_json::from_str(line).map_err(crate::Error::from)?;
-        builder.add(PreparedRecord::new(&record, line)?)?;
+        builder.add(PreparedRecord::new(&record)?)?;
         added += 1;
     }
     if added != entity_count {

@@ -101,7 +101,7 @@ pub enum Fpk3Error {
         row: u64,
         detail: String,
     },
-    /// A `COLD_RECORDS` block does not decompress to exactly `raw_len` bytes.
+    /// A `PAYLOADS` block does not decompress to exactly `raw_len` bytes.
     Decompression {
         segment: &'static str,
         block: u64,
@@ -114,8 +114,8 @@ pub enum Fpk3Error {
         raw_len: u64,
         stored_len: u64,
     },
-    /// The block table or block contents of `PAYLOADS` or `COLD_RECORDS`
-    /// break spec sections 5.6, 12 or 14.
+    /// The block table or block contents of `PAYLOADS` break spec
+    /// section 5.6 or 12.
     InvalidBlock {
         segment: &'static str,
         block: u64,

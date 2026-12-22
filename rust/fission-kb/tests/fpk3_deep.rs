@@ -19,7 +19,7 @@ const NONE: u32 = 0xFFFF_FFFF;
 const PAGE: usize = 4096;
 
 /// Pinned root digest of the golden image (SHA-256 of its 128-byte header).
-const GOLDEN_ROOT: &str = "613494b16208004d811824c197fea66fb2f162b5f6f56d145d77bc83b40d1d2e";
+const GOLDEN_ROOT: &str = "41affbc44f63eda5bee6c1e1dae4be65f4f0f1dba2f2e02b0ec76be57e22097b";
 
 // ---------------------------------------------------------------------------
 // Hand-assigned IDs.
@@ -166,8 +166,7 @@ mod rid {
 
 /// `ENTITIES`: the build, then the implementation, which is placed with the
 /// symbol that its payload names; then a type and its layout. Entity-ID text
-/// order is B, S, I, T, L, so the cold records must be re-sorted to rebuild
-/// the JSONL.
+/// order is B, S, I, T, L, so the lines of the JSONL are in another order.
 mod eid {
     pub const BUILD: u32 = 0;
     pub const IMPL: u32 = 1;
@@ -401,7 +400,11 @@ struct Generation {
 }
 
 fn generation() -> Generation {
-    let mut sorted = records();
+    generation_of(records())
+}
+
+fn generation_of(mut sorted: Vec<Value>) -> Generation {
+    let record_count = sorted.len();
     sorted.sort_by(|left, right| {
         left["entity_id"]
             .as_str()
@@ -426,7 +429,7 @@ fn generation() -> Generation {
         "files": {
             "aliases": {"path": "generation-aliases.jsonl", "record_count": 1,
                         "sha256": sha256_hex(aliases_jsonl.as_bytes())},
-            "entities": {"path": "generation-entities.jsonl", "record_count": 5,
+            "entities": {"path": "generation-entities.jsonl", "record_count": record_count,
                          "sha256": sha256_hex(entities_jsonl.as_bytes())}
         },
         "generation_id": "test/golden",
@@ -491,7 +494,7 @@ fn offset_pool(items: &[&[u8]]) -> Vec<u8> {
 fn meta_json(generation: &Generation) -> Vec<u8> {
     let meta = json!({
         "counts": {
-            "aliases": 1, "applicability": 2, "claims": 3, "cold_blocks": 1, "datasets": 1,
+            "aliases": 1, "applicability": 2, "claims": 3, "datasets": 1,
             "digest_index": 6, "digests": 19, "entities": 5, "function_impls": 1,
             "mask_groups": 1, "payload_blocks": 1, "refs": 8, "relocations": 3, "strings": 38,
             "targets": 1, "trust": 1, "trust_scopes": 1, "type_layouts": 1
@@ -530,7 +533,6 @@ fn meta_json(generation: &Generation) -> Vec<u8> {
             "shards": [{"dataset_id": "ds/O0", "manifest_sha256": hex_of(0x81)}]
         },
         "writer": {
-            "cold_block_target": 65_536,
             "compressor": {"level": 9, "name": "miniz_oxide", "strategy": "default",
                            "version": "0.9.1"},
             "name": "fission-kb/fpk3-golden-test",
@@ -787,14 +789,6 @@ fn zlib(bytes: &[u8]) -> Vec<u8> {
     encoder.finish().unwrap()
 }
 
-fn cold_block(records: &[Value]) -> Vec<u8> {
-    let raw: String = records
-        .iter()
-        .map(|record| canonical_json(record).unwrap() + "\n")
-        .collect();
-    raw.into_bytes()
-}
-
 /// A block-compressed segment from `(entity count, raw bytes)` per block.
 fn blocks(blocks: &[(u32, Vec<u8>)]) -> Vec<u8> {
     let mut table = (blocks.len() as u64).to_le_bytes().to_vec(); // block_count
@@ -1026,11 +1020,6 @@ fn golden_segments(generation: &Generation) -> Vec<Seg> {
             ..seg(50, 0, blocks(&[(5, payload_block(&payload_slices))]))
         },
         seg(51, 16, aliases),
-        Seg {
-            codec: 1,
-            flags: 3,
-            ..seg(60, 0, blocks(&[(5, cold_block(&records))]))
-        },
     ]
 }
 
@@ -1221,13 +1210,12 @@ fn golden_image_passes_deep_validation_with_the_pinned_root() {
     assert_eq!(report.root_sha256, sha256(&file[..128]));
     assert_eq!(report.page_size, 4096);
     assert_eq!(report.entity_count, 5);
-    // 28 data pages; plus the directory page and the PAGE_DIGESTS page.
-    assert_eq!(report.page_count, 28);
-    assert_eq!(report.file_size, 30 * 4096);
-    assert_eq!(file.len(), 30 * 4096);
-    assert_eq!(report.cold_block_count, 1);
+    // 27 data pages; plus the directory page and the PAGE_DIGESTS page.
+    assert_eq!(report.page_count, 27);
+    assert_eq!(report.file_size, 29 * 4096);
+    assert_eq!(file.len(), 29 * 4096);
     assert_eq!(report.generation_id, "test/golden");
-    assert_eq!(report.segments.len(), 30);
+    assert_eq!(report.segments.len(), 29);
     let names: Vec<_> = report
         .segments
         .iter()
@@ -1257,10 +1245,6 @@ fn golden_image_is_a_checked_projection_of_its_generation() {
     assert_eq!(report.aliases_checked, 1);
     assert_eq!(report.datasets_checked, 1);
     assert_eq!(report.shards_verified, 0);
-    assert_eq!(
-        report.entities_jsonl_sha256,
-        sha256_hex(&generation().entities_jsonl)
-    );
     // Step 4 runs VerifiedGeneration::load, which needs the shard
     // directories this synthetic generation does not have.
     assert!(matches!(
@@ -1283,6 +1267,64 @@ fn equivalence_detects_a_hot_field_that_differs_from_the_record() {
     let error = check_projection(&file, &directory).unwrap_err();
     assert!(
         matches!(&error, Fpk3Error::Equivalence { what, .. } if what.contains("source_line")),
+        "{error}"
+    );
+    let _ = std::fs::remove_dir_all(&directory);
+}
+
+#[test]
+fn equivalence_detects_entities_that_differ_from_the_generation() {
+    let renamed = |records: &mut Vec<Value>| {
+        let id = records[0]["entity_id"]
+            .as_str()
+            .unwrap()
+            .replace(":z:", ":y:");
+        records[0]["entity_id"] = json!(id);
+    };
+    let extra = |records: &mut Vec<Value>| {
+        let mut record = records[0].clone();
+        record["entity_id"] = json!("build:extra");
+        records.push(record);
+    };
+    let missing = |records: &mut Vec<Value>| drop(records.pop());
+    let repeated = |records: &mut Vec<Value>| records[1] = records[0].clone();
+    type Change<'a> = &'a dyn Fn(&mut Vec<Value>);
+    let changes: [(&str, Change); 4] = [
+        ("renamed", &renamed),
+        ("extra", &extra),
+        ("missing", &missing),
+        ("repeated", &repeated),
+    ];
+    for (name, change) in changes {
+        let mut records = records();
+        change(&mut records);
+        // The image names this generation, but holds the golden entities.
+        let generation = generation_of(records);
+        let directory = scratch_dir(name);
+        write_generation(&directory, &generation);
+        let file = assemble(golden_segments(&generation), 5);
+        deep(&file).unwrap();
+        let error = check_projection(&file, &directory).unwrap_err();
+        assert!(
+            matches!(&error, Fpk3Error::Equivalence { what, .. }
+                if what == "generation-entities.jsonl"),
+            "{name}: {error}"
+        );
+        let _ = std::fs::remove_dir_all(&directory);
+    }
+}
+
+#[test]
+fn equivalence_detects_an_entities_file_changed_after_its_manifest() {
+    let directory = scratch_dir("entities-file");
+    let mut generation = generation();
+    let at = generation.entities_jsonl.len() - 1;
+    generation.entities_jsonl.insert(at, b' ');
+    write_generation(&directory, &generation);
+    let error = check_projection(&golden(), &directory).unwrap_err();
+    assert!(
+        matches!(&error, Fpk3Error::Equivalence { what, detail }
+            if what == "generation-entities.jsonl" && detail.contains("SHA-256")),
         "{error}"
     );
     let _ = std::fs::remove_dir_all(&directory);
@@ -2175,7 +2217,7 @@ fn meta_with_wrong_enums_is_rejected() {
 #[test]
 fn compression_bomb_is_rejected_before_inflating() {
     let result = mutated(|file| {
-        let start = segment(file, 60, None).start;
+        let start = segment(file, 50, None).start;
         put_u32(file, start + 8 + 8, 16); // stored_len 16 ...
         put_u32(file, start + 8 + 12, 15 << 20); // ... raw_len 15 MiB
     });
@@ -2188,7 +2230,7 @@ fn compression_bomb_is_rejected_before_inflating() {
 #[test]
 fn understated_raw_len_is_bounded_and_rejected() {
     let result = mutated(|file| {
-        let start = segment(file, 60, None).start;
+        let start = segment(file, 50, None).start;
         let raw = u32::from_le_bytes(file[start + 20..start + 24].try_into().unwrap());
         put_u32(file, start + 20, raw - 1);
     });
@@ -2202,7 +2244,7 @@ fn understated_raw_len_is_bounded_and_rejected() {
 fn corrupt_and_truncated_zlib_streams_are_rejected() {
     // A wrong Adler-32 trailer.
     let result = mutated(|file| {
-        let end = segment(file, 60, None).end;
+        let end = segment(file, 50, None).end;
         file[end - 1] ^= 0x01;
     });
     assert!(
@@ -2213,10 +2255,13 @@ fn corrupt_and_truncated_zlib_streams_are_rejected() {
     // shortened to match: the inflated bytes are complete, the stream is not.
     let generation = generation();
     let mut segments = golden_segments(&generation);
-    let cold = &mut segments.last_mut().unwrap().data;
-    cold.truncate(cold.len() - 4);
-    let stored_len = (cold.len() - 40) as u32;
-    cold[16..20].copy_from_slice(&stored_len.to_le_bytes());
+    let payloads = segments
+        .iter_mut()
+        .find(|segment| segment.segment_type == 50)
+        .unwrap();
+    payloads.data.truncate(payloads.data.len() - 4);
+    let stored_len = (payloads.data.len() - 40) as u32;
+    payloads.data[16..20].copy_from_slice(&stored_len.to_le_bytes());
     let file = assemble(segments, 5);
     let result = deep(&file);
     assert!(
@@ -2261,15 +2306,15 @@ fn overflowing_offsets_are_rejected() {
         Err(Fpk3Error::InvalidDirectory { .. })
     ));
 
-    // A cold block stored_offset near u64::MAX.
+    // A block stored_offset near u64::MAX.
     let result = mutated(|file| {
-        let start = segment(file, 60, None).start;
+        let start = segment(file, 50, None).start;
         put_u64(file, start + 8, u64::MAX - 1);
     });
     assert!(matches!(
         result,
         Err(Fpk3Error::InvalidBlock {
-            segment: "COLD_RECORDS",
+            segment: "PAYLOADS",
             ..
         })
     ));
@@ -2283,13 +2328,13 @@ fn overflowing_offsets_are_rejected() {
 
     // A block_count of u64::MAX.
     let result = mutated(|file| {
-        let start = segment(file, 60, None).start;
+        let start = segment(file, 50, None).start;
         put_u64(file, start, u64::MAX);
     });
     assert!(matches!(
         result,
         Err(Fpk3Error::InvalidBlock {
-            segment: "COLD_RECORDS",
+            segment: "PAYLOADS",
             ..
         })
     ));
@@ -2347,7 +2392,7 @@ fn no_panic_on_resealed_mutations_of_segment_bytes() {
         // Every byte of the fixed-width tables and LISTS; every 5th byte of
         // the large pools, META and the compressed blocks.
         let (step, masks): (usize, &[u8]) = match entry.segment_type {
-            1 | 10 | 11 | 50 | 60 => (5, &[0xFF]),
+            1 | 10 | 11 | 50 => (5, &[0xFF]),
             2 => continue,
             _ => (1, &[0x01, 0xFF]),
         };
@@ -2409,23 +2454,15 @@ fn fuzz_seeds() -> Vec<(&'static str, Vec<u8>)> {
         (
             "compression-bomb.fpk3",
             resealed(&|file| {
-                let start = segment(file, 60, None).start;
-                put_u32(file, start + 16, 16);
-                put_u32(file, start + 20, 15 << 20);
-            }),
-        ),
-        (
-            "payload-compression-bomb.fpk3",
-            resealed(&|file| {
                 let start = segment(file, 50, None).start;
                 put_u32(file, start + 16, 16);
                 put_u32(file, start + 20, 15 << 20);
             }),
         ),
         (
-            "overflowing-cold-offset.fpk3",
+            "overflowing-block-offset.fpk3",
             resealed(&|file| {
-                let start = segment(file, 60, None).start;
+                let start = segment(file, 50, None).start;
                 put_u64(file, start + 8, u64::MAX - 1);
             }),
         ),

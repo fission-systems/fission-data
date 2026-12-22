@@ -8,9 +8,7 @@
 //! The images cover both byte sources:
 //! - `Bytes` at 64 KiB pages, opened `Lazy` with the pinned root;
 //! - `PagedFile` at 4 KiB pages with a 64-page cache, so items cross page
-//!   boundaries and pages are evicted and verified again. Its
-//!   `COLD_RECORDS` bytes are overwritten, so any query that read cold data
-//!   would fail its page digest (spec section 14, "Hot coverage rule").
+//!   boundaries and pages are evicted and verified again.
 #![cfg(feature = "writer")]
 
 use std::fmt::Debug;
@@ -25,8 +23,6 @@ use fission_kb::fpk3::writer::{write_generation, WriterOptions};
 use fission_kb::resolver::{FunctionFingerprint, KnowledgeResolver};
 use fission_kb::target::{ConsumerContext, TargetContext};
 use fission_kb::Result;
-
-const COLD_RECORDS: u16 = 60;
 
 fn zlib_generation() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -46,26 +42,9 @@ fn scratch_dir(name: &str) -> PathBuf {
 fn image(generation: &Path, page_size: u32) -> Vec<u8> {
     let options = WriterOptions {
         page_size,
-        cold_block_target: page_size,
         payload_block_target: page_size,
     };
     write_generation(generation, &options).unwrap().bytes
-}
-
-/// Overwrite every stored byte of `COLD_RECORDS`. The header and therefore
-/// the root are unchanged; only the cold pages stop matching their digests.
-fn scramble_cold_records(bytes: &mut [u8]) {
-    let report = validate_deep(bytes, &Default::default()).unwrap();
-    let cold = report
-        .segments
-        .iter()
-        .find(|segment| segment.segment_type == COLD_RECORDS)
-        .unwrap();
-    let start = usize::try_from(cold.offset).unwrap();
-    let end = start + usize::try_from(cold.stored_len).unwrap();
-    for byte in &mut bytes[start..end] {
-        *byte ^= 0x5a;
-    }
 }
 
 /// The resolvers under test: the JSONL backend first.
@@ -85,11 +64,10 @@ impl Backends {
         let in_memory =
             Fpk3Reader::from_bytes(bytes, &OpenOptions::with_expected_root(root)).unwrap();
 
-        let mut paged_bytes = image(generation, 4096);
+        let paged_bytes = image(generation, 4096);
         let paged_root = validate_deep(&paged_bytes, &Default::default())
             .unwrap()
             .root_sha256;
-        scramble_cold_records(&mut paged_bytes);
         let path = scratch_dir(name).join("paged.fpk3");
         std::fs::write(&path, &paged_bytes).unwrap();
         let options = OpenOptions {
@@ -103,10 +81,7 @@ impl Backends {
             jsonl,
             fpk3: vec![
                 ("bytes-64k", KnowledgeResolver::from_fpk3(in_memory)),
-                (
-                    "paged-4k-cold-scrambled",
-                    KnowledgeResolver::from_fpk3(paged),
-                ),
+                ("paged-4k", KnowledgeResolver::from_fpk3(paged)),
             ],
         }
     }

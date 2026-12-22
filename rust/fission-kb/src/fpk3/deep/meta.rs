@@ -41,7 +41,6 @@ pub(crate) struct Meta {
     pub(crate) source: Source,
     pub(crate) indexes: Vec<IndexDecl>,
     pub(crate) payload_block_target: u64,
-    pub(crate) cold_block_target: u64,
     pub(crate) counts: Vec<(String, u64)>,
 }
 
@@ -259,7 +258,6 @@ pub(crate) fn parse(bytes: &[u8], header_page_size: u32) -> Result<Meta> {
             "compressor",
             "page_size",
             "payload_block_target",
-            "cold_block_target",
         ],
         "META.writer",
     )?;
@@ -297,7 +295,6 @@ pub(crate) fn parse(bytes: &[u8], header_page_size: u32) -> Result<Meta> {
         value => Ok(value),
     };
     let payload_block_target = positive("payload_block_target")?;
-    let cold_block_target = positive("cold_block_target")?;
 
     let count_keys: Vec<&str> = spec::COUNT_KEYS.iter().map(|(key, _)| *key).collect();
     let counts_object = exact_keys(
@@ -315,7 +312,6 @@ pub(crate) fn parse(bytes: &[u8], header_page_size: u32) -> Result<Meta> {
         source,
         indexes,
         payload_block_target,
-        cold_block_target,
         counts,
     })
 }

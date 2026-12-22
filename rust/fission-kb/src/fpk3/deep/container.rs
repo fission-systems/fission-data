@@ -380,14 +380,13 @@ fn parse_directory(
             }
         }
 
-        if flags & !(spec::FLAG_REQUIRED | spec::FLAG_COLD) != 0 {
+        if flags & !spec::FLAG_REQUIRED != 0 {
             return Err(directory_error(
                 index,
                 "undefined segment_flags bits are set",
             ));
         }
         let required = flags & spec::FLAG_REQUIRED != 0;
-        let cold = flags & spec::FLAG_COLD != 0;
         let kind = spec::segment_kind(segment_type);
         match kind {
             None => {
@@ -419,14 +418,7 @@ fn parse_directory(
                 if !required {
                     return Err(directory_error(index, "required flag is not set"));
                 }
-                let is_cold = segment_type == seg::COLD_RECORDS;
-                if cold != is_cold {
-                    return Err(directory_error(
-                        index,
-                        "cold flag must be set only on COLD_RECORDS",
-                    ));
-                }
-                let expected_codec = if is_cold || segment_type == seg::PAYLOADS {
+                let expected_codec = if segment_type == seg::PAYLOADS {
                     spec::CODEC_ZLIB
                 } else {
                     spec::CODEC_RAW

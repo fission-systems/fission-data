@@ -14,8 +14,7 @@ const HEADER_SIZE: usize = 128;
 const DIRECTORY_ENTRY_SIZE: usize = 64;
 const NONE: u32 = u32::MAX;
 
-pub(super) const FLAG_REQUIRED: u32 = 1;
-pub(super) const FLAG_COLD: u32 = 1 << 1;
+const FLAG_REQUIRED: u32 = 1;
 pub(super) const CODEC_RAW: u16 = 0;
 pub(super) const CODEC_ZLIB_BLOCKS: u16 = 1;
 

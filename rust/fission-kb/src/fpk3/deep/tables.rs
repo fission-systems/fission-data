@@ -671,7 +671,7 @@ fn offset_pool<'a>(
 }
 
 /// Decode every pool and table and check every structural invariant of
-/// spec section 8.4 except `COLD_RECORDS` (see `cold`).
+/// spec section 8.4 except the contents of `PAYLOADS` (see `payloads`).
 pub(crate) fn decode<'a>(
     container: Container<'a>,
     meta: Meta,
@@ -1778,7 +1778,7 @@ pub(crate) fn decode<'a>(
         let actual = match *segment_type {
             seg::STRINGS => position(strings.len()),
             // Checked once their block tables are validated.
-            seg::PAYLOADS | seg::COLD_RECORDS => continue,
+            seg::PAYLOADS => continue,
             other => container.rows(other)?,
         };
         meta.check_count(key, actual)?;

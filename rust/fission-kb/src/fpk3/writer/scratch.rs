@@ -5,13 +5,13 @@ use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Where [`ImageBuilder`](super::ImageBuilder) keeps the records and the
+/// Where [`ImageBuilder`](super::ImageBuilder) keeps the payloads and the
 /// compressed blocks until the image is written.
 #[derive(Debug, Clone)]
 pub enum ScratchSpace {
     Memory,
     /// Temporary files in this directory. They need about the size of all
-    /// records plus that of the image, and are removed when done.
+    /// payloads, raw and compressed, and are removed when done.
     Directory(PathBuf),
 }
 

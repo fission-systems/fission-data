@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc::sync_channel;
 
-use fission_kb::canonical::{canonical_json, sha256_hex};
+use fission_kb::canonical::sha256_hex;
 use fission_kb::fpk3::writer::{
     ImageBuilder, ImageSource, PreparedRecord, ScratchSpace, ShardSource, WriterOptions,
 };
@@ -507,8 +507,7 @@ impl<'a> Plan<'a> {
             } else {
                 rewriter.record(original, self.options.relocations)
             };
-            copy.records
-                .push(PreparedRecord::new(&record, &canonical_json(&record)?)?);
+            copy.records.push(PreparedRecord::new(&record)?);
             let payload = &record["payload"];
             if is_implementation(&record) {
                 copy.masks.push((
@@ -622,7 +621,7 @@ fn build<W: std::io::Write + std::io::Seek>(
     let plan = Plan::new(source, options);
     let mut builder = ImageBuilder::new(&WriterOptions::default(), scratch)?;
     for line in &source.shared {
-        builder.add(PreparedRecord::new(&serde_json::from_str(line)?, line)?)?;
+        builder.add(PreparedRecord::new(&serde_json::from_str(line)?)?)?;
     }
     let mut probes: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
     let mut masks = MasksBySize::new();

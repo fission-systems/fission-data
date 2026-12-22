@@ -92,7 +92,7 @@ impl Backends {
         let path = scratch_dir(name).join("paged.fpk3");
         std::fs::write(&path, &paged_bytes).unwrap();
         let options = OpenOptions {
-            page_cache_pages: 64,
+            page_cache_bytes: 64 * 4096,
             ..OpenOptions::with_expected_root(paged_root)
         };
         let paged = Fpk3Reader::open_file(&path, &options).unwrap();

@@ -8,9 +8,10 @@
 use serde::Serialize;
 use serde_json::Value;
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
+mod entity;
 mod fpk3;
 
 use crate::byte_identification::ByteIdentificationIndex;
@@ -18,8 +19,13 @@ use crate::error::{Error, Result};
 use crate::fpk3::reader::{Fpk3Reader, OpenOptions, ValidationState};
 use crate::generation::VerifiedGeneration;
 use crate::provenance::{KnowledgeClaimProvenance, KnowledgeProvenance};
-use crate::target::{parse_targets, ConsumerContext};
-use crate::trust::{resolve_trust, TrustDecision};
+use crate::target::ConsumerContext;
+use crate::trust::{resolve_trust_object, TrustDecision};
+
+use entity::{
+    Entity, FunctionPayload, InstancePayload, LayoutPayload, Query, StructuralPayload,
+    SymbolPayload, Text, Texts,
+};
 
 /// Function fingerprint supplied by a consumer (for example Fission bytes).
 #[derive(Debug, Clone, Default)]
@@ -184,17 +190,67 @@ struct GenerationBackend {
     index: ResolverIndex,
 }
 
-type Ids<'a> = Cow<'a, [String]>;
+/// An FPK3 entity a query has to look at.
+struct Candidate {
+    entity_id: String,
+    row: u32,
+}
+
+/// Entities a query has to look at, sorted by entity id.
+enum Candidates<'a> {
+    Ids(&'a [String]),
+    Rows(Vec<Candidate>),
+}
+
+impl Candidates<'_> {
+    fn len(&self) -> usize {
+        match self {
+            Self::Ids(ids) => ids.len(),
+            Self::Rows(rows) => rows.len(),
+        }
+    }
+}
 
 impl Backend {
-    fn entity(&self, entity_id: &str) -> Result<Option<Cow<'_, Value>>> {
+    fn entity(&self, entity_id: &str) -> Result<Option<Entity<'_>>> {
         match self {
             Self::Generation(backend) => Ok(backend
                 .generation
                 .generation()
                 .entity(entity_id)
-                .map(Cow::Borrowed)),
-            Self::Fpk3(backend) => Ok(backend.entity(entity_id)?.map(Cow::Owned)),
+                .map(Entity::Record)),
+            Self::Fpk3(backend) => Ok(backend.entity(entity_id)?.map(Entity::Row)),
+        }
+    }
+
+    /// Entity `index` of `candidates`.
+    fn candidate(&self, candidates: &Candidates<'_>, index: usize) -> Result<Option<Entity<'_>>> {
+        match (self, candidates) {
+            (Self::Fpk3(backend), Candidates::Rows(rows)) => rows
+                .get(index)
+                .map(|found| backend.entity_at(found.row, &found.entity_id))
+                .transpose()
+                .map(|entity| entity.map(Entity::Row)),
+            (_, Candidates::Ids(ids)) => match ids.get(index) {
+                Some(entity_id) => self.entity(entity_id),
+                None => Ok(None),
+            },
+            (Self::Generation(_), Candidates::Rows(_)) => Ok(None),
+        }
+    }
+
+    /// Fields of the payload of `entity_id`, which FPK3 rows may already
+    /// have resolved to `row`.
+    fn payload_as<T>(&self, entity_id: &str, row: Option<u32>) -> Result<Option<T>>
+    where
+        T: serde::de::DeserializeOwned + for<'v> From<&'v Value>,
+    {
+        if let (Self::Fpk3(backend), Some(row)) = (self, row) {
+            return backend.payload_as(row);
+        }
+        match self.entity(entity_id)? {
+            Some(entity) => entity.payload_as(),
+            None => Ok(None),
         }
     }
 
@@ -222,9 +278,9 @@ impl Backend {
         }
     }
 
-    fn function_candidates(&self, fingerprint: &FunctionFingerprint) -> Result<Ids<'_>> {
+    fn function_candidates(&self, fingerprint: &FunctionFingerprint) -> Result<Candidates<'_>> {
         match self {
-            Self::Generation(backend) => Ok(Cow::Borrowed(match fingerprint.size {
+            Self::Generation(backend) => Ok(Candidates::Ids(match fingerprint.size {
                 Some(size) => backend
                     .index
                     .function_impls_by_size
@@ -233,78 +289,98 @@ impl Backend {
                     .unwrap_or(&[]),
                 None => &backend.index.function_impls,
             })),
-            Self::Fpk3(backend) => backend.function_candidates(fingerprint).map(Cow::Owned),
+            Self::Fpk3(backend) => backend
+                .function_candidates(fingerprint)
+                .map(Candidates::Rows),
         }
     }
 
     /// Implementations matching `bytes`, sorted by entity id.
-    fn function_bytes(&self, bytes: &[u8]) -> Result<Vec<String>> {
+    fn function_bytes(&self, bytes: &[u8]) -> Result<Vec<Entity<'_>>> {
         match self {
             Self::Generation(backend) => Ok(backend
                 .index
                 .function_bytes
                 .lookup(bytes)
                 .into_iter()
-                .map(str::to_owned)
+                .filter_map(|entity_id| backend.generation.generation().entity(entity_id))
+                .map(Entity::Record)
                 .collect()),
-            Self::Fpk3(backend) => backend.function_bytes(bytes),
+            Self::Fpk3(backend) => backend
+                .function_bytes(bytes)?
+                .iter()
+                .map(|found| {
+                    backend
+                        .entity_at(found.row, &found.entity_id)
+                        .map(Entity::Row)
+                })
+                .collect(),
         }
     }
 
-    fn structural_by_name(&self, name: &str) -> Result<Ids<'_>> {
+    fn structural_by_name(&self, name: &str) -> Result<Candidates<'_>> {
         match self {
             Self::Generation(backend) => Ok(borrowed(backend.index.structural_by_name.get(name))),
-            Self::Fpk3(backend) => backend.structural_by_name(name).map(Cow::Owned),
+            Self::Fpk3(backend) => backend.structural_by_name(name).map(Candidates::Rows),
         }
     }
 
-    fn aggregate_structural_ids(&self) -> Result<Ids<'_>> {
+    fn aggregate_structural_ids(&self) -> Result<Candidates<'_>> {
         match self {
-            Self::Generation(backend) => Ok(Cow::Borrowed(&backend.index.aggregate_structural_ids)),
-            Self::Fpk3(backend) => backend.aggregate_structural_ids().map(Cow::Owned),
+            Self::Generation(backend) => {
+                Ok(Candidates::Ids(&backend.index.aggregate_structural_ids))
+            }
+            Self::Fpk3(backend) => backend.aggregate_structural_ids().map(Candidates::Rows),
         }
     }
 
-    fn layouts_by_type(&self, structural_id: &str) -> Result<Ids<'_>> {
-        match self {
-            Self::Generation(backend) => Ok(borrowed(
-                backend.index.layouts_by_type_ref.get(structural_id),
+    /// The layouts of a structural type.
+    fn layouts_by_type(&self, structural: &Entity<'_>) -> Result<Candidates<'_>> {
+        match (self, structural) {
+            (Self::Fpk3(backend), Entity::Row(row)) => {
+                backend.layouts_by_type(row.index()).map(Candidates::Rows)
+            }
+            (Self::Generation(backend), _) => Ok(borrowed(
+                backend
+                    .index
+                    .layouts_by_type_ref
+                    .get(&structural.entity_id()?),
             )),
-            Self::Fpk3(backend) => backend.layouts_by_type(structural_id).map(Cow::Owned),
+            (Self::Fpk3(_), Entity::Record(_)) => Ok(Candidates::Ids(&[])),
         }
     }
 
-    fn semantic_by_symbol(&self, symbol: &str) -> Result<Ids<'_>> {
+    fn semantic_by_symbol(&self, symbol: &str) -> Result<Candidates<'_>> {
         match self {
             Self::Generation(backend) => Ok(borrowed(backend.index.semantic_by_symbol.get(symbol))),
-            Self::Fpk3(backend) => backend.semantic_by_symbol(symbol).map(Cow::Owned),
+            Self::Fpk3(backend) => backend.semantic_by_symbol(symbol).map(Candidates::Rows),
         }
     }
 
-    fn symbols_by_name(&self, name: &str) -> Result<Ids<'_>> {
+    fn symbols_by_name(&self, name: &str) -> Result<Candidates<'_>> {
         match self {
             Self::Generation(backend) => Ok(borrowed(backend.index.symbols_by_name.get(name))),
-            Self::Fpk3(backend) => backend.symbols_by_name(name).map(Cow::Owned),
+            Self::Fpk3(backend) => backend.symbols_by_name(name).map(Candidates::Rows),
         }
     }
 
-    fn toolchain_patterns(&self) -> Result<Ids<'_>> {
+    fn toolchain_patterns(&self) -> Result<Candidates<'_>> {
         match self {
-            Self::Generation(backend) => Ok(Cow::Borrowed(&backend.index.toolchain_patterns)),
-            Self::Fpk3(backend) => backend.toolchain_patterns().map(Cow::Owned),
+            Self::Generation(backend) => Ok(Candidates::Ids(&backend.index.toolchain_patterns)),
+            Self::Fpk3(backend) => backend.toolchain_patterns().map(Candidates::Rows),
         }
     }
 
-    fn runtime_observations(&self) -> Result<Ids<'_>> {
+    fn runtime_observations(&self) -> Result<Candidates<'_>> {
         match self {
-            Self::Generation(backend) => Ok(Cow::Borrowed(&backend.index.runtime_observations)),
-            Self::Fpk3(backend) => backend.runtime_observations().map(Cow::Owned),
+            Self::Generation(backend) => Ok(Candidates::Ids(&backend.index.runtime_observations)),
+            Self::Fpk3(backend) => backend.runtime_observations().map(Candidates::Rows),
         }
     }
 }
 
-fn borrowed(ids: Option<&Vec<String>>) -> Ids<'_> {
-    Cow::Borrowed(ids.map(Vec::as_slice).unwrap_or(&[]))
+fn borrowed(ids: Option<&Vec<String>>) -> Candidates<'_> {
+    Candidates::Ids(ids.map(Vec::as_slice).unwrap_or(&[]))
 }
 
 /// Entity-id indexes built once when the resolver opens a generation, so
@@ -449,76 +525,6 @@ impl ResolverIndex {
     }
 }
 
-fn scope_matches_targets(applicability: &Value, context: &ConsumerContext) -> Result<bool> {
-    let object = applicability
-        .as_object()
-        .ok_or_else(|| Error::Target("applicability must be an object".into()))?;
-    if let Some(languages) = object.get("languages") {
-        let values: BTreeSet<String> = languages
-            .as_array()
-            .ok_or_else(|| Error::Target("applicability languages must be an array".into()))?
-            .iter()
-            .map(|item| {
-                item.as_str()
-                    .map(str::to_owned)
-                    .ok_or_else(|| Error::Target("language must be a string".into()))
-            })
-            .collect::<Result<_>>()?;
-        if context.languages.is_empty() || !context.languages.is_subset(&values) {
-            return Ok(false);
-        }
-    }
-    if let Some(targets_value) = object.get("targets") {
-        let targets = parse_targets(targets_value)?;
-        let scope_keys: BTreeSet<String> = targets
-            .iter()
-            .map(|target| target.canonical_key())
-            .collect::<Result<_>>()?;
-        if context.targets.is_empty() {
-            return Ok(false);
-        }
-        for target in &context.targets {
-            if !scope_keys.contains(&target.canonical_key()?) {
-                return Ok(false);
-            }
-        }
-    }
-    Ok(true)
-}
-
-fn entity_matches_targets(entity: &Value, context: &ConsumerContext) -> Result<bool> {
-    if let Some(scopes) = entity.get("applicability_scopes").and_then(Value::as_array) {
-        for scope in scopes {
-            if scope_matches_targets(scope, context)? {
-                return Ok(true);
-            }
-        }
-        return Ok(false);
-    }
-    if let Some(applicability) = entity.get("applicability") {
-        return scope_matches_targets(applicability, context);
-    }
-    Ok(false)
-}
-
-fn with_candidate_build_refs(entity: &Value, context: &ConsumerContext) -> ConsumerContext {
-    let mut enriched = context.clone();
-    if enriched.build_refs.is_empty() {
-        if let Some(refs) = entity
-            .get("applicability")
-            .and_then(|value| value.get("build_refs"))
-            .and_then(Value::as_array)
-        {
-            for item in refs {
-                if let Some(build_ref) = item.as_str() {
-                    enriched.build_refs.insert(build_ref.to_owned());
-                }
-            }
-        }
-    }
-    enriched
-}
-
 fn string_field(value: &Value, field: &str) -> Option<String> {
     value.get(field).and_then(Value::as_str).map(str::to_owned)
 }
@@ -574,7 +580,7 @@ impl KnowledgeResolver {
     #[must_use]
     pub fn from_fpk3(reader: Fpk3Reader) -> Self {
         Self {
-            backend: Backend::Fpk3(Box::new(fpk3::Fpk3Backend { reader })),
+            backend: Backend::Fpk3(Box::new(fpk3::Fpk3Backend::new(reader))),
         }
     }
 
@@ -606,85 +612,73 @@ impl KnowledgeResolver {
         self.fpk3().map(Fpk3Reader::validation_state)
     }
 
-    fn symbol_name(&self, symbol_ref: &str) -> Result<Option<String>> {
-        let Some(entity) = self.backend.entity(symbol_ref)? else {
-            return Ok(None);
-        };
-        let Some(payload) = entity.get("payload") else {
-            return Ok(None);
-        };
-        Ok(string_field(payload, "canonical_name").or_else(|| string_field(payload, "mangled")))
+    fn symbol_name(&self, symbol_ref: &str, row: Option<u32>) -> Result<Option<String>> {
+        Ok(self
+            .backend
+            .payload_as::<SymbolPayload>(symbol_ref, row)?
+            .and_then(SymbolPayload::name))
     }
 
     fn knowledge_provenance(
         &self,
-        entity: &Value,
+        entity: &Entity<'_>,
         context: &ConsumerContext,
         trust: &TrustDecision,
     ) -> Result<KnowledgeProvenance> {
-        let entity_id = string_field(entity, "entity_id")
-            .ok_or_else(|| Error::Generation("entity missing entity_id".into()))?;
-        let record_id = string_field(entity, "record_id").unwrap_or_else(|| entity_id.clone());
-        let sharing = string_field(entity, "sharing");
-        let is_shared = sharing.as_deref() == Some("shared");
-        let raw_claims: Vec<&Value> = if is_shared {
-            entity
-                .get("projection")
-                .and_then(|projection| projection.get("claims"))
-                .and_then(Value::as_array)
-                .map(|claims| claims.iter().collect())
-                .unwrap_or_default()
-        } else {
-            entity
-                .get("members")
-                .and_then(Value::as_array)
-                .map(|members| members.iter().collect())
-                .unwrap_or_default()
-        };
+        let entity_id = entity.entity_id()?;
+        let record_id = entity
+            .text(Text::RecordId)?
+            .unwrap_or_else(|| entity_id.clone());
+        let mut dataset_ids = entity.texts(Texts::DatasetIds)?;
         let mut claims = Vec::new();
-        for raw in raw_claims {
-            let dataset_id = string_field(raw, "dataset_id")
-                .or_else(|| string_field(entity, "dataset_id"))
-                .or_else(|| string_array(entity, "dataset_ids").into_iter().next())
-                .unwrap_or_else(|| "<unknown>".into());
-            let record_id = string_field(raw, "record_id").unwrap_or_else(|| record_id.clone());
-            let claim_sha256 =
-                string_field(raw, "claim_sha256").or_else(|| string_field(entity, "claim_sha256"));
-            let record_sha256 = string_field(raw, "record_sha256")
-                .or_else(|| string_field(entity, "record_sha256"));
-            // Attestations bind to the original shard claim only. An empty
-            // member claim attestation list is preserved as empty; never
-            // borrow the merged entity's attestations from other claims.
-            let attestation_refs = string_array(raw, "attestation_refs");
-            let shard_manifest_sha256 = self.backend.shard_manifest_sha256(&dataset_id)?;
+        for raw in entity.claims()? {
+            let dataset_id = match raw.dataset_id {
+                Some(dataset_id) => dataset_id,
+                None => entity
+                    .text(Text::DatasetId)?
+                    .or_else(|| dataset_ids.first().cloned())
+                    .unwrap_or_else(|| "<unknown>".into()),
+            };
+            let claim_sha256 = match raw.claim_sha256 {
+                Some(digest) => Some(digest),
+                None => entity.text(Text::ClaimSha256)?,
+            };
+            let record_sha256 = match raw.record_sha256 {
+                Some(digest) => Some(digest),
+                None => entity.text(Text::RecordSha256)?,
+            };
             claims.push(KnowledgeClaimProvenance {
+                shard_manifest_sha256: self.backend.shard_manifest_sha256(&dataset_id)?,
                 dataset_id,
-                record_id,
+                record_id: raw.record_id.unwrap_or_else(|| record_id.clone()),
                 claim_sha256,
                 record_sha256,
-                attestation_refs,
-                shard_manifest_sha256,
+                // Attestations bind to the original shard claim only. An
+                // empty member claim attestation list is preserved as empty;
+                // never borrow the merged entity's attestations from other
+                // claims.
+                attestation_refs: raw.attestation_refs,
             });
         }
         if claims.is_empty() {
-            let dataset_id = string_field(entity, "dataset_id")
-                .or_else(|| string_array(entity, "dataset_ids").into_iter().next())
+            let dataset_id = entity
+                .text(Text::DatasetId)?
+                .or_else(|| dataset_ids.first().cloned())
                 .unwrap_or_else(|| "<unknown>".into());
             claims.push(KnowledgeClaimProvenance {
                 shard_manifest_sha256: self.backend.shard_manifest_sha256(&dataset_id)?,
                 dataset_id,
                 record_id: record_id.clone(),
-                claim_sha256: string_field(entity, "claim_sha256"),
-                record_sha256: string_field(entity, "record_sha256"),
-                attestation_refs: string_array(entity, "attestation_refs"),
+                claim_sha256: entity.text(Text::ClaimSha256)?,
+                record_sha256: entity.text(Text::RecordSha256)?,
+                attestation_refs: entity.texts(Texts::AttestationRefs)?,
             });
         }
         claims.sort_by(|left, right| {
             left.dataset_id
                 .cmp(&right.dataset_id)
-                .then(left.record_id.cmp(&right.record_id))
+                .then_with(|| left.record_id.cmp(&right.record_id))
         });
-        let mut dataset_ids = string_array(entity, "dataset_ids");
         if dataset_ids.is_empty() {
             dataset_ids = claims
                 .iter()
@@ -693,16 +687,9 @@ impl KnowledgeResolver {
         }
         dataset_ids.sort();
         dataset_ids.dedup();
-        let mut build_refs = entity
-            .get("applicability")
-            .map(|applicability| string_array(applicability, "build_refs"))
-            .unwrap_or_default();
+        let mut build_refs = entity.build_refs()?;
         if build_refs.is_empty() {
-            if let Some(scopes) = entity.get("applicability_scopes").and_then(Value::as_array) {
-                for scope in scopes {
-                    build_refs.extend(string_array(scope, "build_refs"));
-                }
-            }
+            build_refs = entity.scoped_build_refs()?;
         }
         build_refs.sort();
         build_refs.dedup();
@@ -711,71 +698,54 @@ impl KnowledgeResolver {
             generation_manifest_sha256: self.backend.generation_manifest_sha256().to_owned(),
             entity_id,
             record_id,
-            domain: string_field(entity, "domain"),
-            record_kind: string_field(entity, "record_kind"),
-            schema: string_field(entity, "schema"),
-            sharing,
+            domain: entity.text(Text::Domain)?,
+            record_kind: entity.text(Text::RecordKind)?,
+            schema: entity.text(Text::Schema)?,
+            sharing: entity.text(Text::Sharing)?,
             claims,
             dataset_ids,
             build_refs,
             target_context: context.targets.clone(),
-            evidence_refs: string_array(entity, "evidence_refs"),
-            attestation_refs: string_array(entity, "attestation_refs"),
+            evidence_refs: entity.texts(Texts::EvidenceRefs)?,
+            attestation_refs: entity.texts(Texts::AttestationRefs)?,
             trust: trust.clone(),
-            language: string_field(entity, "language"),
-            library_ref: string_field(entity, "library_ref"),
+            language: entity.text(Text::Language)?,
+            library_ref: entity.text(Text::LibraryRef)?,
         })
     }
 
     fn function_match_for_entity(
         &self,
-        entity: &Value,
-        payload: &Value,
-        context: &ConsumerContext,
+        entity: &Entity<'_>,
+        function: FunctionPayload,
+        query: &Query<'_>,
     ) -> Result<Option<FunctionMatch>> {
-        if !entity_matches_targets(entity, context)? {
+        if !entity.matches_targets(query)? {
             return Ok(None);
         }
-        let code_sha = string_field(payload, "code_sha256");
-        let normalized_sha = string_field(payload, "normalized_code_sha256");
-        let symbol_ref = string_field(payload, "symbol_ref");
-        let symbol_name = match symbol_ref.as_deref() {
-            Some(id) => self.symbol_name(id)?,
+        let symbol_name = match function.symbol_ref.as_deref() {
+            Some(id) => self.symbol_name(id, function.symbol_row)?,
             None => None,
         };
-        let instance_ref = string_field(payload, "instance_ref");
-        let definition_ref = match instance_ref.as_deref() {
-            Some(instance_id) => self.backend.entity(instance_id)?.and_then(|instance| {
-                instance
-                    .get("payload")
-                    .and_then(|instance_payload| string_field(instance_payload, "definition_ref"))
-            }),
+        let definition_ref = match function.instance_ref.as_deref() {
+            Some(id) => self
+                .backend
+                .payload_as::<InstancePayload>(id, function.instance_row)?
+                .and_then(|instance| instance.definition_ref),
             None => None,
         };
-        let dataset_ids = string_array(entity, "dataset_ids");
-        let dataset_id = dataset_ids
-            .first()
-            .cloned()
-            .unwrap_or_else(|| "<unknown>".into());
-        let build_refs = entity
-            .get("applicability")
-            .map(|applicability| string_array(applicability, "build_refs"))
-            .unwrap_or_default();
-        let trust_context = with_candidate_build_refs(entity, context);
-        let trust = resolve_trust(entity, &trust_context)?;
-        let provenance = self.knowledge_provenance(entity, context, &trust)?;
+        let (trust, provenance) = self.trust_and_provenance(entity, query)?;
         Ok(Some(FunctionMatch {
-            entity_id: string_field(entity, "entity_id")
-                .ok_or_else(|| Error::Generation("entity missing entity_id".into()))?,
-            dataset_id,
+            entity_id: entity.entity_id()?,
+            dataset_id: first_dataset_id(entity)?,
             symbol_name,
-            symbol_ref,
-            instance_ref,
+            symbol_ref: function.symbol_ref,
+            instance_ref: function.instance_ref,
             definition_ref,
-            code_sha256: code_sha,
-            normalized_code_sha256: normalized_sha,
-            size: payload.get("size").and_then(Value::as_u64),
-            build_refs,
+            code_sha256: function.code_sha256,
+            normalized_code_sha256: function.normalized_code_sha256,
+            size: function.size,
+            build_refs: entity.build_refs()?,
             trust,
             provenance,
         }))
@@ -796,55 +766,47 @@ impl KnowledgeResolver {
                 "function fingerprint needs at least one hash or symbol".into(),
             ));
         }
-        let candidate_ids = self.backend.function_candidates(fingerprint)?;
+        let query = Query::new(context)?;
+        let candidates = self.backend.function_candidates(fingerprint)?;
         let mut matches = Vec::new();
-        for entity_id in candidate_ids.iter() {
-            let Some(entity) = self.backend.entity(entity_id)? else {
+        for index in 0..candidates.len() {
+            let Some(entity) = self.backend.candidate(&candidates, index)? else {
                 continue;
             };
-            let Some(payload) = entity.get("payload") else {
+            let Some(function) = entity.function()? else {
                 continue;
             };
-            if let Some(size) = fingerprint.size {
-                if payload.get("size").and_then(Value::as_u64) != Some(size) {
-                    continue;
-                }
+            if fingerprint.size.is_some() && function.size != fingerprint.size {
+                continue;
             }
-            let code_sha = string_field(payload, "code_sha256");
-            let normalized_sha = string_field(payload, "normalized_code_sha256");
             // Raw and normalized hashes are independent contracts: never
             // compare a raw hash against normalized_code_sha256 or vice versa.
-            let raw_matches = match fingerprint.code_sha256.as_deref() {
-                Some(raw) => code_sha.as_deref() == Some(raw),
-                None => true,
+            let agrees = |wanted: &Option<String>, stored: &Option<String>| {
+                wanted.is_none() || wanted == stored
             };
-            let normalized_matches = match fingerprint.normalized_code_sha256.as_deref() {
-                Some(normalized) => normalized_sha.as_deref() == Some(normalized),
-                None => true,
-            };
-            let has_hash =
-                fingerprint.code_sha256.is_some() || fingerprint.normalized_code_sha256.is_some();
-            if has_hash && !(raw_matches && normalized_matches) {
-                continue;
-            }
-            let symbol_ref = string_field(payload, "symbol_ref");
-            let symbol_name = match symbol_ref.as_deref() {
-                Some(id) if fingerprint.symbol.is_some() => self.symbol_name(id)?,
-                _ => None,
-            };
-            if let Some(symbol) = fingerprint.symbol.as_deref() {
-                let matches_symbol =
-                    symbol_name.as_deref() == Some(symbol) || symbol_ref.as_deref() == Some(symbol);
-                if !matches_symbol {
-                    continue;
-                }
-            } else if fingerprint.code_sha256.is_none()
-                && fingerprint.normalized_code_sha256.is_none()
+            if !agrees(&fingerprint.code_sha256, &function.code_sha256)
+                || !agrees(
+                    &fingerprint.normalized_code_sha256,
+                    &function.normalized_code_sha256,
+                )
             {
                 continue;
             }
-            if let Some(candidate) = self.function_match_for_entity(&entity, payload, context)? {
-                matches.push(candidate);
+            if let Some(symbol) = fingerprint.symbol.as_deref() {
+                let Some(symbol_ref) = function.symbol_ref.as_deref() else {
+                    continue;
+                };
+                if symbol_ref != symbol
+                    && self
+                        .symbol_name(symbol_ref, function.symbol_row)?
+                        .as_deref()
+                        != Some(symbol)
+                {
+                    continue;
+                }
+            }
+            if let Some(found) = self.function_match_for_entity(&entity, function, &query)? {
+                matches.push(found);
             }
         }
         matches.sort_by(|left, right| left.entity_id.cmp(&right.entity_id));
@@ -864,17 +826,20 @@ impl KnowledgeResolver {
         bytes: &[u8],
         context: &ConsumerContext,
     ) -> Result<Vec<FunctionMatch>> {
+        let entities = self.backend.function_bytes(bytes)?;
+        if entities.is_empty() {
+            // Most functions of a real binary match nothing.
+            return Ok(Vec::new());
+        }
+        let query = Query::new(context)?;
         let mut matches = Vec::new();
-        // Entity ids come back sorted, so matches are in entity-id order.
-        for entity_id in self.backend.function_bytes(bytes)? {
-            let Some(entity) = self.backend.entity(&entity_id)? else {
+        // Entities come back sorted, so matches are in entity-id order.
+        for entity in entities {
+            let Some(function) = entity.function()? else {
                 continue;
             };
-            let Some(payload) = entity.get("payload") else {
-                continue;
-            };
-            if let Some(candidate) = self.function_match_for_entity(&entity, payload, context)? {
-                matches.push(candidate);
+            if let Some(found) = self.function_match_for_entity(&entity, function, &query)? {
+                matches.push(found);
             }
         }
         Ok(matches)
@@ -887,126 +852,99 @@ impl KnowledgeResolver {
         name: &str,
         context: &ConsumerContext,
     ) -> Result<Option<TypeResolution>> {
-        let Some(structural_id) = self.backend.structural_by_name(name)?.first().cloned() else {
-            return Ok(None);
-        };
-        let Some(structural) = self.backend.entity(&structural_id)?.map(Cow::into_owned) else {
-            return Ok(None);
-        };
-        let names = structural
-            .get("payload")
-            .map(|payload| string_array(payload, "names"))
-            .unwrap_or_default();
-        self.resolve_structural_type(&structural_id, &structural, names, context)
+        let candidates = self.backend.structural_by_name(name)?;
+        match self.backend.candidate(&candidates, 0)? {
+            Some(structural) => self
+                .resolve_structural_type(&structural, &Query::new(context)?)
+                .map(Some),
+            None => Ok(None),
+        }
     }
 
     fn resolve_structural_type(
         &self,
-        structural_id: &str,
-        structural: &Value,
-        names: Vec<String>,
-        context: &ConsumerContext,
-    ) -> Result<Option<TypeResolution>> {
-        let payload = structural
-            .get("payload")
+        structural: &Entity<'_>,
+        query: &Query<'_>,
+    ) -> Result<TypeResolution> {
+        let structural_id = structural.entity_id()?;
+        let payload: StructuralPayload = structural
+            .payload_as()?
             .ok_or_else(|| Error::Generation("structural type missing payload".into()))?;
-        let kind = string_field(payload, "kind").unwrap_or_default();
-        let qualified_name = string_field(payload, "qualified_name").unwrap_or_default();
-        let structural_trust = resolve_trust(structural, context)?;
+        let structural_trust = structural.trust_as_given(query)?;
         let structural_provenance =
-            self.knowledge_provenance(structural, context, &structural_trust)?;
+            self.knowledge_provenance(structural, query.context, &structural_trust)?;
         let mut layouts = Vec::new();
-        let layout_ids = self.backend.layouts_by_type(structural_id)?;
-        for entity_id in layout_ids.iter() {
-            let Some(entity) = self.backend.entity(entity_id)? else {
+        let candidates = self.backend.layouts_by_type(structural)?;
+        for index in 0..candidates.len() {
+            let Some(entity) = self.backend.candidate(&candidates, index)? else {
                 continue;
             };
-            let entity: &Value = &entity;
-            let Some(layout_payload) = entity.get("payload") else {
+            if !entity.matches_targets(query)? {
+                continue;
+            }
+            let Some(payload) = entity.payload_as::<LayoutPayload>()? else {
                 continue;
             };
-            if string_field(layout_payload, "type_ref").as_deref() != Some(structural_id) {
+            if payload.type_ref.as_deref() != Some(structural_id.as_str()) {
                 continue;
             }
-            if !entity_matches_targets(entity, context)? {
-                continue;
-            }
-            let dataset_ids = string_array(entity, "dataset_ids");
-            let dataset_id = dataset_ids
-                .first()
-                .cloned()
-                .unwrap_or_else(|| "<unknown>".into());
-            let build_refs = entity
-                .get("applicability")
-                .map(|applicability| string_array(applicability, "build_refs"))
-                .unwrap_or_default();
-            let trust_context = with_candidate_build_refs(entity, context);
-            let trust = resolve_trust(entity, &trust_context)?;
-            let provenance = self.knowledge_provenance(entity, context, &trust)?;
-            let layout = layout_payload.get("layout").cloned();
+            let layout_field = |field: &str| {
+                payload
+                    .layout
+                    .as_ref()
+                    .and_then(|layout| layout.get(field))
+                    .and_then(Value::as_u64)
+            };
+            let (trust, provenance) = self.trust_and_provenance(&entity, query)?;
             layouts.push(ResolvedLayout {
-                entity_id: entity_id.clone(),
-                dataset_id,
-                build_refs,
-                size: layout_payload
-                    .get("layout")
-                    .and_then(|value| value.get("size"))
-                    .and_then(Value::as_u64),
-                alignment: layout_payload
-                    .get("layout")
-                    .and_then(|value| value.get("alignment"))
-                    .and_then(Value::as_u64),
-                layout,
-                fields: value_array(layout_payload, "fields"),
-                enumerators: value_array(layout_payload, "enumerators"),
-                parameters: value_array(layout_payload, "parameters"),
-                return_type: string_field(layout_payload, "return_type"),
-                return_type_canonical: string_field(layout_payload, "return_type_canonical"),
-                variadic: layout_payload
-                    .get("variadic")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
-                underlying_type: string_field(layout_payload, "underlying_type"),
-                layout_sha256: string_field(layout_payload, "layout_sha256"),
-                structural_sha256: string_field(layout_payload, "structural_sha256"),
+                entity_id: entity.entity_id()?,
+                dataset_id: first_dataset_id(&entity)?,
+                build_refs: entity.build_refs()?,
+                size: layout_field("size"),
+                alignment: layout_field("alignment"),
+                layout: payload.layout,
+                fields: payload.fields,
+                enumerators: payload.enumerators,
+                parameters: payload.parameters,
+                return_type: payload.return_type,
+                return_type_canonical: payload.return_type_canonical,
+                variadic: payload.variadic.unwrap_or(false),
+                underlying_type: payload.underlying_type,
+                layout_sha256: payload.layout_sha256,
+                structural_sha256: payload.structural_sha256,
                 trust,
                 provenance,
             });
         }
         layouts.sort_by(|left, right| left.entity_id.cmp(&right.entity_id));
-        Ok(Some(TypeResolution {
-            structural_entity_id: structural_id.to_owned(),
-            kind,
-            qualified_name,
-            names,
+        Ok(TypeResolution {
+            structural_entity_id: structural_id,
+            kind: payload.kind.unwrap_or_default(),
+            qualified_name: payload.qualified_name.unwrap_or_default(),
+            names: payload.names,
             layouts,
             provenance: structural_provenance,
-        }))
+        })
     }
 
     /// Resolve all struct/union aggregate types with target-applicable layouts.
     pub fn resolve_aggregates(&self, context: &ConsumerContext) -> Result<Vec<TypeResolution>> {
+        let query = Query::new(context)?;
         let mut resolutions = Vec::new();
-        for structural_id in self.backend.aggregate_structural_ids()?.iter() {
-            let Some(structural) = self.backend.entity(structural_id)?.map(Cow::into_owned) else {
+        let candidates = self.backend.aggregate_structural_ids()?;
+        for index in 0..candidates.len() {
+            let Some(structural) = self.backend.candidate(&candidates, index)? else {
                 continue;
             };
-            let names = structural
-                .get("payload")
-                .map(|payload| string_array(payload, "names"))
-                .unwrap_or_default();
-            if let Some(resolution) =
-                self.resolve_structural_type(structural_id, &structural, names, context)?
-            {
-                if !resolution.layouts.is_empty() {
-                    resolutions.push(resolution);
-                }
+            let resolution = self.resolve_structural_type(&structural, &query)?;
+            if !resolution.layouts.is_empty() {
+                resolutions.push(resolution);
             }
         }
         resolutions.sort_by(|left, right| {
             left.qualified_name
                 .cmp(&right.qualified_name)
-                .then(left.structural_entity_id.cmp(&right.structural_entity_id))
+                .then_with(|| left.structural_entity_id.cmp(&right.structural_entity_id))
         });
         Ok(resolutions)
     }
@@ -1021,13 +959,13 @@ impl KnowledgeResolver {
         Ok(resolution.filter(|value| value.kind == "prototype"))
     }
 
-    fn entity_trust_and_provenance(
+    fn trust_and_provenance(
         &self,
-        entity: &Value,
-        context: &ConsumerContext,
+        entity: &Entity<'_>,
+        query: &Query<'_>,
     ) -> Result<(TrustDecision, KnowledgeProvenance)> {
-        let trust = resolve_trust(entity, &with_candidate_build_refs(entity, context))?;
-        let provenance = self.knowledge_provenance(entity, context, &trust)?;
+        let trust = entity.trust(query)?;
+        let provenance = self.knowledge_provenance(entity, query.context, &trust)?;
         Ok((trust, provenance))
     }
 
@@ -1041,27 +979,31 @@ impl KnowledgeResolver {
         symbol: &str,
         context: &ConsumerContext,
     ) -> Result<Option<SemanticResolution>> {
-        for entity_id in self.backend.semantic_by_symbol(symbol)?.iter() {
-            let Some(entity) = self.backend.entity(entity_id)? else {
+        let query = Query::new(context)?;
+        let candidates = self.backend.semantic_by_symbol(symbol)?;
+        for index in 0..candidates.len() {
+            let Some(entity) = self.backend.candidate(&candidates, index)? else {
                 continue;
             };
-            let entity: &Value = &entity;
-            if !entity_matches_targets(entity, context)? {
+            if !entity.matches_targets(&query)? {
                 continue;
             }
-            let payload = entity.get("payload").cloned().unwrap_or(Value::Null);
-            let (trust, provenance) = self.entity_trust_and_provenance(entity, context)?;
-            let trust_context = with_candidate_build_refs(entity, context);
+            let entity_id = entity.entity_id()?;
+            let payload = entity.payload()?.unwrap_or(Cow::Owned(Value::Null));
+            let (trust, provenance) = self.trust_and_provenance(&entity, &query)?;
+            let build_refs = entity.trust_build_refs(&query)?;
+            let fact_query = query.trust(&build_refs);
             let mut facts = Vec::new();
             for fact in value_array(&payload, "facts") {
                 let fact_id = string_field(&fact, "fact_id")
                     .or_else(|| string_field(&fact, "id"))
                     .ok_or_else(|| Error::Generation(format!("{entity_id}: fact missing id")))?;
-                let trust_view = serde_json::json!({
-                    "entity_id": fact_id,
-                    "trust": fact.get("trust").cloned().unwrap_or(Value::Null),
-                });
-                let fact_trust = resolve_trust(&trust_view, &trust_context)?;
+                let null = Value::Null;
+                let fact_trust = resolve_trust_object(
+                    Some(fact.get("trust").unwrap_or(&null)),
+                    &fact_query,
+                    &fact_id,
+                )?;
                 facts.push(ResolvedSemanticFact {
                     predicate: string_field(&fact, "predicate").unwrap_or_default(),
                     certainty: string_field(&fact, "certainty").unwrap_or_default(),
@@ -1076,7 +1018,7 @@ impl KnowledgeResolver {
                 });
             }
             return Ok(Some(SemanticResolution {
-                entity_id: entity_id.clone(),
+                entity_id,
                 symbol: symbol.to_owned(),
                 category: string_field(&payload, "category"),
                 resolution: string_field(&payload, "resolution"),
@@ -1098,20 +1040,21 @@ impl KnowledgeResolver {
         bytes: &[u8],
         context: &ConsumerContext,
     ) -> Result<Vec<ToolchainDetection>> {
+        let query = Query::new(context)?;
         let strings = section_strings(bytes);
         let mut detections = Vec::new();
-        for pattern_id in self.backend.toolchain_patterns()?.iter() {
-            let Some(pattern) = self.backend.entity(pattern_id)? else {
+        let candidates = self.backend.toolchain_patterns()?;
+        for index in 0..candidates.len() {
+            let Some(pattern) = self.backend.candidate(&candidates, index)? else {
                 continue;
             };
-            let pattern: &Value = &pattern;
-            if !entity_matches_targets(pattern, context)? {
+            if !pattern.matches_targets(&query)? {
                 continue;
             }
-            let Some(payload) = pattern.get("payload") else {
+            let Some(payload) = pattern.payload()? else {
                 continue;
             };
-            if string_field(payload, "section").as_deref() != Some(section) {
+            if string_field(&payload, "section").as_deref() != Some(section) {
                 continue;
             }
             let Some(rule) = payload.get("match") else {
@@ -1128,18 +1071,18 @@ impl KnowledgeResolver {
             if !matched {
                 continue;
             }
-            for target in string_array(payload, "targets") {
+            for target in string_array(&payload, "targets") {
                 let Some(compiler) = self.backend.entity(&target)? else {
                     continue;
                 };
-                if compiler.get("record_kind").and_then(Value::as_str) != Some("compiler") {
+                if compiler.text(Text::RecordKind)?.as_deref() != Some("compiler") {
                     continue;
                 }
-                let compiler_payload = compiler.get("payload").cloned().unwrap_or(Value::Null);
-                let (trust, provenance) = self.entity_trust_and_provenance(pattern, context)?;
+                let compiler_payload = compiler.payload()?.unwrap_or(Cow::Owned(Value::Null));
+                let (trust, provenance) = self.trust_and_provenance(&pattern, &query)?;
                 detections.push(ToolchainDetection {
-                    pattern_entity_id: pattern_id.clone(),
-                    pattern_name: string_field(payload, "pattern_name").unwrap_or_default(),
+                    pattern_entity_id: pattern.entity_id()?,
+                    pattern_name: string_field(&payload, "pattern_name").unwrap_or_default(),
                     compiler_entity_id: target.clone(),
                     family: string_field(&compiler_payload, "family").unwrap_or_default(),
                     descriptor: compiler_payload
@@ -1160,16 +1103,17 @@ impl KnowledgeResolver {
         symbol: &str,
         context: &ConsumerContext,
     ) -> Result<Option<LibraryMembership>> {
-        for symbol_id in self.backend.symbols_by_name(symbol)?.iter() {
-            let Some(entity) = self.backend.entity(symbol_id)? else {
+        let query = Query::new(context)?;
+        let candidates = self.backend.symbols_by_name(symbol)?;
+        for index in 0..candidates.len() {
+            let Some(entity) = self.backend.candidate(&candidates, index)? else {
                 continue;
             };
-            let entity: &Value = &entity;
-            if !entity_matches_targets(entity, context)? {
+            if !entity.matches_targets(&query)? {
                 continue;
             }
-            let payload = entity.get("payload").cloned().unwrap_or(Value::Null);
-            let library_id = string_field(entity, "library_ref").or_else(|| {
+            let payload = entity.payload()?.unwrap_or(Cow::Owned(Value::Null));
+            let library_id = entity.text(Text::LibraryRef)?.or_else(|| {
                 string_array(&payload, "references")
                     .into_iter()
                     .find(|reference| reference.starts_with("library:"))
@@ -1180,16 +1124,16 @@ impl KnowledgeResolver {
             let Some(library) = self.backend.entity(&library_id)? else {
                 continue;
             };
-            let library_payload = library.get("payload").cloned().unwrap_or(Value::Null);
+            let library_payload = library.payload()?.unwrap_or(Cow::Owned(Value::Null));
             let public_api = string_array(&library_payload, "public_api_symbols")
                 .iter()
                 .any(|name| name == symbol);
-            let (trust, provenance) = self.entity_trust_and_provenance(entity, context)?;
+            let (trust, provenance) = self.trust_and_provenance(&entity, &query)?;
             return Ok(Some(LibraryMembership {
                 library_entity_id: library_id,
                 library_name: string_field(&library_payload, "name").unwrap_or_default(),
                 library_version: string_field(&library_payload, "version").unwrap_or_default(),
-                symbol_entity_id: symbol_id.clone(),
+                symbol_entity_id: entity.entity_id()?,
                 linkage_scope: string_field(&payload, "linkage_scope"),
                 public_api,
                 trust,
@@ -1205,38 +1149,43 @@ impl KnowledgeResolver {
         library_ref: &str,
         context: &ConsumerContext,
     ) -> Result<Vec<RuntimeObservation>> {
+        let query = Query::new(context)?;
         let mut observations = Vec::new();
-        for entity_id in self.backend.runtime_observations()?.iter() {
-            let Some(entity) = self.backend.entity(entity_id)? else {
+        let candidates = self.backend.runtime_observations()?;
+        for index in 0..candidates.len() {
+            let Some(entity) = self.backend.candidate(&candidates, index)? else {
                 continue;
             };
-            let entity: &Value = &entity;
-            if !entity_matches_targets(entity, context)? {
+            if !entity.matches_targets(&query)? {
                 continue;
             }
-            let payload = entity.get("payload").cloned().unwrap_or(Value::Null);
-            let owned = string_field(entity, "library_ref").as_deref() == Some(library_ref)
+            let payload = entity.payload()?.unwrap_or(Cow::Owned(Value::Null));
+            let owned = entity.text(Text::LibraryRef)?.as_deref() == Some(library_ref)
                 || string_array(&payload, "references")
                     .iter()
                     .any(|reference| reference == library_ref);
             if !owned {
                 continue;
             }
-            let build_refs = entity
-                .get("applicability")
-                .map(|applicability| string_array(applicability, "build_refs"))
-                .unwrap_or_default();
-            let (trust, provenance) = self.entity_trust_and_provenance(entity, context)?;
+            let (trust, provenance) = self.trust_and_provenance(&entity, &query)?;
             observations.push(RuntimeObservation {
-                entity_id: entity_id.clone(),
+                entity_id: entity.entity_id()?,
                 scenario_id: string_field(&payload, "scenario_id").unwrap_or_default(),
                 contract_id: string_field(&payload, "contract_id"),
                 contract_result: string_field(&payload, "contract_result").unwrap_or_default(),
-                build_refs,
+                build_refs: entity.build_refs()?,
                 trust,
                 provenance,
             });
         }
         Ok(observations)
     }
+}
+
+fn first_dataset_id(entity: &Entity<'_>) -> Result<String> {
+    Ok(entity
+        .texts(Texts::DatasetIds)?
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| "<unknown>".into()))
 }

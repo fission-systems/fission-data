@@ -75,13 +75,13 @@ python3 benchmarks/fkb_read_path.py \
 ```
 
 The bench binary also measures the FPK3 reader (FKB-PERF-05) directly; see
-[`docs/FKB_PERF_05_READER.md`](../docs/FKB_PERF_05_READER.md). Build an image
+[`docs/FKB_PERF_06_QUERIES.md`](../docs/FKB_PERF_06_QUERIES.md). Build an image
 with the `fpk3` binary (`writer` feature), then run, from `rust/fission-kb`:
 
 ```sh
 cargo bench --bench read_path -- open-fpk3 IMAGE
 cargo bench --bench read_path -- queries GENERATION_DIR --fpk3 IMAGE \
-  --page-cache-pages 4096
+  --page-cache-mib 256
 ```
 
 Each `open-fpk3` run measures one open in a fresh process, so repeat the

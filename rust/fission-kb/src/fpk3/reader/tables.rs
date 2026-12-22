@@ -70,6 +70,52 @@ fn out_of_range(segment: &'static str, field: &'static str, value: u32, limit: u
     }
 }
 
+/// The row of `key` in a sorted digest table.
+///
+/// SHA-256 values are uniform, so interpolating between the bounds lands
+/// next to the row after a few reads, which for a paged file means a few
+/// pages instead of one per bisection step. A crafted table can defeat the
+/// guesses, so after four of them every second step bisects.
+fn search_digests(
+    count: u64,
+    key: &[u8; 32],
+    mut row: impl FnMut(u32) -> Result<[u8; 32]>,
+) -> Result<Option<u32>> {
+    let prefix = |digest: &[u8; 32]| {
+        let mut head = [0; 8];
+        head.copy_from_slice(&digest[..8]);
+        u128::from(u64::from_be_bytes(head))
+    };
+    let target = prefix(key);
+    let (mut low, mut high) = (0, count);
+    let (mut low_key, mut high_key) = (0_u128, u128::from(u64::MAX));
+    let mut step = 0_u32;
+    while low < high {
+        let guess = if high_key > low_key && (step < 4 || step % 2 == 1) {
+            let ahead = target.saturating_sub(low_key) * u128::from(high - low);
+            let ahead = u64::try_from(ahead / (high_key - low_key)).unwrap_or(u64::MAX);
+            low.saturating_add(ahead).min(high - 1)
+        } else {
+            low + (high - low) / 2
+        };
+        step += 1;
+        let id = u32::try_from(guess).map_err(|_| Fpk3Error::Overflow { what: "DigestId" })?;
+        let found = row(id)?;
+        match found.cmp(key) {
+            Ordering::Equal => return Ok(Some(id)),
+            Ordering::Less => {
+                low = guess + 1;
+                low_key = prefix(&found);
+            }
+            Ordering::Greater => {
+                high = guess;
+                high_key = prefix(&found);
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// An `ENTITIES` row (spec section 6.1).
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct EntityRow {
@@ -84,12 +130,11 @@ pub(crate) struct EntityRow {
     pub(crate) applicability_scopes: u32,
     pub(crate) trust: u32,
     pub(crate) dataset_ids: u32,
-    pub(crate) content_sha256: u32,
     pub(crate) claim_sha256: u32,
     pub(crate) record_sha256: u32,
     pub(crate) evidence_refs: u32,
     pub(crate) attestation_refs: u32,
-    pub(crate) legacy_ids: u32,
+    pub(crate) typed_row: u32,
     pub(crate) schema: u32,
     pub(crate) record_id: u32,
     pub(crate) dataset_id: u32,
@@ -100,7 +145,11 @@ pub(crate) struct EntityRow {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct FunctionImpl {
     pub(crate) entity: u32,
+    pub(crate) instance: u32,
+    pub(crate) symbol: u32,
     pub(crate) size: u32,
+    pub(crate) code_sha256: u32,
+    pub(crate) normalized_code_sha256: u32,
 }
 
 /// A `MASK_GROUPS` row (spec section 10.2).
@@ -180,7 +229,7 @@ impl Fpk3Reader {
             .and_then(|items| items.checked_mul(8))
             .and_then(|table| table.checked_add(8))
             .and_then(|base| base.checked_add(start))
-            .ok_or(Fpk3Error::Overflow {
+            .ok_or_else(|| Fpk3Error::Overflow {
                 what: "string offset",
             })?;
         self.pages.read(segment, base, len)
@@ -223,15 +272,9 @@ impl Fpk3Reader {
     }
 
     pub(crate) fn find_digest(&self, digest: &[u8; 32]) -> Result<Option<u32>> {
-        let count = self.segments.digests.row_count;
-        let found = self.lower_bound(count, |index| {
-            Ok(self.digest(index as u32)?.as_slice().cmp(digest.as_slice()))
-        })?;
-        if found < count && self.digest(found as u32)? == *digest {
-            Ok(Some(found as u32))
-        } else {
-            Ok(None)
-        }
+        search_digests(self.segments.digests.row_count, digest, |id| {
+            self.digest(id)
+        })
     }
 
     // ---- REFS (5.3) ----
@@ -375,12 +418,11 @@ impl Fpk3Reader {
             applicability_scopes: at(20),
             trust: at(24),
             dataset_ids: at(28),
-            content_sha256: at(32),
             claim_sha256: at(36),
             record_sha256: at(40),
             evidence_refs: at(44),
             attestation_refs: at(48),
-            legacy_ids: at(52),
+            typed_row: at(56),
             schema: at(60),
             record_id: at(64),
             dataset_id: at(68),
@@ -440,7 +482,11 @@ impl Fpk3Reader {
         let span = self.row(&self.segments.function_impls, "FUNCTION_IMPLS", 64, row)?;
         Ok(FunctionImpl {
             entity: word(&span, 0),
+            instance: word(&span, 4),
+            symbol: word(&span, 8),
             size: word(&span, 16),
+            code_sha256: word(&span, 20),
+            normalized_code_sha256: word(&span, 24),
         })
     }
 
@@ -479,13 +525,11 @@ impl Fpk3Reader {
     pub(crate) fn mask_intervals(&self, group: &MaskGroup) -> Result<Vec<(u32, u32)>> {
         (0..group.intervals_count)
             .map(|offset| {
-                let index =
-                    group
-                        .intervals_start
-                        .checked_add(offset)
-                        .ok_or(Fpk3Error::Overflow {
-                            what: "interval index",
-                        })?;
+                let index = group.intervals_start.checked_add(offset).ok_or_else(|| {
+                    Fpk3Error::Overflow {
+                        what: "interval index",
+                    }
+                })?;
                 let span = self.row(&self.segments.mask_intervals, "MASK_INTERVALS", 8, index)?;
                 Ok((word(&span, 0), word(&span, 4)))
             })
@@ -574,9 +618,78 @@ impl Fpk3Reader {
             .and_then(|items| items.checked_mul(8))
             .and_then(|table| table.checked_add(8))
             .and_then(|base| base.checked_add(start))
-            .ok_or(Fpk3Error::Overflow {
+            .ok_or_else(|| Fpk3Error::Overflow {
                 what: "payload offset",
             })?;
         self.pages.read(segment, base, len)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fpk3::deep::container::sha256;
+
+    /// Search a sorted table and count the rows read.
+    fn search(rows: &[[u8; 32]], key: &[u8; 32]) -> (Option<u32>, usize) {
+        let mut reads = 0;
+        let found = search_digests(rows.len() as u64, key, |row| {
+            reads += 1;
+            Ok(rows[row as usize])
+        })
+        .unwrap();
+        (found, reads)
+    }
+
+    fn sorted(mut rows: Vec<[u8; 32]>) -> Vec<[u8; 32]> {
+        rows.sort_unstable();
+        rows.dedup();
+        rows
+    }
+
+    #[test]
+    fn digest_search_finds_every_row_and_no_other_digest() {
+        for count in [0_u32, 1, 2, 3, 10, 1000] {
+            let rows = sorted((0..count).map(|n| sha256(&n.to_le_bytes())).collect());
+            for (index, row) in rows.iter().enumerate() {
+                assert_eq!(search(&rows, row).0, Some(index as u32));
+            }
+            for missing in 0..100_u32 {
+                assert_eq!(search(&rows, &sha256(&(!missing).to_le_bytes())).0, None);
+            }
+            assert_eq!(search(&rows, &[0; 32]).0, None);
+            assert_eq!(search(&rows, &[0xff; 32]).0, None);
+        }
+    }
+
+    #[test]
+    fn digest_search_reads_few_rows_of_a_uniform_table() {
+        let rows = sorted((0..100_000_u32).map(|n| sha256(&n.to_le_bytes())).collect());
+        let reads: usize = rows
+            .iter()
+            .step_by(97)
+            .map(|row| search(&rows, row).1)
+            .sum();
+        let mean = reads as f64 / rows.iter().step_by(97).count() as f64;
+        assert!(mean < 8.0, "{mean} rows per lookup; bisection needs 17");
+    }
+
+    #[test]
+    fn digest_search_stays_logarithmic_on_a_skewed_table() {
+        // Digests an attacker could craft: all share one long prefix except
+        // the last, which pulls every interpolated guess to the front.
+        let mut rows: Vec<[u8; 32]> = (0..100_000_u32)
+            .map(|n| {
+                let mut row = [0; 32];
+                row[28..].copy_from_slice(&n.to_be_bytes());
+                row
+            })
+            .collect();
+        rows.push([0xff; 32]);
+        for index in (0..rows.len()).step_by(991) {
+            let (found, reads) = search(&rows, &rows[index]);
+            assert_eq!(found, Some(index as u32));
+            assert!(reads <= 40, "{reads} rows read");
+        }
     }
 }

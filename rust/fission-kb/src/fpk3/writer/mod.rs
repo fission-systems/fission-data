@@ -89,7 +89,7 @@ pub struct WriterOptions {
 impl Default for WriterOptions {
     fn default() -> Self {
         Self {
-            page_size: 65_536,
+            page_size: 16_384,
             cold_block_target: 65_536,
         }
     }

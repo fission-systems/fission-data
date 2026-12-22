@@ -26,7 +26,7 @@
 //!   query latency after one open. With `--fpk3`, the queries sampled from
 //!   `DIR` run against the FPK3 image of the same generation instead, as a
 //!   `PagedFile` source with the default page cache; with `--fpk3-bytes`, as
-//!   a `Bytes` source. `--page-cache-pages N` sets the `PagedFile` cache.
+//!   a `Bytes` source. `--page-cache-mib N` sets the `PagedFile` cache.
 //! - `open-fpk3 IMAGE`: open an FPK3 image as a `PagedFile` source.
 //! - `open-fpk3-bytes IMAGE`: read an FPK3 image into memory and open it as a
 //!   `Bytes` source.
@@ -66,7 +66,7 @@ const MAX_CALLS_PER_QUERY: usize = 200_000;
 fn open_fpk3(
     image: &Path,
     in_memory: bool,
-    cache_pages: Option<usize>,
+    cache_mib: Option<u64>,
 ) -> BenchResult<KnowledgeResolver> {
     let header = {
         use std::io::Read as _;
@@ -75,8 +75,8 @@ fn open_fpk3(
         header
     };
     let mut options = OpenOptions::with_expected_root_hex(&sha256_hex(&header))?;
-    if let Some(pages) = cache_pages {
-        options.page_cache_pages = pages;
+    if let Some(mib) = cache_mib {
+        options.page_cache_bytes = mib * 1024 * 1024;
     }
     let reader = if in_memory {
         Fpk3Reader::from_bytes(std::fs::read(image)?, &options)?
@@ -751,7 +751,7 @@ fn queries_mode(
     directory: &Path,
     budget: Duration,
     image: Option<(&Path, bool)>,
-    cache_pages: Option<usize>,
+    cache_mib: Option<u64>,
 ) -> BenchResult<Value> {
     let started = Instant::now();
     let jsonl = KnowledgeResolver::open(directory)?;
@@ -759,7 +759,7 @@ fn queries_mode(
     let fpk3 = match image {
         Some((image, in_memory)) => {
             let started = Instant::now();
-            let resolver = open_fpk3(image, in_memory, cache_pages)?;
+            let resolver = open_fpk3(image, in_memory, cache_mib)?;
             let backend = if in_memory {
                 "fpk3-bytes"
             } else {
@@ -1087,7 +1087,7 @@ fn decode_hex(text: &str) -> BenchResult<Vec<u8>> {
 fn usage() -> String {
     "usage: read_path <noop|open|open-fpk3|open-fpk3-bytes|generation|shards|shards-jsonl-only|\
      verified|phases|queries> [DIR|IMAGE] [--repeat N] [--budget-ms N] \
-     [--fpk3 IMAGE | --fpk3-bytes IMAGE] [--page-cache-pages N] [--heap]"
+     [--fpk3 IMAGE | --fpk3-bytes IMAGE] [--page-cache-mib N] [--heap]"
         .to_owned()
 }
 
@@ -1143,8 +1143,8 @@ fn run() -> BenchResult<Value> {
                 image
                     .as_ref()
                     .map(|(path, in_memory)| (path.as_path(), *in_memory)),
-                if args.iter().any(|arg| arg == "--page-cache-pages") {
-                    Some(usize::try_from(option("--page-cache-pages", 0)?)?)
+                if args.iter().any(|arg| arg == "--page-cache-mib") {
+                    Some(option("--page-cache-mib", 0)?)
                 } else {
                     None
                 },

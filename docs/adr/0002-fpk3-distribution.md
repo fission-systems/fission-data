@@ -1,6 +1,6 @@
 # ADR 0002: How FPK3 images are shipped
 
-**Status:** Proposed
+**Status:** Accepted (2026-12-23)
 **Date:** 2026-12-22
 **Deciders:** fission-data maintainers, with sign-off from the Fission consumer
 owner for the installer

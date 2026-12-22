@@ -1,6 +1,7 @@
 //! Trust projection contract validation and consumer policy resolution.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -108,8 +109,9 @@ impl TrustDecision {
     }
 }
 
+/// The validated applicability of one trust scope.
 #[derive(Debug, Clone, Default)]
-struct ScopeSet {
+pub(crate) struct ScopeSet {
     languages: Option<BTreeSet<String>>,
     targets: Option<BTreeSet<String>>,
     build_refs: Option<BTreeSet<String>>,
@@ -219,7 +221,65 @@ fn applicability_value(scope: &Value) -> Result<Value> {
     Ok(Value::Object(applicability))
 }
 
-fn validate_trust_object(trust: &Value, label: &str) -> Result<()> {
+fn check_origin_and_derivation(origin: &str, derivation: &str, label: &str) -> Result<()> {
+    if !ORIGINS.contains(&origin) {
+        return Err(Error::Trust(format!("{label}: invalid trust origin")));
+    }
+    if !DERIVATIONS.contains(&derivation) {
+        return Err(Error::Trust(format!("{label}: invalid trust derivation")));
+    }
+    Ok(())
+}
+
+fn check_scope_policy(
+    origin: &str,
+    verification: &str,
+    consumer_policy: &str,
+    label: &str,
+) -> Result<()> {
+    if !VERIFICATIONS.contains(&verification) {
+        return Err(Error::Trust(format!("{label}: invalid trust verification")));
+    }
+    if !POLICIES.contains(&consumer_policy) {
+        return Err(Error::Trust(format!(
+            "{label}: invalid trust consumer_policy"
+        )));
+    }
+    validate_consumer_policy(origin, verification, consumer_policy)
+        .map_err(|error| Error::Trust(format!("{label}: {error}")))
+}
+
+/// The applicability of a trust scope object, checked against its
+/// `scope_id`.
+pub(crate) fn parse_scope_set(scope: &Value, scope_id: &str, label: &str) -> Result<ScopeSet> {
+    let applicability = applicability_value(scope)?;
+    if jcs_sha256(&applicability)? != scope_id {
+        return Err(Error::Trust(format!(
+            "{label}: trust scope_id does not match applicability hash"
+        )));
+    }
+    ScopeSet::from_value(scope)
+}
+
+/// One trust scope, ready to be matched against a consumer context.
+pub(crate) struct TrustScope {
+    pub(crate) verification: String,
+    pub(crate) consumer_policy: String,
+    pub(crate) scope_id: String,
+    pub(crate) set: Arc<ScopeSet>,
+}
+
+/// The consumer context a decision is made for, with targets as canonical
+/// keys.
+pub(crate) struct TrustQuery<'a> {
+    pub(crate) languages: &'a BTreeSet<String>,
+    pub(crate) targets: &'a BTreeSet<String>,
+    pub(crate) build_refs: &'a BTreeSet<String>,
+    pub(crate) conditions: &'a BTreeSet<String>,
+}
+
+/// Validate a trust object and return its scopes.
+fn parse_trust_object(trust: &Value, label: &str) -> Result<Vec<TrustScope>> {
     let object = trust
         .as_object()
         .ok_or_else(|| Error::Trust(format!("{label}: trust must be an object")))?;
@@ -227,16 +287,11 @@ fn validate_trust_object(trust: &Value, label: &str) -> Result<()> {
         .get("origin")
         .and_then(Value::as_str)
         .ok_or_else(|| Error::Trust(format!("{label}: trust origin is required")))?;
-    if !ORIGINS.contains(&origin) {
-        return Err(Error::Trust(format!("{label}: invalid trust origin")));
-    }
     let derivation = object
         .get("derivation")
         .and_then(Value::as_str)
         .ok_or_else(|| Error::Trust(format!("{label}: trust derivation is required")))?;
-    if !DERIVATIONS.contains(&derivation) {
-        return Err(Error::Trust(format!("{label}: invalid trust derivation")));
-    }
+    check_origin_and_derivation(origin, derivation, label)?;
     let scopes = object
         .get("scopes")
         .and_then(Value::as_array)
@@ -262,20 +317,11 @@ fn validate_trust_object(trust: &Value, label: &str) -> Result<()> {
             .get("verification")
             .and_then(Value::as_str)
             .ok_or_else(|| Error::Trust(format!("{label}: trust verification required")))?;
-        if !VERIFICATIONS.contains(&verification) {
-            return Err(Error::Trust(format!("{label}: invalid trust verification")));
-        }
         let consumer_policy = scope_object
             .get("consumer_policy")
             .and_then(Value::as_str)
             .ok_or_else(|| Error::Trust(format!("{label}: trust consumer_policy required")))?;
-        if !POLICIES.contains(&consumer_policy) {
-            return Err(Error::Trust(format!(
-                "{label}: invalid trust consumer_policy"
-            )));
-        }
-        validate_consumer_policy(origin, verification, consumer_policy)
-            .map_err(|error| Error::Trust(format!("{label}: {error}")))?;
+        check_scope_policy(origin, verification, consumer_policy, label)?;
         for key in ["attestation_refs", "conflict_refs"] {
             let refs = scope_object
                 .get(key)
@@ -287,32 +333,93 @@ fn validate_trust_object(trust: &Value, label: &str) -> Result<()> {
                     Error::Trust(format!("{label}: trust {key} entries must be strings"))
                 })?);
             }
-            let sorted: Vec<&str> = {
-                let unique: BTreeSet<&str> = strings.iter().copied().collect();
-                unique.into_iter().collect()
-            };
-            if sorted != strings {
+            if !strings.windows(2).all(|pair| pair[0] < pair[1]) {
                 return Err(Error::Trust(format!(
                     "{label}: trust {key} must be sorted and unique"
                 )));
             }
         }
-        let applicability = applicability_value(scope)?;
-        if jcs_sha256(&applicability)? != scope_id {
-            return Err(Error::Trust(format!(
-                "{label}: trust scope_id does not match applicability hash"
-            )));
-        }
-        parsed_scopes.push(ScopeSet::from_value(scope)?);
+        parsed_scopes.push(TrustScope {
+            verification: verification.to_owned(),
+            consumer_policy: consumer_policy.to_owned(),
+            scope_id: scope_id.to_owned(),
+            set: Arc::new(parse_scope_set(scope, scope_id, label)?),
+        });
     }
-    for left in 0..parsed_scopes.len() {
-        for right in (left + 1)..parsed_scopes.len() {
-            if parsed_scopes[left].intersects(&parsed_scopes[right]) {
+    check_disjoint(&parsed_scopes, label)?;
+    Ok(parsed_scopes)
+}
+
+fn check_disjoint(scopes: &[TrustScope], label: &str) -> Result<()> {
+    for (index, left) in scopes.iter().enumerate() {
+        for right in &scopes[index + 1..] {
+            if left.set.intersects(&right.set) {
                 return Err(Error::Trust(format!("{label}: trust scopes overlap")));
             }
         }
     }
     Ok(())
+}
+
+fn validate_trust_object(trust: &Value, label: &str) -> Result<()> {
+    parse_trust_object(trust, label).map(drop)
+}
+
+/// Exactly one scope must cover the query; anything else is blocked.
+fn decide(scopes: Vec<TrustScope>, query: &TrustQuery<'_>) -> TrustDecision {
+    let mut matches = scopes.into_iter().filter(|scope| {
+        scope.set.covers_matches(
+            query.languages,
+            query.targets,
+            query.build_refs,
+            query.conditions,
+        )
+    });
+    let Some(scope) = matches.next() else {
+        return TrustDecision::blocked("unmatched");
+    };
+    if matches.next().is_some() {
+        return TrustDecision::blocked("ambiguous");
+    }
+    TrustDecision {
+        verification: scope.verification,
+        consumer_policy: scope.consumer_policy,
+        scope_id: Some(scope.scope_id),
+        reason: None,
+    }
+}
+
+/// [`resolve_trust`] over scopes read from FPK3 rows. Runs the same checks
+/// on the origin, derivation, policy ceilings and scope overlap; the caller
+/// builds each `set` with [`parse_scope_set`].
+pub(crate) fn resolve_trust_scopes(
+    origin: &str,
+    derivation: &str,
+    scopes: Vec<TrustScope>,
+    query: &TrustQuery<'_>,
+    label: &str,
+) -> Result<TrustDecision> {
+    check_origin_and_derivation(origin, derivation, label)?;
+    if scopes.is_empty() {
+        return Err(Error::Trust(format!(
+            "{label}: trust scopes must be non-empty"
+        )));
+    }
+    for scope in &scopes {
+        check_scope_policy(origin, &scope.verification, &scope.consumer_policy, label)?;
+    }
+    check_disjoint(&scopes, label)?;
+    Ok(decide(scopes, query))
+}
+
+/// [`resolve_trust`] for a trust object and a prepared query.
+pub(crate) fn resolve_trust_object(
+    trust: Option<&Value>,
+    query: &TrustQuery<'_>,
+    label: &str,
+) -> Result<TrustDecision> {
+    let trust = trust.ok_or_else(|| Error::Trust(format!("{label}: trust is required")))?;
+    Ok(decide(parse_trust_object(trust, label)?, query))
 }
 
 fn attestation_refs(trust: &Value) -> Result<Vec<String>> {
@@ -589,54 +696,73 @@ pub fn resolve_trust(entity: &Value, context: &ConsumerContext) -> Result<TrustD
         .get("entity_id")
         .and_then(Value::as_str)
         .unwrap_or("<missing>");
-    let trust = entity
-        .get("trust")
-        .ok_or_else(|| Error::Trust(format!("{entity_id}: trust is required")))?;
-    validate_trust_object(trust, entity_id)?;
-    let scopes = trust
-        .get("scopes")
-        .and_then(Value::as_array)
-        .ok_or_else(|| Error::Trust(format!("{entity_id}: trust scopes required")))?;
-    let mut context_targets = BTreeSet::new();
-    for target in &context.targets {
-        context_targets.insert(target.canonical_key()?);
-    }
-    let mut matches = Vec::new();
-    for scope in scopes {
-        let scope_set = ScopeSet::from_value(scope)?;
-        if scope_set.covers_matches(
-            &context.languages,
-            &context_targets,
-            &context.build_refs,
-            &context.conditions,
-        ) {
-            matches.push(scope);
+    let query = TrustQuery {
+        languages: &context.languages,
+        targets: &context.target_keys()?,
+        build_refs: &context.build_refs,
+        conditions: &context.conditions,
+    };
+    resolve_trust_object(entity.get("trust"), &query, entity_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A scope over one build, as the FPK3 backend builds it from rows.
+    fn scope(build: &str, verification: &str, policy: &str) -> TrustScope {
+        let applicability = json!({ "build_refs": [build] });
+        let scope_id = jcs_sha256(&applicability).unwrap();
+        TrustScope {
+            verification: verification.into(),
+            consumer_policy: policy.into(),
+            set: Arc::new(parse_scope_set(&applicability, &scope_id, "e").unwrap()),
+            scope_id,
         }
     }
-    if matches.len() != 1 {
-        let reason = if matches.is_empty() {
-            "unmatched"
-        } else {
-            "ambiguous"
+
+    fn resolve(origin: &str, derivation: &str, scopes: Vec<TrustScope>) -> Result<TrustDecision> {
+        let none = BTreeSet::new();
+        let builds = BTreeSet::from(["build:a".to_owned()]);
+        let query = TrustQuery {
+            languages: &none,
+            targets: &none,
+            build_refs: &builds,
+            conditions: &none,
         };
-        return Ok(TrustDecision::blocked(reason));
+        resolve_trust_scopes(origin, derivation, scopes, &query, "e")
     }
-    let scope = matches[0];
-    Ok(TrustDecision {
-        verification: scope
-            .get("verification")
-            .and_then(Value::as_str)
-            .unwrap_or("unverified")
-            .to_owned(),
-        consumer_policy: scope
-            .get("consumer_policy")
-            .and_then(Value::as_str)
-            .unwrap_or("blocked")
-            .to_owned(),
-        scope_id: scope
-            .get("scope_id")
-            .and_then(Value::as_str)
-            .map(str::to_owned),
-        reason: None,
-    })
+
+    #[test]
+    fn scopes_from_rows_decide_like_a_trust_object() {
+        let usable = || scope("build:a", "reviewed", "hint");
+        let decision = resolve("source_verified", "manual", vec![usable()]).unwrap();
+        assert_eq!(decision.consumer_policy, "hint");
+        assert_eq!(decision.scope_id, Some(usable().scope_id));
+
+        let other = scope("build:b", "reviewed", "hint");
+        let decision = resolve("source_verified", "manual", vec![other]).unwrap();
+        assert_eq!(decision, TrustDecision::blocked("unmatched"));
+    }
+
+    #[test]
+    fn scopes_from_rows_fail_closed() {
+        let rejected = |origin: &str, derivation: &str, scopes| {
+            resolve(origin, derivation, scopes).unwrap_err().to_string()
+        };
+        let good = || scope("build:a", "reviewed", "hint");
+        let over = vec![scope("build:a", "reviewed", "authoritative")];
+        assert!(rejected("source_verified", "manual", over).contains("exceeds ceiling"));
+        assert!(rejected("identified", "manual", vec![good()]).contains("exceeds ceiling"));
+        assert!(rejected("trusted", "manual", vec![good()]).contains("origin"));
+        assert!(rejected("source_verified", "guess", vec![good()]).contains("derivation"));
+        let unknown = vec![scope("build:a", "checked", "hint")];
+        assert!(rejected("source_verified", "manual", unknown).contains("verification"));
+        assert!(rejected("source_verified", "manual", vec![]).contains("non-empty"));
+        let twice = vec![good(), good()];
+        assert!(rejected("source_verified", "manual", twice).contains("overlap"));
+        let error = parse_scope_set(&json!({"languages": ["c"]}), &"0".repeat(64), "e");
+        assert!(error.is_err(), "scope_id must hash the applicability");
+    }
 }

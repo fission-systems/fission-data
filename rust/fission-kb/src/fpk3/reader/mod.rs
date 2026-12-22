@@ -8,7 +8,11 @@
 //! The reader shares the header, directory and `META` checks with the
 //! [`deep`](super::deep) validator. It shares nothing with the writer.
 
+// The accessors in `source` and `tables` run many times per query, and
+// `ok_or` would build and drop an `Fpk3Error` on every successful call.
+#[allow(clippy::unnecessary_lazy_evaluations)]
 mod source;
+#[allow(clippy::unnecessary_lazy_evaluations)]
 mod tables;
 mod view;
 
@@ -22,7 +26,7 @@ use crate::fpk3::deep::{validate_deep, Fpk3Error, Limits};
 
 use source::Pages;
 pub use source::{PageSlice, ReadSpan};
-pub(crate) use tables::parse_digest_hex;
+pub(crate) use tables::{parse_digest_hex, present, EntityRow};
 
 type Result<T> = std::result::Result<T, Fpk3Error>;
 
@@ -69,9 +73,10 @@ pub struct OpenOptions {
     /// Verification mode when `expected_root` is set.
     pub mode: VerificationMode,
     pub limits: Limits,
-    /// Capacity of the verified-page cache of a `PagedFile` source, in
-    /// pages. Zero disables caching: every read verifies its pages again.
-    pub page_cache_pages: usize,
+    /// Memory budget of the verified-page cache of a `PagedFile` source, in
+    /// bytes, rounded up to whole pages. Zero disables caching: every read
+    /// verifies its pages again.
+    pub page_cache_bytes: u64,
 }
 
 impl Default for OpenOptions {
@@ -80,7 +85,7 @@ impl Default for OpenOptions {
             expected_root: None,
             mode: VerificationMode::Lazy,
             limits: Limits::default(),
-            page_cache_pages: 256,
+            page_cache_bytes: 32 * 1024 * 1024,
         }
     }
 }
@@ -182,7 +187,7 @@ impl Fpk3Reader {
         let file = File::open(path).map_err(io)?;
         let len = file.metadata().map_err(io)?.len();
         Self::open(
-            Pages::from_file(file, label, options.page_cache_pages),
+            Pages::from_file(file, label, options.page_cache_bytes),
             len,
             options,
         )

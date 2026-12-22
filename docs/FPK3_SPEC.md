@@ -60,7 +60,7 @@ The data itself is highly redundant. Measured on the committed zlib generation
 ### Goals
 
 1. Open cost is O(segment directory + page digest table): 32 bytes per page,
-   which is 0.05% of the file at 64 KiB pages. It does not depend on the
+   which is 0.2% of the file at 16 KiB pages. It does not depend on the
    number of records.
 2. Point lookups read only the pages they touch, and allocate nothing per
    record on the hot path.
@@ -282,7 +282,7 @@ JSON a reader parses at open.
     "name": "fission-kb/fpk3",
     "version": "0.1.0",
     "compressor": {"name": "miniz_oxide", "version": "0.9.1", "level": 9, "strategy": "default"},
-    "page_size": 65536,
+    "page_size": 16384,
     "cold_block_target": 65536
   },
   "counts": {"entities": 1764, "strings": 2937, "digests": 15214, "…": 0}
@@ -1030,7 +1030,8 @@ The determinism contract therefore also covers the compression library:
   the compressor.
 
 The reference writer is `fission-kb`'s `fpk3` module (feature `writer`).
-`page_size` defaults to 65,536; tests may use 4,096.
+`page_size` defaults to 16,384 (65,536 before FKB-PERF-06, which
+[measured the choice](FKB_PERF_06_QUERIES.md)); tests may use 4,096.
 
 ## 17. Reader contract
 
@@ -1045,7 +1046,7 @@ The reference writer is `fission-kb`'s `fpk3` module (feature `writer`).
   | Source | `unsafe` | Copying | Use |
   |---|---|---|---|
   | `Bytes` (owned buffer) | none | zero-copy | tests and small images |
-  | `PagedFile` (positional reads via `FileExt::read_exact_at` / `seek_read`, bounded LRU of verified pages) | none | one copy per page, amortized | default |
+  | `PagedFile` (positional reads via `FileExt::read_exact_at` / `seek_read`, bounded cache of verified pages) | none | one copy per page, amortized | default |
   | `Mmap` (cargo feature `mmap`) | one isolated module | zero-copy | large images |
 
   - **What `Mmap` assumes.** The file sits in an immutable, atomically
@@ -1068,7 +1069,7 @@ The reference writer is `fission-kb`'s `fpk3` module (feature `writer`).
       /// Contiguous bytes in an immutable source (`Bytes`, `Mmap`).
       Borrowed(&'a [u8]),
       /// Bytes inside one cached page; holds a reference-counted handle,
-      /// so evicting the page from the LRU cannot invalidate the span.
+      /// so evicting the page from the cache cannot invalidate the span.
       Pinned(PageSlice),
       /// An item that crosses page boundaries in `PagedFile`, copied from
       /// verified pages.
@@ -1088,7 +1089,8 @@ The reference writer is `fission-kb`'s `fpk3` module (feature `writer`).
 - **Memory.** After open, retained memory is:
   - the directory, the page table and `META`;
   - for `Bytes` and `Mmap` only, the verified-page bitset;
-  - bounded caches: the page LRU, the cold-block LRU and the trust memo.
+  - bounded caches: verified pages, cold blocks, and validated applicability
+    and trust scopes.
 
   The page table and the bitset grow with file size (32 bytes and 1 bit per
   page). Nothing grows with the entity count.
@@ -1121,9 +1123,10 @@ the FKB-PERF-00 harness. They are not results.
 
 **Open cost**
 - With `Lazy` verification, open reads the header, directory, page table and
-  `META`. At 64 KiB pages the page table is 32 bytes per page: about 0.5 MB
-  for a 1 GiB image and 32 MiB for 64 GiB. At 4 KiB pages it is 16 times
-  larger, which is why 4 KiB pages are for tests and small images.
+  `META`. At 16 KiB pages the page table is 32 bytes per page: about 2 MB
+  for a 1 GiB image and 128 MiB for 64 GiB. At 4 KiB pages it is four times
+  larger, which is why 4 KiB pages are for tests and small images. A very
+  large image can use 64 KiB pages.
 - The baseline at 60k implementations was 50 s and 10.2 GiB of retained heap.
 - The target is milliseconds and a retained heap independent of the number of
   entities.
@@ -1150,16 +1153,16 @@ The first design review recommended these decisions for version 1:
 
 | Topic | Decision for version 1 |
 |---|---|
-| Page digest | SHA-256. Revisit only if measurements show hashing is a bottleneck. Build with hardware SHA where available (`sha2/asm`) |
+| Page digest | SHA-256. Revisit only if measurements show hashing is a bottleneck. `sha2` 0.11 uses hardware SHA where the CPU has it |
 | `PAYLOADS` codec | Raw |
 | `COLD_RECORDS` codec | zlib; zstd is compared in FKB-PERF-07 |
-| `REFS` lookup | Binary search; add a minimal perfect hash only if profiling shows lookup is a bottleneck |
+| `REFS` lookup | Binary search, with interpolation in `DIGESTS`; add a minimal perfect hash only if profiling shows lookup is a bottleneck |
 | Typed tables beyond FunctionDB | TypeDB and SemanticDB are the first candidates, added only after query profiling in Fission |
 | Layered or delta generations | Deferred to format version 2 |
 | `Mmap` | Off by default |
 | Byte order | Little-endian only |
 | Integer references | `u32` |
-| Page digest scaling | One flat table at 64 KiB pages; a hierarchical or Merkle table only if images reach hundreds of GiB |
+| Page digest scaling | One flat table at 16 KiB pages; a hierarchical or Merkle table only if images reach hundreds of GiB |
 
 Still open:
 
@@ -1176,7 +1179,7 @@ Still open:
 | FKB-PERF-02 | Mask groups on the current in-memory resolver. Done: [results](FKB_PERF_02_MASK_GROUPS.md) | none; can land first and proves section 10.2 |
 | FKB-PERF-04 | Done: [results](FKB_PERF_04_WRITER.md). Rust writer (feature `writer`), independent `Deep` validator and equivalence check on zlib; a fuzzing corpus for the `Deep` validator covering integer overflow, out-of-range offsets and references, broken sort orders, compression bombs and truncated extents | this spec accepted |
 | FKB-PERF-05 | Done: [results](FKB_PERF_05_READER.md). Rust reader with `Bytes` and `PagedFile` sources; FPK3 resolver backend; differential test against the current backend | PERF-04 |
-| FKB-PERF-06 | Hot/cold layout tuning, cold LRU, optional `Mmap` | PERF-05 |
+| FKB-PERF-06 | Done: [results](FKB_PERF_06_QUERIES.md). Column reads instead of rebuilt records, 16 KiB pages, cheaper page misses. `Mmap`, row reordering and a cold LRU were not needed | PERF-05 |
 | FKB-PERF-07 | Codec comparison for `PAYLOADS` and `COLD_RECORDS` | PERF-05 |
 | FKB-PERF-08 | Re-run the PERF-00 harness at 10k, 60k, 100k and 1M. Measure cold and warm lookups, RSS, page faults, p99 latency and the `M_n` distribution | PERF-05 |
 | FKB-PERF-09 | Fission integration and FreshBench A/B | PERF-08 |

@@ -31,7 +31,14 @@ impl fmt::Display for CanonicalError {
 
 impl std::error::Error for CanonicalError {}
 
-struct StrictValue(Value);
+/// A value parsed under the profile's rules.
+pub(crate) struct StrictValue(Value);
+
+impl StrictValue {
+    pub(crate) fn into_value(self) -> Value {
+        self.0
+    }
+}
 
 impl<'de> Deserialize<'de> for StrictValue {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>

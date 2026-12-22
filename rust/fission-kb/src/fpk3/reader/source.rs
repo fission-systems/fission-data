@@ -5,10 +5,9 @@
 //! - `Bytes` owns an immutable buffer, so a per-page bitset records which
 //!   pages have been checked and they are never checked again;
 //! - `PagedFile` verifies every page it reads from disk before the page
-//!   enters a bounded LRU cache. An evicted page is read and verified again;
+//!   enters a bounded cache. An evicted page is read and verified again;
 //!   no bitset outlives the buffer it describes.
 
-use std::collections::HashMap;
 use std::fs::File;
 use std::ops::Deref;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -62,41 +61,83 @@ impl Deref for ReadSpan<'_> {
     }
 }
 
-/// Bounded LRU of verified pages, keyed by page number.
-struct PageCache {
-    capacity: usize,
-    tick: u64,
-    pages: HashMap<u64, (Arc<[u8]>, u64)>,
+struct CachedPage {
+    number: usize,
+    bytes: Arc<[u8]>,
+    /// Read since the hand last passed.
+    used: bool,
 }
 
+/// Bounded cache of verified pages.
+///
+/// Eviction is second-chance (CLOCK), an LRU approximation whose lookups
+/// and evictions cost the same for any capacity.
+struct PageCache {
+    capacity: usize,
+    slots: Vec<CachedPage>,
+    /// Slot of each page of the file, or `NO_SLOT`. Four bytes per page
+    /// next to the page table's 32, and no hashing on the hottest path.
+    slot_of: Vec<u32>,
+    hand: usize,
+}
+
+const NO_SLOT: u32 = u32::MAX;
+
 impl PageCache {
-    fn get(&mut self, page: u64) -> Option<Arc<[u8]>> {
-        self.tick += 1;
-        let tick = self.tick;
-        self.pages.get_mut(&page).map(|(bytes, used)| {
-            *used = tick;
-            Arc::clone(bytes)
-        })
+    fn new(capacity: usize, pages: usize) -> Self {
+        Self {
+            capacity: capacity.min(NO_SLOT as usize),
+            slots: Vec::new(),
+            slot_of: if capacity == 0 {
+                Vec::new()
+            } else {
+                vec![NO_SLOT; pages]
+            },
+            hand: 0,
+        }
     }
 
-    fn insert(&mut self, page: u64, bytes: Arc<[u8]>) {
-        if self.capacity == 0 {
+    #[cfg(test)]
+    fn len(&self) -> usize {
+        self.slots.len()
+    }
+
+    fn get(&mut self, number: usize) -> Option<Arc<[u8]>> {
+        // `NO_SLOT` is past the end of `slots`.
+        let slot = self.slots.get_mut(*self.slot_of.get(number)? as usize)?;
+        slot.used = true;
+        Some(Arc::clone(&slot.bytes))
+    }
+
+    fn insert(&mut self, number: usize, bytes: Arc<[u8]>) {
+        // No entry: caching is off. A slot already: another thread loaded
+        // the same page first.
+        if self.slot_of.get(number) != Some(&NO_SLOT) {
             return;
         }
-        if !self.pages.contains_key(&page) && self.pages.len() >= self.capacity {
-            // Capacities are small, so a linear scan for the oldest page is
-            // cheaper than maintaining a second ordered structure.
-            if let Some(oldest) = self
-                .pages
-                .iter()
-                .min_by_key(|(_, (_, used))| *used)
-                .map(|(number, _)| *number)
-            {
-                self.pages.remove(&oldest);
-            }
+        let page = CachedPage {
+            number,
+            bytes,
+            used: false,
+        };
+        if self.slots.len() < self.capacity {
+            self.slot_of[number] = self.slots.len() as u32;
+            self.slots.push(page);
+            return;
         }
-        self.tick += 1;
-        self.pages.insert(page, (bytes, self.tick));
+        // Terminates: a full turn clears every `used` flag.
+        loop {
+            let hand = self.hand;
+            self.hand = (hand + 1) % self.slots.len();
+            let slot = &mut self.slots[hand];
+            if std::mem::take(&mut slot.used) {
+                continue;
+            }
+            self.slot_of[slot.number] = NO_SLOT;
+            self.slot_of[number] = hand as u32;
+            *slot = page;
+            return;
+        }
     }
 }
 
@@ -108,6 +149,7 @@ enum Backing {
     PagedFile {
         file: File,
         label: String,
+        cache_bytes: u64,
         cache: Mutex<PageCache>,
     },
 }
@@ -171,16 +213,14 @@ impl Pages {
         }
     }
 
-    pub(crate) fn from_file(file: File, label: String, capacity: usize) -> Self {
+    /// `cache_bytes` bounds the page cache; zero disables it.
+    pub(crate) fn from_file(file: File, label: String, cache_bytes: u64) -> Self {
         Self {
             backing: Backing::PagedFile {
                 file,
                 label,
-                cache: Mutex::new(PageCache {
-                    capacity,
-                    tick: 0,
-                    pages: HashMap::new(),
-                }),
+                cache_bytes,
+                cache: Mutex::new(PageCache::new(0, 0)),
             },
             page_size: 0,
             digests: Vec::new(),
@@ -192,10 +232,20 @@ impl Pages {
     /// verification state. No verified read is possible before this.
     pub(crate) fn set_page_table(&mut self, page_size: u64, digests: Vec<[u8; 32]>) {
         self.page_size = page_size;
-        if let Backing::Bytes { verified, .. } = &mut self.backing {
-            *verified = (0..digests.len().div_ceil(64))
-                .map(|_| AtomicU64::new(0))
-                .collect();
+        match &mut self.backing {
+            Backing::Bytes { verified, .. } => {
+                *verified = (0..digests.len().div_ceil(64))
+                    .map(|_| AtomicU64::new(0))
+                    .collect();
+            }
+            Backing::PagedFile {
+                cache_bytes, cache, ..
+            } => {
+                // Any non-zero budget holds at least one page.
+                let pages = cache_bytes.div_ceil(page_size.max(1));
+                let capacity = usize::try_from(pages).unwrap_or(usize::MAX);
+                *cache = Mutex::new(PageCache::new(capacity, digests.len()));
+            }
         }
         self.digests = digests;
     }
@@ -256,7 +306,7 @@ impl Pages {
         let expected = to_usize(number, "page number")
             .ok()
             .and_then(|index| self.digests.get(index))
-            .ok_or(Fpk3Error::PageDigestMismatch {
+            .ok_or_else(|| Fpk3Error::PageDigestMismatch {
                 segment: segment.index,
                 page: number,
             })?;
@@ -282,7 +332,7 @@ impl Pages {
         let offset = local
             .checked_mul(self.page_size)
             .and_then(|delta| segment.offset.checked_add(delta))
-            .ok_or(Fpk3Error::Overflow {
+            .ok_or_else(|| Fpk3Error::Overflow {
                 what: "page offset",
             })?;
         let mut buffer = vec![0; to_usize(self.page_size, "page size")?];
@@ -290,7 +340,7 @@ impl Pages {
         let number = segment
             .first_page
             .checked_add(local)
-            .ok_or(Fpk3Error::Overflow {
+            .ok_or_else(|| Fpk3Error::Overflow {
                 what: "page number",
             })?;
         self.check_page(number, &buffer, segment)?;
@@ -308,9 +358,10 @@ impl Pages {
         let number = segment
             .first_page
             .checked_add(local)
-            .ok_or(Fpk3Error::Overflow {
+            .ok_or_else(|| Fpk3Error::Overflow {
                 what: "page number",
             })?;
+        let number = to_usize(number, "page number")?;
         if let Some(page) = cache
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -332,7 +383,7 @@ impl Pages {
     pub(crate) fn read(&self, segment: &Segment, at: u64, len: u64) -> Result<ReadSpan<'_>> {
         let end = at
             .checked_add(len)
-            .ok_or(Fpk3Error::Overflow { what: "read range" })?;
+            .ok_or_else(|| Fpk3Error::Overflow { what: "read range" })?;
         if end > segment.stored_len {
             return Err(Fpk3Error::Truncated {
                 what: "segment data",
@@ -354,26 +405,27 @@ impl Pages {
         match &self.backing {
             Backing::Bytes { bytes, verified } => {
                 for local in first..=last {
-                    let number =
-                        segment
-                            .first_page
-                            .checked_add(local)
-                            .ok_or(Fpk3Error::Overflow {
-                                what: "page number",
-                            })?;
+                    let number = segment.first_page.checked_add(local).ok_or_else(|| {
+                        Fpk3Error::Overflow {
+                            what: "page number",
+                        }
+                    })?;
                     let word = to_usize(number / 64, "page number")?;
                     let bit = 1_u64 << (number % 64);
-                    let flags = verified.get(word).ok_or(Fpk3Error::PageDigestMismatch {
-                        segment: segment.index,
-                        page: number,
-                    })?;
+                    let flags =
+                        verified
+                            .get(word)
+                            .ok_or_else(|| Fpk3Error::PageDigestMismatch {
+                                segment: segment.index,
+                                page: number,
+                            })?;
                     if flags.load(Ordering::Acquire) & bit != 0 {
                         continue;
                     }
                     let start = to_usize(segment.offset + local * self.page_size, "page offset")?;
                     let page = bytes
                         .get(start..start + to_usize(self.page_size, "page size")?)
-                        .ok_or(Fpk3Error::Truncated {
+                        .ok_or_else(|| Fpk3Error::Truncated {
                             what: "page",
                             needed: (start as u64).saturating_add(self.page_size),
                             available: bytes.len() as u64,
@@ -384,10 +436,12 @@ impl Pages {
                 let start = to_usize(segment.offset + at, "read offset")?;
                 let span = bytes
                     .get(start..start + to_usize(len, "read length")?)
-                    .ok_or(Fpk3Error::Overflow { what: "read range" })?;
+                    .ok_or_else(|| Fpk3Error::Overflow { what: "read range" })?;
                 Ok(ReadSpan::Borrowed(span))
             }
-            Backing::PagedFile { file, label, cache } => {
+            Backing::PagedFile {
+                file, label, cache, ..
+            } => {
                 let inner = |local: u64| -> Result<(usize, usize)> {
                     let page_start = local * self.page_size;
                     let from = at.max(page_start) - page_start;
@@ -417,7 +471,7 @@ impl Pages {
                 let offset = local
                     .checked_mul(self.page_size)
                     .and_then(|delta| segment.offset.checked_add(delta))
-                    .ok_or(Fpk3Error::Overflow {
+                    .ok_or_else(|| Fpk3Error::Overflow {
                         what: "page offset",
                     })?;
                 let page = self.read_unverified(offset, self.page_size)?;
@@ -426,5 +480,43 @@ impl Pages {
         }
         self.mark_all_verified();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page(fill: u8) -> Arc<[u8]> {
+        Arc::from(vec![fill; 4])
+    }
+
+    fn cache(capacity: usize) -> PageCache {
+        PageCache::new(capacity, 100)
+    }
+
+    #[test]
+    fn a_full_cache_evicts_a_page_that_was_not_used_again() {
+        let mut cache = cache(2);
+        cache.insert(1, page(1));
+        cache.insert(2, page(2));
+        assert!(cache.get(1).is_some());
+        cache.insert(3, page(3));
+        assert!(cache.get(2).is_none(), "2 was the least recently used page");
+        assert_eq!(cache.get(1).as_deref(), Some(&[1_u8; 4][..]));
+        assert_eq!(cache.get(3).as_deref(), Some(&[3_u8; 4][..]));
+    }
+
+    #[test]
+    fn a_cache_never_holds_more_pages_than_its_capacity() {
+        let mut cache = cache(3);
+        for number in 0..100 {
+            cache.insert(number, page(number as u8));
+            cache.insert(number, page(number as u8));
+            assert!(cache.len() <= 3);
+        }
+        let mut disabled = PageCache::new(0, 100);
+        disabled.insert(1, page(1));
+        assert!(disabled.get(1).is_none());
     }
 }

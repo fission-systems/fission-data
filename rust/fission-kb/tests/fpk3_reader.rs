@@ -228,7 +228,7 @@ fn a_paged_file_verifies_evicted_pages_again() {
     let path = temporary_file("paged", bytes);
     let open = |pages: usize| {
         let options = OpenOptions {
-            page_cache_pages: pages,
+            page_cache_bytes: (pages * 4096) as u64,
             ..pinned()
         };
         KnowledgeResolver::from_fpk3(Fpk3Reader::open_file(&path, &options).unwrap())

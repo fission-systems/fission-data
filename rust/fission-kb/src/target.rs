@@ -169,6 +169,14 @@ impl ConsumerContext {
         }
     }
 
+    /// The canonical keys of the targets.
+    pub(crate) fn target_keys(&self) -> Result<BTreeSet<String>> {
+        self.targets
+            .iter()
+            .map(TargetContext::canonical_key)
+            .collect()
+    }
+
     #[must_use]
     pub fn with_build_ref(mut self, build_ref: &str) -> Self {
         self.build_refs.insert(build_ref.to_owned());

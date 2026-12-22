@@ -49,7 +49,7 @@ FPK3 runtime images (`docs/FPK3_SPEC.md`, FKB-PERF-04) live in `src/fpk3/`:
   the state is `ReleaseAuthenticated`, otherwise the image is `Deep`-validated
   first and the state is `StructurallyValid`. `tests/fpk3_differential.rs`
   compares every query with the generation backend
-  (`docs/FKB_PERF_05_READER.md`).
+  (`docs/FKB_PERF_05_READER.md`, `docs/FKB_PERF_06_QUERIES.md`).
 
 The crate has no Fission analysis or decompiler code.
 Integration tests consume the committed Python-produced FPK2 tables, canonical
@@ -68,4 +68,4 @@ zlib generation; `benchmarks/fkb_read_path.py` drives the full per-process
 memory and latency measurements described in
 `docs/FKB_PERFORMANCE_BASELINE.md`. The `open-fpk3` and `open-fpk3-bytes`
 modes, and `queries --fpk3 IMAGE` or `--fpk3-bytes IMAGE` (with
-`--page-cache-pages N`), measure the FPK3 reader.
+`--page-cache-mib N`), measure the FPK3 reader.

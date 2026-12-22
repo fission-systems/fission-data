@@ -7,6 +7,10 @@ FKB-PERF-05 is step two of the FPK3 implementation plan
 - an FPK3 backend for `KnowledgeResolver`;
 - a differential test that compares every query with the JSONL backend.
 
+This page records the reader as it was at that step.
+[FKB-PERF-06](FKB_PERF_06_QUERIES.md) replaced the rebuilt entity JSON with
+column reads, changed the page and cache defaults, and has current numbers.
+
 ## What was built
 
 | Part | Where | Notes |

@@ -138,6 +138,25 @@ def compile_library(source_root: Path, flags: list[str], spec: dict) -> None:
     )
 
 
+def normalized_code_sample(code: bytes, relocated: list[tuple[int, int]]) -> str:
+    """Eight bytes of `code` outside the `(start, end)` ranges, as hex.
+
+    They are evenly spaced over the bytes that no relocation covers, so a
+    linked copy of the function has the same ones. A lookup compares them
+    before it hashes the whole function (docs/FPK3_SPEC.md, section 10.2).
+    """
+
+    kept = bytearray()
+    position = 0
+    for start, end in sorted(relocated):
+        kept += code[position : max(start, position)]
+        position = max(position, end)
+    kept += code[position:]
+    if len(kept) > 8:
+        kept = bytearray(kept[(2 * index + 1) * len(kept) // 16] for index in range(8))
+    return bytes(kept).ljust(8, b"\0").hex()
+
+
 def _cstr(data: bytes, section: dict, offset: int) -> str:
     start = section["offset"] + offset
     end = data.find(b"\0", start, section["offset"] + section["size"])
@@ -352,12 +371,14 @@ def parse_elf_with_stats(data: bytes, object_name: str) -> tuple[list[dict], dic
         ]
         normalized = bytearray(code)
         function_relocations = []
+        relocated = []
         for reloc in sorted(in_func, key=lambda item: item["offset"]):
             width = RELOC_WIDTH.get(reloc["type"], 4)
             rel_start = reloc["offset"] - start
             rel_end = min(rel_start + width, len(normalized))
             for position in range(rel_start, rel_end):
                 normalized[position] = 0
+            relocated.append((rel_start, rel_end))
             function_relocations.append(
                 {
                     "offset": rel_start,
@@ -374,6 +395,7 @@ def parse_elf_with_stats(data: bytes, object_name: str) -> tuple[list[dict], dic
                 "size": symbol["size"],
                 "code_sha256": hashlib.sha256(bytes(code)).hexdigest(),
                 "normalized_code_sha256": hashlib.sha256(bytes(normalized)).hexdigest(),
+                "normalized_code_sample": normalized_code_sample(bytes(code), relocated),
                 "relocation_count": len(in_func),
                 "relocations": function_relocations,
             }
@@ -469,6 +491,7 @@ def build_record(
         "source": {"file": source[0], "line": source[1]},
         "code_sha256": function["code_sha256"],
         "normalized_code_sha256": function["normalized_code_sha256"],
+        "normalized_code_sample": function["normalized_code_sample"],
         "relocation_count": function["relocation_count"],
         "relocations": function["relocations"],
     }

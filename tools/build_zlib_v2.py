@@ -513,6 +513,7 @@ class Builder:
                     "binding": binding,
                     "code_sha256": row["code_sha256"],
                     "normalized_code_sha256": row["normalized_code_sha256"],
+                    "normalized_code_sample": row["normalized_code_sample"],
                     "relocation_count": row["relocation_count"],
                     "relocations": row["relocations"],
                     "source": row["source"],

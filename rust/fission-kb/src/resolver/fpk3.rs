@@ -535,30 +535,45 @@ impl Fpk3Backend {
             }
         }
         let mut scratch = Vec::with_capacity(bytes.len());
-        for group in self.reader.mask_groups_of_size(size)? {
-            let intervals = self.reader.mask_intervals(&group)?;
+        let masks = self.reader.mask_groups_of_size(size)?;
+        for group in &masks.groups {
+            let intervals = masks.intervals(group)?;
+            if let Some((start, len)) = intervals.iter().find(|(start, len)| {
+                start
+                    .checked_add(*len)
+                    .is_none_or(|end| end > size || *len == 0)
+            }) {
+                return Err(Fpk3Error::InvalidMask {
+                    segment: "MASK_INTERVALS",
+                    row: u64::from(group.intervals_start),
+                    detail: format!("interval ({start}, {len}) extends past {size} bytes"),
+                }
+                .into());
+            }
+            // Hash only if a member has the same bytes outside the mask, as
+            // far as its sample can tell.
+            let sample = if group.sampled {
+                code_sample(bytes, intervals)
+            } else {
+                [0; 8]
+            };
+            let members = self.reader.mask_members_like(group, sample)?;
+            if members.is_empty() {
+                continue;
+            }
             let digest = if intervals.is_empty() {
                 raw_id
             } else {
                 scratch.clear();
                 scratch.extend_from_slice(bytes);
                 for (start, len) in intervals {
-                    let range = usize::try_from(start)
-                        .ok()
-                        .zip(usize::try_from(len).ok())
-                        .and_then(|(start, len)| Some(start..start.checked_add(len)?))
-                        .filter(|range| range.end <= scratch.len())
-                        .ok_or_else(|| Fpk3Error::InvalidMask {
-                            segment: "MASK_INTERVALS",
-                            row: u64::from(group.intervals_start),
-                            detail: format!("interval ({start}, {len}) extends past {size} bytes"),
-                        })?;
-                    scratch[range].fill(0);
+                    let start = *start as usize;
+                    scratch[start..start + *len as usize].fill(0);
                 }
                 self.reader.find_digest(&sha256(&scratch))?
             };
             if let Some(digest) = digest {
-                rows.extend(self.reader.mask_members_with(&group, digest)?);
+                rows.extend(self.reader.mask_members_with(members, digest)?);
             }
         }
         let mut entities = Vec::with_capacity(rows.len());
@@ -618,5 +633,89 @@ impl Fpk3Backend {
     pub(super) fn runtime_observations(&self) -> Result<Vec<Candidate>> {
         let observations = self.entities_of_kind("runtime", "observation")?;
         self.candidates(observations)
+    }
+}
+
+/// The sample of `code` under a mask of ascending, disjoint `(start, len)`
+/// intervals (spec section 10.2): eight evenly spaced bytes among those
+/// outside the mask, or all of them and zeros if there are fewer.
+fn code_sample(code: &[u8], mask: &[(u32, u32)]) -> [u8; 8] {
+    let masked: usize = mask.iter().map(|(_, len)| *len as usize).sum();
+    let kept = code.len().saturating_sub(masked);
+    let mut sample = [0; 8];
+    let mut intervals = mask.iter().peekable();
+    // Masked bytes before the current position.
+    let mut skipped = 0;
+    for (index, byte) in sample.iter_mut().enumerate().take(kept) {
+        let rank = if kept > 8 {
+            (2 * index + 1) * kept / 16
+        } else {
+            index
+        };
+        while let Some((_, len)) = intervals.next_if(|(start, _)| *start as usize <= rank + skipped)
+        {
+            skipped += *len as usize;
+        }
+        *byte = code.get(rank + skipped).copied().unwrap_or(0);
+    }
+    sample
+}
+
+#[cfg(test)]
+mod tests {
+    use super::code_sample;
+
+    /// The definition, without shortcuts.
+    fn by_definition(code: &[u8], mask: &[(u32, u32)]) -> [u8; 8] {
+        let kept: Vec<u8> = (0..code.len() as u32)
+            .filter(|at| {
+                !mask
+                    .iter()
+                    .any(|(start, len)| (*start..start + len).contains(at))
+            })
+            .map(|at| code[at as usize])
+            .collect();
+        let mut sample = [0; 8];
+        for (index, byte) in sample.iter_mut().enumerate() {
+            let rank = if kept.len() > 8 {
+                (2 * index + 1) * kept.len() / 16
+            } else {
+                index
+            };
+            *byte = kept.get(rank).copied().unwrap_or(0);
+        }
+        sample
+    }
+
+    #[test]
+    fn a_sample_skips_the_mask() {
+        let code: Vec<u8> = (0..16).collect();
+        // The same example as in `tests/test_elf_extractor.py`.
+        assert_eq!(code_sample(&code, &[(4, 4)]), [0, 2, 3, 9, 10, 12, 13, 15]);
+        assert_eq!(
+            code_sample(&[0xE9, 1, 2, 3, 4], &[(1, 4)]),
+            [0xE9, 0, 0, 0, 0, 0, 0, 0]
+        );
+    }
+
+    #[test]
+    fn samples_match_the_definition_for_every_size_and_mask() {
+        for size in 1..60_u32 {
+            let code: Vec<u8> = (1..=size as u8).collect();
+            for first in 0..size {
+                for len in [1, 4, 8] {
+                    let gap = first % 5 + 1;
+                    let mask: Vec<(u32, u32)> = (0..)
+                        .map(|index| (first + index * (len + gap), len))
+                        .take_while(|(start, len)| start + len <= size)
+                        .collect();
+                    assert_eq!(
+                        code_sample(&code, &mask),
+                        by_definition(&code, &mask),
+                        "{size} {mask:?}"
+                    );
+                }
+            }
+        }
     }
 }

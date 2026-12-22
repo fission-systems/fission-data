@@ -161,7 +161,7 @@ pub(crate) const SEGMENT_KINDS: &[SegmentKind] = &[
     SegmentKind {
         segment_type: seg::MASK_MEMBERS,
         name: "MASK_MEMBERS",
-        row_size: 8,
+        row_size: 16,
     },
     SegmentKind {
         segment_type: seg::MASK_INTERVALS,

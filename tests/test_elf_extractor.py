@@ -250,6 +250,44 @@ class ElfExtractorTests(unittest.TestCase):
         )
         self.assertEqual(stats["relocations_total"], 2)
 
+    def test_code_sample_skips_relocated_bytes(self) -> None:
+        code = bytes(range(16))
+        # Twelve bytes are left: 0-3 and 8-15. Eight evenly spaced ones.
+        self.assertEqual(
+            build_functiondb.normalized_code_sample(code, [(4, 8)]),
+            bytes([0, 2, 3, 9, 10, 12, 13, 15]).hex(),
+        )
+        # Overlapping and touching ranges are one.
+        self.assertEqual(
+            build_functiondb.normalized_code_sample(code, [(6, 8), (4, 7), (4, 6)]),
+            build_functiondb.normalized_code_sample(code, [(4, 8)]),
+        )
+
+    def test_code_sample_of_a_short_function_ends_in_zeros(self) -> None:
+        code = bytes([0xE9, 1, 2, 3, 4])
+        self.assertEqual(
+            build_functiondb.normalized_code_sample(code, [(1, 5)]), "e9" + "00" * 7
+        )
+        self.assertEqual(
+            build_functiondb.normalized_code_sample(code, []), "e901020304" + "00" * 3
+        )
+
+    def test_code_sample_does_not_depend_on_the_linker(self) -> None:
+        text = bytes(range(1, 33))
+        linked = text[:8] + b"\xff" * 4 + text[12:]
+        samples = []
+        for body in (text, linked):
+            elf = make_elf(
+                text=body,
+                symbols=[("f", 2, 1, 1, 0, 32), ("g", 0, 1, 0, 0, 0)],
+                relocations=[(8, 4, "g", -4)],
+            )
+            samples.append(build_functiondb.parse_elf(elf, "x.o")[0]["normalized_code_sample"])
+        self.assertEqual(samples[0], samples[1])
+        self.assertEqual(
+            samples[0], build_functiondb.normalized_code_sample(text, [(8, 12)])
+        )
+
     def test_missing_text_section_returns_empty_stats(self) -> None:
         data = make_elf(
             text=b"",

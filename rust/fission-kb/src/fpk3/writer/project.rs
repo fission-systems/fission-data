@@ -136,6 +136,8 @@ pub(super) struct ImplSrc {
     pub source_file: Option<String>,
     pub source_line: u32,
     pub relocations: Vec<RelocationSrc>,
+    /// `normalized_code_sample`, if the record has one.
+    pub sample: Option<[u8; 8]>,
     /// Canonical mask; `None` when the implementation has no mask group.
     pub mask: Option<Vec<(u32, u32)>>,
 }
@@ -420,6 +422,15 @@ fn canonical_mask(
         .collect())
 }
 
+/// Sixteen lowercase hex digits.
+fn parse_sample(text: &str) -> Option<[u8; 8]> {
+    let lowercase = |byte: u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+    if text.len() != 16 || !text.bytes().all(lowercase) {
+        return None;
+    }
+    u64::from_str_radix(text, 16).ok().map(u64::to_be_bytes)
+}
+
 fn implementation(
     payload: &Map<String, Value>,
     applicability: Option<&ApplicabilitySrc>,
@@ -491,6 +502,12 @@ fn implementation(
         address: opt_u64(payload, "address", id)?.unwrap_or(0),
         source_file,
         source_line,
+        sample: opt_string(payload, "normalized_code_sample", id)?
+            .map(|text| {
+                parse_sample(&text)
+                    .ok_or_else(|| invalid(id, "normalized_code_sample must be 16 hex digits"))
+            })
+            .transpose()?,
         relocations: relocations.unwrap_or_default(),
         mask,
     })

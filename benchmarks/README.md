@@ -95,4 +95,6 @@ in the operating system's cache; see
 `fpk3_scale.py` measures images of growing size, written by the `scale_image`
 example of `rust/fission-kb`, and `relocation_masks.py` measures how many
 relocation masks the functions of real static libraries have; see
-[`docs/FKB_PERF_08_SCALE.md`](../docs/FKB_PERF_08_SCALE.md).
+[`docs/FKB_PERF_08_SCALE.md`](../docs/FKB_PERF_08_SCALE.md). The second also counts
+the hashes of a lookup with and without code samples; see
+[`docs/FKB_PERF_08_SAMPLES.md`](../docs/FKB_PERF_08_SAMPLES.md).

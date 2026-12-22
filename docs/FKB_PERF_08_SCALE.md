@@ -22,7 +22,9 @@ change. The writer did, because it could not build an image this large.
 - **`resolve_aggregates` is linear**, since it returns every aggregate: 2.1 s and
   1.3 GiB at a million functions.
 
-[What should change](#what-should-change) proposes a fix for the third point.
+[What should change](#what-should-change) proposes a fix for the third point,
+which [is done](FKB_PERF_08_SAMPLES.md). This document keeps the measurements
+from before it.
 
 ## The images
 
@@ -192,14 +194,15 @@ growth.
 
 ## What should change
 
-1. **Compare a few bytes before hashing.** Each row of `MASK_MEMBERS` can carry
+1. **Compare a few bytes before hashing** ([done](FKB_PERF_08_SAMPLES.md)). Each row of `MASK_MEMBERS` can carry
    eight bytes of the function, taken at evenly spaced positions outside the
    mask. A lookup compares them first and hashes only when they match. In a
    trial, 3,000 functions of the real corpus were looked up this way, and the
    mean number of hashes fell from 93.7 to 1.9, counting the first. The filter
    also avoids the `DIGEST_INDEX` reads. It only skips hashes that cannot
    match, so results stay the same. This changes the format (revision 6), and
-   no image has been released.
+   no image has been released. It also changes the records: they hold digests but
+   no code, so the extractor has to write the eight bytes.
 2. **A larger default page cache**, or one that depends on the image size.
 3. **A way to ask for aggregates by name or in parts**, before anything calls
    `resolve_aggregates` on a large image.

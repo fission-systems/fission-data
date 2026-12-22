@@ -11,6 +11,7 @@
 //! text on its own, so a layout mistake in one is caught by the other.
 
 pub mod deep;
+mod file;
 pub mod reader;
 #[cfg(feature = "writer")]
 pub mod writer;

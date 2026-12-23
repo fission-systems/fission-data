@@ -2,6 +2,13 @@
 
 These benchmarks measure data quality separately from FreshBench evaluation.
 
+## Identification collisions
+
+`identification_collisions.py` counts the functions of unrelated static
+libraries that the implementations of a knowledge base match by bytes, under
+different limits on how little code may identify a function
+([results](../docs/FKB_IDENTIFICATION_LIMITS.md)). It needs only Python.
+
 ## FunctionDB effectiveness
 
 `functiondb_effectiveness.py` builds zlib 1.3.1 binaries at `O0`, `O2` and `Os`

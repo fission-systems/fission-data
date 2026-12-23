@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
+use crate::byte_identification::masked_bytes;
 use crate::canonical::StrictValue;
 use crate::error::{Error, Result};
 use crate::target::{parse_targets, ConsumerContext};
@@ -507,6 +508,16 @@ impl<'a> Entity<'a> {
         match self {
             Self::Record(_) => self.payload_as(),
             Self::Row(row) => row.function(),
+        }
+    }
+
+    /// Bytes of a function implementation that relocation normalization zeroes.
+    pub(super) fn masked_bytes(&self, size: u64) -> Result<u64> {
+        match self {
+            Self::Record(entity) => Ok(entity
+                .get("payload")
+                .map_or(0, |payload| masked_bytes(payload, size))),
+            Self::Row(row) => row.masked_bytes(size),
         }
     }
 

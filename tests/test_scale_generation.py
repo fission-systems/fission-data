@@ -115,6 +115,23 @@ class ScaleGenerationTests(unittest.TestCase):
                     normalized_code_sample(raw, ranges), payload["normalized_code_sample"]
                 )
 
+    def test_probes_are_only_identifiable_functions(self):
+        # Too little code does not identify a function (FPK3 spec, section
+        # 10.2), so a lookup of such a probe could not hit.
+        for shard in self.sources:
+            records, probes, _, _ = self.replicas[shard.dataset_id]
+            by_id = {record["entity_id"]: record for record in records}
+            for probe in probes:
+                payload = by_id[probe["entity_id"]]["payload"]
+                masked = {
+                    at
+                    for relocation in payload.get("relocations", [])
+                    for at in range(relocation["offset"], relocation["offset"] + relocation["width"])
+                }
+                self.assertGreaterEqual(
+                    payload["size"] - len(masked), 32 if masked else 8, probe["entity_id"]
+                )
+
     def test_replica_assembles_without_conflicts(self):
         shard_records = {dataset_id: value[0] for dataset_id, value in self.replicas.items()}
         shard_compat = {

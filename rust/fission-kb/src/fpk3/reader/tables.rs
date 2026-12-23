@@ -181,6 +181,7 @@ pub(crate) struct FunctionImpl {
     pub(crate) size: u32,
     pub(crate) code_sha256: u32,
     pub(crate) normalized_code_sha256: u32,
+    pub(crate) mask_group: u32,
 }
 
 /// A `TYPE_LAYOUTS` row (spec section 10.3) without its own `entity`.
@@ -589,7 +590,22 @@ impl Fpk3Reader {
             size: word(&span, 16),
             code_sha256: word(&span, 20),
             normalized_code_sha256: word(&span, 24),
+            mask_group: word(&span, 36),
         })
+    }
+
+    /// Bytes that the intervals of mask group `group` cover.
+    pub(crate) fn mask_group_bytes(&self, group: u32) -> Result<u64> {
+        let span = self.row(&self.segments.mask_groups, "MASK_GROUPS", 32, group)?;
+        let intervals = self.pages.read(
+            &self.segments.mask_intervals,
+            u64::from(word(&span, 4)) * 8,
+            u64::from(word(&span, 8)) * 8,
+        )?;
+        Ok(intervals
+            .chunks_exact(8)
+            .map(|row| u64::from(word(row, 4)))
+            .sum())
     }
 
     // ---- TYPE_LAYOUTS (10.3) ----

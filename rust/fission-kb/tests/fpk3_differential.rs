@@ -448,6 +448,23 @@ fn byte_identification_matches_the_jsonl_backend() {
     let backends = Backends::open(&directory, "bytes");
     let entities = entities(&backends.jsonl);
     let contexts = contexts(&entities);
+    // Too little code does not identify a function (spec section 10.2): 8
+    // bytes are needed, and 32 outside the relocation fields when there are
+    // any. No byte of `linked` is zero, so `object` is zero exactly there.
+    let identifiable = |object: &[u8]| {
+        let fixed = object.iter().filter(|&&byte| byte != 0).count();
+        fixed >= if fixed == object.len() { 8 } else { 32 }
+    };
+    // The samples have both kinds, on both sides of their limit.
+    for (relocated, identified) in [(false, false), (false, true), (true, false), (true, true)] {
+        assert!(samples.iter().any(|(_, object, _)| {
+            object.contains(&0) == relocated && identifiable(object) == identified
+        }));
+    }
+    let expected = samples
+        .iter()
+        .filter(|(_, object, _)| identifiable(object))
+        .count();
     let mut hits = 0;
     for (context_name, context) in contexts
         .iter()
@@ -466,21 +483,24 @@ fn byte_identification_matches_the_jsonl_backend() {
                 backends.check(&what, |resolver| {
                     let matches = resolver.identify_function_bytes(bytes, context)?;
                     if *context_name == "target" && form != "unknown" {
-                        assert!(
-                            matches
-                                .iter()
-                                .any(|candidate| &candidate.entity_id == entity_id),
-                            "{form} bytes of {entity_id} were not identified"
+                        let found = matches
+                            .iter()
+                            .any(|candidate| &candidate.entity_id == entity_id);
+                        assert_eq!(
+                            found,
+                            identifiable(object),
+                            "{form} bytes of {entity_id}: identified"
                         );
-                        hits += 1;
+                        hits += usize::from(found);
                     }
                     Ok(matches)
                 });
             }
         }
     }
-    // Every backend found each sample by its object and its linked bytes.
-    assert_eq!(hits, samples.len() * 2 * (1 + backends.fpk3.len()));
+    // Every backend found each identifiable sample by its object and its
+    // linked bytes.
+    assert_eq!(hits, expected * 2 * (1 + backends.fpk3.len()));
 }
 
 #[test]

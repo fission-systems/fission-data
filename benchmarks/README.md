@@ -98,3 +98,8 @@ relocation masks the functions of real static libraries have; see
 [`docs/FKB_PERF_08_SCALE.md`](../docs/FKB_PERF_08_SCALE.md). The second also counts
 the hashes of a lookup with and without code samples; see
 [`docs/FKB_PERF_08_SAMPLES.md`](../docs/FKB_PERF_08_SAMPLES.md).
+
+`fission_fkb_ab.py` runs a Fission CLI without a knowledge base, with a
+generation and with an FPK3 image, checks that the answers are the same, and
+reports time and memory; see
+[`docs/FKB_PERF_09_FISSION.md`](../docs/FKB_PERF_09_FISSION.md).

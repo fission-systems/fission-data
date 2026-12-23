@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::fpk3::deep::container::{sha256, Segment};
 use crate::fpk3::deep::Fpk3Error;
+use crate::fpk3::file::read_exact_at;
 
 type Result<T> = std::result::Result<T, Fpk3Error>;
 
@@ -228,33 +229,6 @@ fn io_error(label: &str, error: &std::io::Error) -> Fpk3Error {
         path: label.to_owned(),
         detail: error.to_string(),
     }
-}
-
-#[cfg(unix)]
-fn read_exact_at(file: &File, buffer: &mut [u8], offset: u64) -> std::io::Result<()> {
-    std::os::unix::fs::FileExt::read_exact_at(file, buffer, offset)
-}
-
-#[cfg(windows)]
-fn read_exact_at(file: &File, mut buffer: &mut [u8], mut offset: u64) -> std::io::Result<()> {
-    use std::os::windows::fs::FileExt;
-    while !buffer.is_empty() {
-        match file.seek_read(buffer, offset) {
-            Ok(0) => {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::UnexpectedEof,
-                    "file ended before the requested range",
-                ))
-            }
-            Ok(read) => {
-                buffer = &mut buffer[read..];
-                offset += read as u64;
-            }
-            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(())
 }
 
 /// The whole segment pages inside the head of the file, with their numbers.

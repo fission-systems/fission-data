@@ -100,11 +100,8 @@ These are local diagnostics, not FreshBench results.
 
 ## What is left
 
-1. **Do not identify functions by too few bytes.** This should come before the
-   corpus grows. Of the 419 zlib implementations, 30 have fewer than 8 bytes that no
-   relocation covers, and some have 2. `zcfree` at `O2` has 4 (`mov rdi, rsi; jmp`)
-   and is the only name for its code, so any function that passes its second argument
-   on gets that name.
+1. **Do not identify functions by too little code.** Done:
+   [measurements and limits](FKB_IDENTIFICATION_LIMITS.md).
 2. **Recognize shared libraries as Linux** in Fission. Without this, no corpus
    helps them.
 3. **Look up structs by name.** Fission needs only the structs that a function's

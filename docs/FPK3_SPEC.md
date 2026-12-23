@@ -969,6 +969,13 @@ Identifying input bytes `b` of length `n`:
    - otherwise zero the group's intervals in a scratch copy of `b`, hash it once,
      and look the digest up among the members found.
 
+**Too little code.** Short functions, such as one that returns a constant or
+calls through to another, occur in unrelated libraries. A resolver returns a
+match for input bytes only when the implementation has at least 8 bytes, or, if
+its mask covers any, at least 32 bytes outside it. An implementation without a
+mask group has an empty mask. This filters the matches found above; the image
+holds nothing about it ([measurements](FKB_IDENTIFICATION_LIMITS.md)).
+
 **Cost.** Let `C_n` be the number of candidates of size `n` and `M_n` the
 number of distinct masks among them.
 - Today's resolver does `O(C_n · n)` hashing work.

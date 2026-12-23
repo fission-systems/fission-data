@@ -51,6 +51,43 @@ fn canonical_mask(payload: &Value, size: u64) -> Option<Mask> {
     )
 }
 
+/// Bytes that identify a function without relocations.
+const MIN_BYTES: u64 = 8;
+/// Bytes outside the relocation fields that identify a function with any.
+const MIN_BYTES_WITH_RELOCATIONS: u64 = 32;
+
+/// Whether a lookup by bytes can name an implementation of `size` bytes,
+/// `masked` of them in relocation fields (FPK3 spec, section 10.2).
+///
+/// Short code such as "return a constant" or a call through to one other
+/// function occurs in unrelated libraries. A relocation field hides a target,
+/// often all that tells such functions apart, so those need more bytes.
+pub fn identifies_by_bytes(size: u64, masked: u64) -> bool {
+    let needed = if masked == 0 {
+        MIN_BYTES
+    } else {
+        MIN_BYTES_WITH_RELOCATIONS
+    };
+    size.saturating_sub(masked) >= needed
+}
+
+/// Bytes of an implementation of `size` bytes that normalization zeroes: none
+/// when it has no normalized digest or no usable relocations.
+pub(crate) fn masked_bytes(payload: &Value, size: u64) -> u64 {
+    if payload
+        .get("normalized_code_sha256")
+        .and_then(Value::as_str)
+        .is_none()
+    {
+        return 0;
+    }
+    canonical_mask(payload, size)
+        .into_iter()
+        .flatten()
+        .map(|(_, len)| len as u64)
+        .sum()
+}
+
 /// Candidates of one function size.
 #[derive(Default)]
 struct SizeBucket {
@@ -148,6 +185,17 @@ mod tests {
     use crate::canonical::sha256_hex;
     use serde_json::{json, Value};
     use std::collections::BTreeSet;
+
+    #[test]
+    fn too_little_code_does_not_identify_a_function() {
+        // Without relocations a function is its bytes.
+        assert!(!identifies_by_bytes(7, 0));
+        assert!(identifies_by_bytes(8, 0));
+        // A relocation hides a target, often all that tells two functions apart.
+        assert!(!identifies_by_bytes(8, 1));
+        assert!(!identifies_by_bytes(35, 4));
+        assert!(identifies_by_bytes(36, 4));
+    }
 
     fn relocations(pairs: &[(u64, u64)]) -> Value {
         Value::Array(

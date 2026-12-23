@@ -22,6 +22,7 @@ use crate::provenance::{KnowledgeClaimProvenance, KnowledgeProvenance};
 use crate::target::ConsumerContext;
 use crate::trust::{resolve_trust_object, TrustDecision};
 
+pub use crate::byte_identification::identifies_by_bytes;
 use entity::{Entity, FunctionPayload, InstancePayload, Query, SymbolPayload, Text, Texts};
 
 /// Function fingerprint supplied by a consumer (for example Fission bytes).
@@ -821,6 +822,9 @@ impl KnowledgeResolver {
     /// linker resolved relocations in the bytes). Candidates are grouped by
     /// relocation mask, so this hashes the input once per distinct mask among
     /// implementations of the same size, not once per candidate.
+    ///
+    /// Implementations with too little code to tell functions apart are not
+    /// returned; see [`identifies_by_bytes`].
     pub fn identify_function_bytes(
         &self,
         bytes: &[u8],
@@ -832,9 +836,13 @@ impl KnowledgeResolver {
             return Ok(Vec::new());
         }
         let query = Query::new(context)?;
+        let size = bytes.len() as u64;
         let mut matches = Vec::new();
         // Entities come back sorted, so matches are in entity-id order.
         for entity in entities {
+            if !identifies_by_bytes(size, entity.masked_bytes(size)?) {
+                continue;
+            }
             let Some(function) = entity.function()? else {
                 continue;
             };

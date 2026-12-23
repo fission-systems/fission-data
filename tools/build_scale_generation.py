@@ -232,6 +232,13 @@ def _sealer(evidence_rows: Iterable[dict[str, Any]]) -> SimpleNamespace:
     )
 
 
+def _identifies_by_bytes(size: int, ranges: list[tuple[int, int]]) -> bool:
+    """Whether a lookup by bytes can name the function (FPK3 spec, section 10.2)."""
+
+    masked = len({at for start, end in ranges for at in range(start, end)})
+    return size - masked >= (32 if masked else 8)
+
+
 def replicate_record(
     record: dict[str, Any],
     rewriter: ReplicaRewriter,
@@ -286,6 +293,9 @@ def replicate_record(
                 "linked_hex": _fill_ranges(normalized, ranges).hex(),
                 "has_relocations": bool(ranges),
             }
+            # A lookup of too little code could not hit.
+            if not _identifies_by_bytes(size, ranges):
+                probe = None
 
     if draft["domain"] == "semantic" and isinstance(payload.get("facts"), list):
         applicability = draft["applicability"]

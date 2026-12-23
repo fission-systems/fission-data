@@ -16,6 +16,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 use serde::Deserialize;
 use serde_json::Value;
 
+use crate::byte_identification::masked_bytes;
 use crate::canonical::parse_strict_json;
 use crate::error::{Error, Result};
 use crate::fpk3::deep::container::sha256;
@@ -323,6 +324,19 @@ impl<'a> RowEntity<'a> {
             symbol_row: Some(symbol),
             instance_row: Some(instance),
         }))
+    }
+
+    /// The bytes that the implementation's mask group covers.
+    pub(super) fn masked_bytes(&self, size: u64) -> Result<u64> {
+        let Some(typed_row) = present(self.row.typed_row) else {
+            let payload = self.payload()?;
+            return Ok(payload.map_or(0, |payload| masked_bytes(&payload, size)));
+        };
+        let reader = self.reader();
+        match present(reader.function_impl(typed_row)?.mask_group) {
+            Some(group) => Ok(reader.mask_group_bytes(group)?),
+            None => Ok(0),
+        }
     }
 
     /// The fields of a structural type, without its payload.

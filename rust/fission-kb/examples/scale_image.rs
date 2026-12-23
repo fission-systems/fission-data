@@ -28,6 +28,7 @@ use fission_kb::canonical::sha256_hex;
 use fission_kb::fpk3::writer::{
     ImageBuilder, ImageSource, PreparedRecord, ScratchSpace, ShardSource, WriterOptions,
 };
+use fission_kb::resolver::identifies_by_bytes;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -466,7 +467,14 @@ struct Plan<'a> {
 /// The kind of query a record can answer, if any.
 fn probe_kind(record: &Value) -> Option<&'static str> {
     if is_implementation(record) {
-        return Some("functions");
+        // A lookup of too little code could not hit.
+        let payload = &record["payload"];
+        let size = payload["size"].as_u64()?;
+        let masked = mask(relocation_ranges(payload))
+            .iter()
+            .map(|(start, end)| u64::from(end - start))
+            .sum();
+        return identifies_by_bytes(size, masked).then_some("functions");
     }
     if record["domain"] != "type" || record["record_kind"] != "structural" {
         return None;
@@ -823,7 +831,13 @@ mod tests {
                     .collect()
             };
             let functions = probes["functions"].as_array().unwrap();
-            assert_eq!(functions.len(), 2 * 419);
+            let identifiable = source
+                .replicated
+                .iter()
+                .filter(|record| probe_kind(record) == Some("functions"))
+                .count();
+            assert!(identifiable < 419);
+            assert_eq!(functions.len(), 2 * identifiable);
             for probe in functions.iter().step_by(20) {
                 for code in ["raw_hex", "linked_hex"] {
                     if probe[code].is_null() {

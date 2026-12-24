@@ -514,7 +514,8 @@ semantic accuracy:
     promote the uncovered scope.
   - `consumer_policy`: apply the verification mapping below, then cap by
     origin. `origin` `unknown` caps at `blocked`; `identified` caps at
-    `display_only`; `source_verified` permits the verification mapping.
+    `hint` ([ADR 0003](adr/0003-identified-origin-reaches-hint.md));
+    `source_verified` permits the verification mapping.
     Conflicts always force `blocked`. A pack may tighten a policy (never
     loosen it), and consumer-side precedence (for example Fission's user/debug
     facts ahead of KB hints) still applies.
@@ -527,9 +528,8 @@ semantic accuracy:
     | `tested` (scope covers claim) | `strong_hint` |
     | `proven` (scope covers claim) | `authoritative` |
 
-    `display_only` is used when display is permitted but analysis use is not
-    (for example source-identified-only evidence). It is never a path to
-    analysis hints.
+    `display_only` is used when display is permitted but analysis use is not.
+    It is never a path to analysis hints.
 - **Knowledge conflict policy.** Conflict identity is the normalized claim
   target (entity/aspect/predicate) plus the **intersection of applicability**.
   Two incompatible claims conflict only where their normalized target contexts

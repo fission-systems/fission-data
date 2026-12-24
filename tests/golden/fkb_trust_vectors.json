@@ -25,36 +25,60 @@
       "verification": "reviewed"
     },
     {
-      "accepted": false,
-      "max_policy": "display_only",
-      "name": "identified-reviewed-hint-rejected",
+      "accepted": true,
+      "max_policy": "hint",
+      "name": "identified-reviewed-hint",
       "origin": "identified",
       "stored_policy": "hint",
       "verification": "reviewed"
     },
     {
       "accepted": true,
-      "max_policy": "display_only",
-      "name": "identified-reviewed-display-only",
+      "max_policy": "hint",
+      "name": "identified-reviewed-display-only-tighter-accepted",
       "origin": "identified",
       "stored_policy": "display_only",
       "verification": "reviewed"
     },
     {
       "accepted": true,
-      "max_policy": "display_only",
-      "name": "identified-proven-display-only",
+      "max_policy": "hint",
+      "name": "identified-proven-hint",
       "origin": "identified",
-      "stored_policy": "display_only",
+      "stored_policy": "hint",
       "verification": "proven"
     },
     {
       "accepted": false,
-      "max_policy": "display_only",
-      "name": "identified-proven-authoritative-rejected",
+      "max_policy": "hint",
+      "name": "identified-proven-strong-hint-rejected",
       "origin": "identified",
-      "stored_policy": "authoritative",
+      "stored_policy": "strong_hint",
       "verification": "proven"
+    },
+    {
+      "accepted": true,
+      "max_policy": "hint",
+      "name": "identified-tested-hint",
+      "origin": "identified",
+      "stored_policy": "hint",
+      "verification": "tested"
+    },
+    {
+      "accepted": false,
+      "max_policy": "hint",
+      "name": "identified-tested-strong-hint-rejected",
+      "origin": "identified",
+      "stored_policy": "strong_hint",
+      "verification": "tested"
+    },
+    {
+      "accepted": false,
+      "max_policy": "blocked",
+      "name": "identified-unverified-hint-rejected",
+      "origin": "identified",
+      "stored_policy": "hint",
+      "verification": "unverified"
     },
     {
       "accepted": true,

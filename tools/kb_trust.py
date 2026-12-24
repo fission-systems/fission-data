@@ -55,7 +55,7 @@ BASE_POLICY = {
 }
 ORIGIN_CAP = {
     "unknown": "blocked",
-    "identified": "display_only",
+    "identified": "hint",
     "source_verified": "authoritative",
 }
 DIMENSIONS = ("languages", "targets", "build_refs", "conditions")

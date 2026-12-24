@@ -206,8 +206,9 @@ class ScopedTrustTests(unittest.TestCase):
             ("review", "reviewed", "hint", "source_verified"),
             ("test", "tested", "strong_hint", "source_verified"),
             ("proof", "proven", "authoritative", "source_verified"),
-            ("review", "reviewed", "display_only", "identified"),
-            ("proof", "proven", "display_only", "identified"),
+            ("review", "reviewed", "hint", "identified"),
+            ("test", "tested", "hint", "identified"),
+            ("proof", "proven", "hint", "identified"),
             ("proof", "proven", "blocked", "unknown"),
         ]
         for kind, verification, policy, origin in cases:

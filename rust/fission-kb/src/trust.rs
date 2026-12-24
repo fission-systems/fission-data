@@ -53,7 +53,7 @@ pub fn max_consumer_policy(origin: &str, verification: &str) -> Result<&'static 
     };
     let cap: &'static str = match origin {
         "unknown" => "blocked",
-        "identified" => "display_only",
+        "identified" => "hint",
         "source_verified" => "authoritative",
         _ => return Err(Error::Trust(format!("unsupported origin {origin:?}"))),
     };
@@ -754,7 +754,10 @@ mod tests {
         let good = || scope("build:a", "reviewed", "hint");
         let over = vec![scope("build:a", "reviewed", "authoritative")];
         assert!(rejected("source_verified", "manual", over).contains("exceeds ceiling"));
-        assert!(rejected("identified", "manual", vec![good()]).contains("exceeds ceiling"));
+        let strong = vec![scope("build:a", "tested", "strong_hint")];
+        assert!(rejected("identified", "manual", strong).contains("exceeds ceiling"));
+        let decision = resolve("identified", "manual", vec![good()]).unwrap();
+        assert_eq!(decision.consumer_policy, "hint");
         assert!(rejected("trusted", "manual", vec![good()]).contains("origin"));
         assert!(rejected("source_verified", "guess", vec![good()]).contains("derivation"));
         let unknown = vec![scope("build:a", "checked", "hint")];

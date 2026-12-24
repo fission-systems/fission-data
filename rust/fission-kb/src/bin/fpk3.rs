@@ -3,20 +3,29 @@
 //! ```text
 //! fpk3 build <generation-dir> <output> [--page-size N] [--payload-block-target N]
 //! fpk3 verify <image> [--generation <generation-dir>]
+//! fpk3 names --output <image> <name>@<version>=<library.lib>...
 //! ```
 //!
 //! `verify` runs `Deep` validation; with `--generation` it also runs the
 //! build-time equivalence check against that generation (spec section 15).
+//!
+//! `names` builds a names-only image from the x86-64 COFF libraries of a
+//! local toolchain, and writes `<image>.records.jsonl` and
+//! `<image>.provenance.jsonl` beside it. See `fission_kb::names`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use fission_kb::canonical::canonical_json;
 use fission_kb::fpk3::deep::{check_equivalence, validate_deep, Limits};
 use fission_kb::fpk3::writer::{write_generation, WriterOptions};
+use fission_kb::names::{build, Input};
+use serde_json::{json, Value};
 
 const USAGE: &str =
     "usage: fpk3 build <generation-dir> <output> [--page-size N] [--payload-block-target N]
-       fpk3 verify <image> [--generation <generation-dir>]";
+       fpk3 verify <image> [--generation <generation-dir>]
+       fpk3 names --output <image> <name>@<version>=<library.lib>...";
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -54,10 +63,74 @@ fn verify(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// `<name>@<version>=<path>`.
+fn input(argument: &str) -> Result<Input, String> {
+    let (library, path) = argument
+        .split_once('=')
+        .ok_or_else(|| format!("{argument}: expected <name>@<version>=<library.lib>"))?;
+    let (library, version) = library
+        .split_once('@')
+        .ok_or_else(|| format!("{argument}: expected <name>@<version>=<library.lib>"))?;
+    let data = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
+    let file = Path::new(path)
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .ok_or_else(|| format!("{path}: not a file"))?;
+    Ok(Input {
+        library: library.to_owned(),
+        version: version.to_owned(),
+        file,
+        data,
+    })
+}
+
+fn json_lines(path: &str, values: &[Value]) -> Result<(), String> {
+    let mut text = String::new();
+    for value in values {
+        text.push_str(&canonical_json(value).map_err(|e| e.to_string())?);
+        text.push('\n');
+    }
+    std::fs::write(path, text).map_err(|e| format!("{path}: {e}"))
+}
+
+fn names(args: &[String]) -> Result<(), String> {
+    let [flag, output, libraries @ ..] = args else {
+        return Err(USAGE.into());
+    };
+    if flag != "--output" || libraries.is_empty() {
+        return Err(USAGE.into());
+    }
+    let inputs = libraries
+        .iter()
+        .map(|argument| input(argument))
+        .collect::<Result<Vec<_>, _>>()?;
+    let built = build(&inputs).map_err(|e| e.to_string())?;
+    std::fs::write(output, &built.image).map_err(|e| format!("{output}: {e}"))?;
+    json_lines(&format!("{output}.records.jsonl"), &built.records)?;
+    json_lines(&format!("{output}.provenance.jsonl"), &built.provenance)?;
+    let report = built.report;
+    println!(
+        "{}",
+        json!({
+            "functions": report.functions,
+            "identifiable": report.identifiable,
+            "usable": report.usable,
+            "confusable": report.confusable,
+            "skipped": report.skipped,
+            "bytes": built.image.len(),
+            "root_sha256": hex(&built.root_sha256),
+        })
+    );
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     if let [command, rest @ ..] = args {
         if command == "verify" {
             return verify(rest);
+        }
+        if command == "names" {
+            return names(rest);
         }
     }
     let [command, generation, output, rest @ ..] = args else {

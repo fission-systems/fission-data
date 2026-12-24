@@ -10,6 +10,7 @@ use clap::{Parser, Subcommand};
 use fission_data::container::Docker;
 use fission_data::error::Result;
 use fission_data::kb::{generation, scale, zlib};
+use fission_data::semantic_commands::{self, Citation, Line, ReviewRequest};
 use fission_data::sources::{self, fetch_sources};
 use fission_data::{catalog, compile, functiondb, validate, Options};
 
@@ -28,6 +29,8 @@ enum Command {
     FetchSources(FetchSourcesArgs),
     /// Regenerate catalog/functions.toml, types.toml and semantics.toml.
     GenerateCatalog(GenerateCatalogArgs),
+    /// Build the SemanticDB datasets, cite their sources, request reviews.
+    Semantics(SemanticsArgs),
     /// Build the FKB dataset of one zlib optimization level.
     BuildZlib(BuildZlibArgs),
     /// Assemble the zlib datasets into one generation.
@@ -105,6 +108,59 @@ struct GenerateCatalogArgs {
     /// Repository root [default: the repository this tool was built from].
     #[arg(long, value_name = "DIR")]
     root: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct SemanticsArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR", global = true)]
+    root: Option<PathBuf>,
+    #[command(subcommand)]
+    command: SemanticsCommand,
+}
+
+#[derive(Subcommand)]
+enum SemanticsCommand {
+    /// Write the files of every [[semantic_build]] dataset.
+    Build,
+    /// Print an evidence entry for a line range of a pinned source.
+    Cite(CiteArgs),
+    /// Write docs/reviews/semanticdb-<library>-<version>-<round>.md.
+    ReviewRequest(ReviewRequestArgs),
+}
+
+#[derive(clap::Args)]
+struct CiteArgs {
+    /// Pinned upstream inputs (tools/fetch_sources.py --dest).
+    #[arg(long, value_name = "DIR")]
+    inputs: PathBuf,
+    /// Id of the source in catalog/sources.toml.
+    #[arg(long, value_name = "ID")]
+    source: String,
+    /// The lines are documentation rather than source code.
+    #[arg(long)]
+    documentation: bool,
+    /// File in the source archive, relative to its root directory.
+    file: String,
+    /// First line, counted from 1.
+    #[arg(allow_negative_numbers = true)]
+    start: i64,
+    /// Last line.
+    #[arg(allow_negative_numbers = true)]
+    end: i64,
+}
+
+#[derive(clap::Args)]
+struct ReviewRequestArgs {
+    /// Functions to review, separated by commas.
+    #[arg(long, value_name = "NAMES")]
+    functions: String,
+    /// Name of the review round, part of the file name.
+    #[arg(long, value_name = "NAME")]
+    round: String,
+    /// Pinned upstream inputs; also prints the cited lines.
+    #[arg(long, value_name = "DIR")]
+    inputs: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -207,6 +263,39 @@ fn run_generate_catalog(args: GenerateCatalogArgs) -> Result<()> {
     catalog::generate(&root, &mut |line| println!("{line}"))
 }
 
+/// Runs a SemanticDB command; `false` when it printed errors of its own.
+fn run_semantics(args: SemanticsArgs) -> Result<bool> {
+    let root = repository(args.root);
+    let report = &mut |line| match line {
+        Line::Out(text) => println!("{text}"),
+        Line::Err(text) => eprintln!("{text}"),
+    };
+    match args.command {
+        SemanticsCommand::Build => semantic_commands::build(&root, report),
+        SemanticsCommand::Cite(cite) => {
+            let inputs = resolve(&cite.inputs);
+            let citation = Citation {
+                inputs: &inputs,
+                source: &cite.source,
+                file: &cite.file,
+                start: cite.start.into(),
+                end: cite.end.into(),
+                documentation: cite.documentation,
+            };
+            semantic_commands::cite(&root, &citation, report).map(|()| true)
+        }
+        SemanticsCommand::ReviewRequest(request) => {
+            let inputs = request.inputs.as_deref().map(resolve);
+            let request = ReviewRequest {
+                functions: &request.functions,
+                round: &request.round,
+                inputs: inputs.as_deref(),
+            };
+            semantic_commands::review_request(&root, &request, report)
+        }
+    }
+}
+
 fn run_build_zlib(args: BuildZlibArgs) -> Result<()> {
     let root = repository(args.root);
     let out_root = args
@@ -301,6 +390,15 @@ fn exit(result: Result<()>) -> ExitCode {
     }
 }
 
+/// Reports the outcome of a command that prints its own errors.
+fn exit_status(result: Result<bool>) -> ExitCode {
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => exit(Err(error)),
+    }
+}
+
 fn run_validate(args: ValidateArgs) -> ExitCode {
     let root = repository(args.root);
     let options = Options {
@@ -333,6 +431,7 @@ fn main() -> ExitCode {
         Command::Validate(args) => run_validate(args),
         Command::FetchSources(args) => exit(run_fetch_sources(args)),
         Command::GenerateCatalog(args) => exit(run_generate_catalog(args)),
+        Command::Semantics(args) => exit_status(run_semantics(args)),
         Command::BuildZlib(args) => exit(run_build_zlib(args)),
         Command::BuildGeneration(args) => exit(run_build_generation(args)),
         Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),

@@ -3,14 +3,15 @@
 //! ```text
 //! fpk3 build <generation-dir> <output> [--page-size N] [--payload-block-target N]
 //! fpk3 verify <image> [--generation <generation-dir>]
-//! fpk3 names --output <image> <name>@<version>=<library.lib>...
+//! fpk3 names --output <image> <name>@<version>=<library>...
 //! ```
 //!
 //! `verify` runs `Deep` validation; with `--generation` it also runs the
 //! build-time equivalence check against that generation (spec section 15).
 //!
-//! `names` builds a names-only image from the x86-64 COFF libraries of a
-//! local toolchain, and writes `<image>.records.jsonl` and
+//! `names` builds a names-only image from libraries that you have: x86-64 COFF
+//! libraries, or x86-64 or AArch64 ELF objects and static archives. It takes
+//! the target from the inputs, and writes `<image>.records.jsonl` and
 //! `<image>.provenance.jsonl` beside it. See `fission_kb::names`.
 
 use std::path::{Path, PathBuf};
@@ -25,7 +26,7 @@ use serde_json::{json, Value};
 const USAGE: &str =
     "usage: fpk3 build <generation-dir> <output> [--page-size N] [--payload-block-target N]
        fpk3 verify <image> [--generation <generation-dir>]
-       fpk3 names --output <image> <name>@<version>=<library.lib>...";
+       fpk3 names --output <image> <name>@<version>=<library.lib | library.a | object.o>...";
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -67,10 +68,10 @@ fn verify(args: &[String]) -> Result<(), String> {
 fn input(argument: &str) -> Result<Input, String> {
     let (library, path) = argument
         .split_once('=')
-        .ok_or_else(|| format!("{argument}: expected <name>@<version>=<library.lib>"))?;
+        .ok_or_else(|| format!("{argument}: expected <name>@<version>=<library>"))?;
     let (library, version) = library
         .split_once('@')
-        .ok_or_else(|| format!("{argument}: expected <name>@<version>=<library.lib>"))?;
+        .ok_or_else(|| format!("{argument}: expected <name>@<version>=<library>"))?;
     let data = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
     let file = Path::new(path)
         .file_name()
@@ -117,6 +118,7 @@ fn names(args: &[String]) -> Result<(), String> {
             "usable": report.usable,
             "confusable": report.confusable,
             "skipped": report.skipped,
+            "target": built.target,
             "bytes": built.image.len(),
             "root_sha256": hex(&built.root_sha256),
         })

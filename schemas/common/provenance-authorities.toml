@@ -30,4 +30,4 @@ id = "fkb-names-builder"
 name = "fkb-names-builder"
 kind = "tool"
 roles = ["test"]
-scope = { languages = ["c", "cpp"] }
+scope = { languages = ["c", "cpp", "rust"] }

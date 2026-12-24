@@ -15,9 +15,9 @@ sha2.workspace = true
 # Exact pin: the writer records this version in every image (FPK3 spec, §16),
 # and a downstream lockfile must not swap in another release.
 miniz_oxide = { version = "=0.9.1", optional = true }
-# Reads the COFF libraries that names-only images are built from. Archive
-# members are only 2-byte aligned, hence `unaligned`.
-object = { version = "0.37", default-features = false, features = ["read_core", "archive", "coff", "std", "unaligned"], optional = true }
+# Reads the COFF and ELF libraries that names-only images are built from.
+# Archive members are only 2-byte aligned, hence `unaligned`.
+object = { version = "0.37", default-features = false, features = ["read_core", "archive", "coff", "elf", "std", "unaligned"], optional = true }
 
 [features]
 # FPK3 image writer (FKB-PERF-04). Off by default: readers do not compile it.

@@ -91,6 +91,7 @@ entries.
 Section names are unique. A raw section requires `stored_len == raw_len`; a
 zlib section requires its decompressed length to equal `raw_len` and
 `raw_len <= (stored_len + 64) * 1024` (expansion-ratio guard mirroring FPK1).
+The stored bytes of a zlib section are one stream: no byte may follow its end.
 Digests validate stored bytes; decompression validates compressed payloads.
 
 Version 1 section names are fixed by type:

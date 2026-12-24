@@ -340,6 +340,32 @@ fn a_corrupt_stream_with_a_matching_digest_fails_deep_validation() {
 }
 
 #[test]
+fn nothing_follows_the_stream_of_a_compressed_section() {
+    let data = packed();
+    let count = u32::from_le_bytes(data[24..28].try_into().unwrap()) as usize;
+    // The last section is an index, with room for a byte before the file ends.
+    let (entry, end) = (0..count)
+        .map(|i| 64 + i * 96)
+        .map(|entry| (entry, number(&data, entry + 40) + number(&data, entry + 48)))
+        .max_by_key(|(_, end)| *end)
+        .unwrap();
+    assert_ne!(end % 8, 0);
+    let mut changed = data.clone();
+    changed[end] = 0x5a;
+    let offset = number(&data, entry + 40);
+    let stored = end + 1 - offset;
+    changed[entry + 48..entry + 56].copy_from_slice(&(stored as u64).to_le_bytes());
+    let digest = Sha256::digest(&changed[offset..=end]);
+    changed[entry + 64..entry + 96].copy_from_slice(&digest);
+    let mut reader = Fpk2Reader::open(&changed).unwrap();
+    let error = reader.validate_deep().unwrap_err().to_string();
+    assert!(
+        error.ends_with("has bytes after its zlib stream"),
+        "{error}"
+    );
+}
+
+#[test]
 fn the_row_directory_is_required() {
     let mut data = packed();
     let entry = entry_of(&data, SECTION_ROW_DIRECTORY);

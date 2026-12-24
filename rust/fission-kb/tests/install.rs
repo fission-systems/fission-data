@@ -933,6 +933,82 @@ fn an_installed_member_replaced_by_a_link_is_refused() {
     );
 }
 
+/// A link on the way to a member leads out of the release as surely as a
+/// linked member does.
+#[cfg(unix)]
+#[test]
+fn an_installed_directory_replaced_by_a_link_is_refused() {
+    let corrupt = |error: InstallError| {
+        assert!(
+            matches!(&error, InstallError::Corrupt { version, cause }
+                if version == "1.0.0" && matches!(**cause, InstallError::MemberMismatch { .. })),
+            "{error}"
+        );
+    };
+    // The release directory itself, and the one that holds the image.
+    for linked in [None, Some("signatures")] {
+        let sandbox = Sandbox::installed();
+        let mut directory = sandbox.release("1.0.0");
+        if let Some(name) = linked {
+            directory.push(name);
+        }
+        let moved = sandbox.directory.path().join("moved");
+        fs::rename(&directory, &moved).unwrap();
+        std::os::unix::fs::symlink(&moved, &directory).unwrap();
+
+        // As the active release.
+        let status = sandbox.store.status(TARGET).unwrap();
+        assert!(
+            matches!(status.active, ActiveState::Invalid(_)),
+            "{linked:?}: {:?}",
+            status.active
+        );
+        corrupt(sandbox.store.verify(TARGET, None).unwrap_err());
+        corrupt(sandbox.install("1.0.0").unwrap_err());
+
+        // As the previous one.
+        sandbox.install("1.1.0").unwrap();
+        corrupt(sandbox.store.rollback(TARGET).unwrap_err());
+        corrupt(sandbox.store.activate(TARGET, "1.0.0").unwrap_err());
+        assert_eq!(sandbox.active(), "1.1.0", "{linked:?}");
+    }
+}
+
+/// Reading needs no lock, so an activation can come between the files that
+/// `status` reads. What it lists still has to hold the release it calls
+/// active. The pointer is a named pipe here, so that the reader waits at it.
+#[cfg(unix)]
+#[test]
+fn status_lists_a_release_that_is_activated_while_it_reads() {
+    let sandbox = Sandbox::installed();
+    sandbox.install("1.1.0").unwrap();
+    // Take 1.1.0 away again, keeping its directory and its pointer.
+    let current = sandbox.target().join("current.json");
+    let pointer = fs::read(&current).unwrap();
+    let aside = sandbox.directory.path().join("aside");
+    fs::rename(sandbox.release("1.1.0"), &aside).unwrap();
+    fs::remove_file(&current).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&current).status();
+    assert!(made.unwrap().success());
+
+    let status = std::thread::scope(|scope| {
+        let reader = scope.spawn(|| sandbox.store.status(TARGET).unwrap());
+        // This opens once `status` is reading the pointer.
+        let mut pipe = fs::OpenOptions::new().write(true).open(&current).unwrap();
+        // Now 1.1.0 is published and made active.
+        fs::rename(&aside, sandbox.release("1.1.0")).unwrap();
+        std::io::Write::write_all(&mut pipe, &pointer).unwrap();
+        drop(pipe);
+        reader.join().unwrap()
+    });
+    assert!(
+        matches!(&status.active, ActiveState::Installed(release) if release.version == "1.1.0"),
+        "{:?}",
+        status.active
+    );
+    assert_eq!(status.installed, ["1.0.0", "1.1.0"]);
+}
+
 /// A consumer prints these, for example as `status --json`.
 #[test]
 fn status_and_reports_serialize() {

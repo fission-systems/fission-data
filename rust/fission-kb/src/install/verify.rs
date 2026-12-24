@@ -29,16 +29,29 @@ fn mismatch(path: &str, detail: impl Into<String>) -> InstallError {
     }
 }
 
-/// The size of the member, which has to be a regular file.
-fn member_size(directory: &Path, name: &str) -> Result<u64> {
-    let path = member_path(directory, name);
-    let metadata = fs::symlink_metadata(&path).map_err(|error| {
+/// What is at `path`, on the way to the member `name`. A link is not followed.
+fn look(path: &Path, name: &str) -> Result<fs::Metadata> {
+    fs::symlink_metadata(path).map_err(|error| {
         if error.kind() == io::ErrorKind::NotFound {
             InstallError::MissingMember(name.to_owned())
         } else {
-            io_error(&path)(error)
+            io_error(path)(error)
         }
-    })?;
+    })
+}
+
+/// The size of the member, which has to be a regular file.
+fn member_size(directory: &Path, name: &str) -> Result<u64> {
+    let path = member_path(directory, name);
+    // The release directory and those on the way to the member have to be
+    // directories themselves: a link would lead out of the release.
+    let parents = path.ancestors().skip(1).take(name.split('/').count());
+    for parent in parents {
+        if !look(parent, name)?.is_dir() {
+            return Err(mismatch(name, "a directory above it is not a directory"));
+        }
+    }
+    let metadata = look(&path, name)?;
     if !metadata.is_file() {
         return Err(mismatch(name, "it is not a regular file"));
     }

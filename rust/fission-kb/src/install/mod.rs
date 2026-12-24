@@ -566,8 +566,12 @@ impl Store {
     /// the image's size, not the image's content; [`Store::verify`] does that.
     pub fn status(&self, target: &str) -> Result<Status, InstallError> {
         check_target(target)?;
+        // The pointer is read before the releases are listed: a release is
+        // published before the pointer names it, and none is removed, so the
+        // list holds the active one even when an install runs meanwhile.
+        let pointer = state::read_pointer(&self.target_directory(target));
         let installed = state::installed_versions(&self.target_directory(target))?;
-        let (active, previous) = match state::read_pointer(&self.target_directory(target)) {
+        let (active, previous) = match pointer {
             Ok(None) => (ActiveState::Missing, None),
             Ok(Some(pointer)) => {
                 let active = match self.glance(target, &pointer.active) {

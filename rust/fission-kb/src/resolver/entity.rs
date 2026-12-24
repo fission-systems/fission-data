@@ -107,6 +107,15 @@ impl Applicability {
         covers(&self.languages, &query.context.languages)
             && covers(&self.target_keys, &query.target_keys)
     }
+
+    /// The languages, if the targets cover the query's, whatever the query's
+    /// languages are.
+    fn languages_if_targets(&self, query: &Query<'_>) -> Option<BTreeSet<String>> {
+        let covered = self.target_keys.as_ref().is_none_or(|targets| {
+            !query.target_keys.is_empty() && query.target_keys.is_subset(targets)
+        });
+        covered.then(|| self.languages.clone().unwrap_or_default())
+    }
 }
 
 /// A text field of an entity.
@@ -416,6 +425,43 @@ impl<'a> Entity<'a> {
                 Ok(row
                     .applicability()?
                     .is_some_and(|applicability| applicability.matches(query)))
+            }
+        }
+    }
+
+    /// For a query that does not know the language: the languages of the first
+    /// applicability that covers its targets, or `None` if none does.
+    pub(super) fn languages_for_targets(
+        &self,
+        query: &Query<'_>,
+    ) -> Result<Option<BTreeSet<String>>> {
+        match self {
+            Self::Record(entity) => {
+                if let Some(scopes) = entity.get("applicability_scopes").and_then(Value::as_array) {
+                    for scope in scopes {
+                        let scope = Applicability::from_value(scope)?;
+                        if let Some(languages) = scope.languages_if_targets(query) {
+                            return Ok(Some(languages));
+                        }
+                    }
+                    return Ok(None);
+                }
+                match entity.get("applicability") {
+                    Some(applicability) => {
+                        Ok(Applicability::from_value(applicability)?.languages_if_targets(query))
+                    }
+                    None => Ok(None),
+                }
+            }
+            Self::Row(row) => {
+                if let Some(scopes) = row.applicability_scopes()? {
+                    return Ok(scopes
+                        .iter()
+                        .find_map(|scope| scope.languages_if_targets(query)));
+                }
+                Ok(row
+                    .applicability()?
+                    .and_then(|applicability| applicability.languages_if_targets(query)))
             }
         }
     }

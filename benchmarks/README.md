@@ -136,7 +136,7 @@ which can also be run by hand. The harness runs on macOS and Linux.
 
 [`fkb-read-path-baseline.json`](fkb-read-path-baseline.json) was taken with the
 default settings on a **loaded shared machine** (Apple M4 Pro, 14 CPUs,
-1-minute load average 20 at the start). Its times and memory are
+1-minute load average 19 at the start). Its times and memory are
 **indicative only** and are never checked; its sizes, reads, page
 verifications and input digests are. Take a baseline on an idle machine before
 relying on times.

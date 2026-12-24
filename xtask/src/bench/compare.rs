@@ -635,6 +635,25 @@ pub(super) mod tests {
     }
 
     #[test]
+    fn the_committed_baseline_is_read_by_this_tool() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../benchmarks/fkb-read-path-baseline.json");
+        let text = std::fs::read_to_string(path).unwrap();
+        let baseline: Report = serde_json::from_str(&text).unwrap();
+        let comparison = run(&baseline, &baseline);
+        assert!(!comparison.failed(), "{:?}", comparison.problems);
+        assert!(comparison.compared > 0);
+        // Every input has sizes and the first queries of its image.
+        for (label, dataset) in &baseline.datasets {
+            let first = dataset.backends["fpk3"].first_queries.as_ref();
+            assert!(
+                first.is_some_and(|first| first.uncached.is_some()),
+                "{label}"
+            );
+        }
+    }
+
+    #[test]
     fn a_report_survives_the_round_trip_through_json() {
         let text = serde_json::to_string(&report()).unwrap();
         assert_eq!(serde_json::from_str::<Report>(&text).unwrap(), report());

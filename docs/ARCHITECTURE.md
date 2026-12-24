@@ -50,10 +50,11 @@ Fission's `scripts/install-resources.*` and `resources.lock`.
   provenance, licenses, and pinned source/build records
 - `licenses/` — upstream license texts
 - `schemas/` — public data-model schemas for catalogs and records
-- `tools/` — dependency-free builders, catalog generator, validator and source
-  fetcher
+- `rust/fission-data/` — data tooling: catalog, dataset and policy validation
+- `xtask/` — repository automation, including `cargo xtask validate`
+- `tools/` — dependency-free builders, catalog generator and source fetcher
 - `scripts/` — FunctionDB and TypeDB builds in the pinned container
-- `tests/` — builder and validator unit tests
+- `tests/` — builder unit tests; the validator tests are in `rust/fission-data`
 - `docs/` — architecture, data model, per-database docs, data policy,
   reproducibility and roadmap
 
@@ -117,10 +118,12 @@ rust/fission-kb/     reference Rust reader and resolver for FKB v2
 catalog/             dataset catalogs, provenance, licenses, pinned sources/toolchains
 schemas/             public data-model schemas
 source/semantics/    SemanticDB annotations and review records
-tools/               builders, catalog generator, validator, source fetcher
+rust/fission-data/   data tooling: validation
+xtask/               repository automation
+tools/               builders, catalog generator, source fetcher
 scripts/             reproducible container build entry points
 benchmarks/          data-quality measurements (not FreshBench evaluation)
-tests/               builder and validator tests
+tests/               builder tests
 licenses/            upstream license texts
 docs/                architecture, data model, per-database docs, policy, roadmap
 ```

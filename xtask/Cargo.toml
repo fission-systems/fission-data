@@ -1,0 +1,16 @@
+[package]
+name = "xtask"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Repository automation: `cargo xtask <command>`"
+publish = false
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+fission-data = { path = "../rust/fission-data" }
+
+[lints]
+workspace = true

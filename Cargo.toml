@@ -2,7 +2,23 @@
 # package at the repository root for git/path consumers such as Fission.
 [workspace]
 resolver = "2"
-members = ["rust/fission-kb"]
+members = ["rust/fission-data", "rust/fission-kb", "xtask"]
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.85"
+license = "Apache-2.0"
+repository = "https://github.com/fission-systems/fission-data"
+
+[workspace.dependencies]
+flate2 = "1.1"
+sha2 = "0.11"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = "warn"
 
 # Tests verify FPK3 pages with SHA-256 on every cache miss; an unoptimized
 # sha2 makes the differential tests many times slower without testing more.
@@ -13,3 +29,12 @@ opt-level = 3
 # over all payloads and records.
 [profile.dev.package.miniz_oxide]
 opt-level = 3
+
+# The validator recompresses and rehashes every committed table, both under
+# `cargo xtask validate` and in its own tests.
+[profile.dev.package.fission-data]
+opt-level = 2
+[profile.dev.package.zlib-rs]
+opt-level = 2
+[profile.dev.package.libz-sys]
+opt-level = 2

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Shared TypeDB constants and canonical hashes.
 
-Used by both the DWARF builder and tools/validate.py so structural and layout
-hashes cannot drift between producer and validator.
+Used by the DWARF builder. The validator (rust/fission-data) computes the same
+hashes and rejects records that disagree, so a change has to be made in both.
 
 `structural_sha256` hashes a canonicalized definition structure: member names
 and source type spellings are excluded, typedef aliases are expanded by the

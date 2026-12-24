@@ -1117,7 +1117,7 @@ Up to revision 6 the image also held every record as text, in `COLD_RECORDS`
 
 ## 15. Build-time validation and equivalence
 
-The release pipeline (`tools/validate.py --release`) must, for every FPK3
+The release pipeline (`cargo xtask validate --release`) must, for every FPK3
 image:
 
 1. run `Deep` verification;

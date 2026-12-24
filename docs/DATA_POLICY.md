@@ -24,7 +24,7 @@ Current status:
 | TypeDB `zlib` 1.3.1 (`O0`, `O2`, `Os`) | 3 datasets | `zlib-1.3.1` (`verified`) | `Zlib` | allowed |
 | SemanticDB `zlib` 1.3.1 | 1 dataset | `zlib-1.3.1` (`verified`) | `Zlib` | allowed (facts ship `unverified`) |
 
-The release workflow runs `python3 tools/validate.py --release` and fails if any
+The release workflow runs `cargo xtask validate --release` and fails if any
 shipped dataset lacks verified provenance or a resolved license, or if the full
 text of a used license is missing from `NOTICE`. Fission's resource installer
 accepts only `signatures/*`, `SHA256SUMS.*` and `NOTICE`, so `NOTICE` carries

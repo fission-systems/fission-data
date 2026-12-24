@@ -59,7 +59,7 @@ python3 tools/fetch_sources.py --dest upstream/inputs
 scripts/functiondb-build.sh
 scripts/typedb-build.sh
 python3 tools/generate_catalog.py
-python3 tools/validate.py --release
+cargo xtask validate --release
 ```
 
 The reproducibility workflow rebuilds TypeDB in the pinned container and

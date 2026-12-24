@@ -10,7 +10,7 @@ is rebuilt byte for byte:
 2. `tools/fetch_sources.py` downloads the archive and verifies it.
 3. The FunctionDB, TypeDB and SemanticDB builders regenerate every JSONL, FPK
    and stats file, and `tools/generate_catalog.py` regenerates the catalogs.
-4. `tools/validate.py --release --inputs upstream/inputs` validates schemas,
+4. `cargo xtask validate --release --inputs upstream/inputs` validates schemas,
    hashes, FPK structure and digests, catalog consistency, SemanticDB citation
    hashes and the redistribution policy.
 
@@ -18,11 +18,12 @@ is rebuilt byte for byte:
 request, manual dispatch and a weekly schedule, and fails if `git diff` shows
 any change. It is also a reusable workflow: `release.yml` calls it as a
 dependency of the release job, so an archive can only be published after the
-same commit's rebuild succeeds. `validate.py --release` also requires the full
+same commit's rebuild succeeds. `validate --release` also requires the full
 text of every used license in `NOTICE`, the only license-bearing archive member
 accepted by Fission's installer.
 
-Local reproduction (requires Python 3.11+, Docker and network):
+Local reproduction (requires Python 3.11+, the pinned Rust toolchain, Docker and
+network):
 
 ```sh
 python3 tools/fetch_sources.py --dest upstream/inputs
@@ -31,7 +32,7 @@ scripts/typedb-build.sh
 python3 tools/build_semanticdb.py build
 python3 tools/generate_catalog.py
 git diff --exit-code
-python3 tools/validate.py --release --inputs upstream/inputs
+cargo xtask validate --release --inputs upstream/inputs
 ```
 
 ## Native FunctionDB rebuild
@@ -43,7 +44,7 @@ FunctionDB starts from a pinned source archive, not a prebuilt database:
 `O0`/`O2`/`Os`, extracts ELF symbols/code/relocations and DWARF source lines,
 and writes deterministic JSONL and FPK1 (kind `20`, zlib+row) outputs.
 `tools/generate_catalog.py` then regenerates `catalog/functions.toml`, and
-`tools/validate.py` checks schema, hashes, record ordering and FPK/JSONL
+`cargo xtask validate` checks schema, hashes, record ordering and FPK/JSONL
 equivalence. `tools/build_typedb.py` extracts DWARF types/prototypes from the
 same pinned build into `databases/types` and `catalog/types.toml`; the
 reproducibility workflow rebuilds both databases and fails if `git diff` shows

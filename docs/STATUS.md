@@ -42,7 +42,7 @@ milestones; nothing from FKB v2 is released before `fkb-1.0.0`.
 | Single `fkb-*` packaging and release pipeline (Phase 5) | no | no | no | no |
 
 `datasets/fkb/` is checked by the Python unit tests (`tests/test_phase1_zlib.py`,
-`tests/test_kb_generation.py`) and the Rust tests. `tools/validate.py` covers
+`tests/test_kb_generation.py`) and the Rust tests. `cargo xtask validate` covers
 only the v1 `databases/` tree, and the reproducibility workflow rebuilds only
 v1 from source; the FKB v2 rebuild test re-packages the committed v1 datasets
 and raw fixtures (see `docs/PHASE1_ZLIB.md`).

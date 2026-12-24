@@ -1,17 +1,17 @@
 [package]
 name = "fission-kb"
 version = "0.1.0"
-edition = "2021"
-rust-version = "1.85"
-license = "Apache-2.0"
-repository = "https://github.com/fission-systems/fission-data"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Reference Rust reader for Fission Knowledge Base FPK2 containers, generations, canonical hashing and trust projections"
 
 [dependencies]
-flate2 = "1.1"
+flate2.workspace = true
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-sha2 = "0.11"
+sha2.workspace = true
 # Exact pin: the writer records this version in every image (FPK3 spec, §16),
 # and a downstream lockfile must not swap in another release.
 miniz_oxide = { version = "=0.9.1", optional = true }
@@ -33,11 +33,8 @@ name = "scale_image"
 required-features = ["writer"]
 test = true
 
-[lints.rust]
-unsafe_code = "forbid"
-
-[lints.clippy]
-all = "warn"
+[lints]
+workspace = true
 
 # Read-path baseline (FKB-PERF-00); a plain binary so each measurement can run
 # in its own process. Driver: benchmarks/fkb_read_path.py.

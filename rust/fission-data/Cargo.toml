@@ -1,0 +1,36 @@
+[package]
+name = "fission-data"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Data tooling for the fission-data repository: catalog, dataset and policy validation"
+publish = false
+
+[dependencies]
+# Unicode case folding for the reviewer/author self-approval check.
+caseless = "0.2"
+# The source archives are gzip-compressed tar files, and committed FPK packs are
+# compressed with C zlib: the Rust backends do not reproduce its bytes.
+flate2 = { workspace = true, features = ["zlib"] }
+# Build the bundled zlib so that the bytes do not depend on the system's.
+libz-sys = { version = "1", default-features = false, features = ["static"] }
+indexmap = "2"
+regex = "1"
+sha2.workspace = true
+tar = { version = "0.4", default-features = false }
+# TOML 1.0 only: later releases also parse TOML 1.1, which the Python
+# builders that still read these files reject.
+toml_edit = { version = "0.22", default-features = false, features = ["parse"] }
+# Unicode 15.0, the version of the Python 3.12 whose `repr` messages follow.
+unicode-general-category = "=0.6.0"
+# Inflate with zlib's own error messages. Not used through flate2, so that no
+# flate2 backend feature is switched on for other workspace members.
+zlib-rs = "0.6"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

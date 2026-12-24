@@ -15,10 +15,8 @@ jobs:
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
       - name: Check formatting
-        working-directory: rust/fission-kb
         run: cargo fmt --check
       - name: Clippy
-        working-directory: rust/fission-kb
         run: cargo clippy --locked --all-targets --all-features -- -D warnings
       # Fission builds this crate for these targets too. A check is enough:
       # only the reads at an offset differ between them.
@@ -29,6 +27,9 @@ jobs:
             rustup target add "$target" --toolchain 1.100.1
             cargo +1.100.1 check --locked --target "$target"
           done
-      - name: Tests and Python interop
-        working-directory: rust/fission-kb
-        run: cargo test --locked --all-features
+      # Tested on its own: in one build with fission-data, feature unification
+      # would give the reader C zlib, which its consumers do not use.
+      - name: Test the reader
+        run: cargo test --locked --all-features -p fission-kb
+      - name: Test the data tooling
+        run: cargo test --locked --all-features --workspace --exclude fission-kb

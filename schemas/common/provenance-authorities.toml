@@ -23,3 +23,11 @@ name = "fkb-zlib-runtime-fixture"
 kind = "tool"
 roles = ["test"]
 scope = { languages = ["c"] }
+
+# Self-identification test of names-only images (`fpk3 names`).
+[[authorities]]
+id = "fkb-names-builder"
+name = "fkb-names-builder"
+kind = "tool"
+roles = ["test"]
+scope = { languages = ["c", "cpp"] }

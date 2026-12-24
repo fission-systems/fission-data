@@ -14,6 +14,9 @@ use std::path::Path;
 mod entity;
 mod fpk3;
 
+#[cfg(feature = "writer")]
+pub(crate) use fpk3::code_sample;
+
 use crate::byte_identification::ByteIdentificationIndex;
 use crate::error::{Error, Result};
 use crate::fpk3::reader::{Fpk3Reader, OpenOptions, ValidationState};

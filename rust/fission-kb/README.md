@@ -57,6 +57,38 @@ FPK3 runtime images (`docs/FPK3_SPEC.md`, FKB-PERF-04) live in `src/fpk3/`:
   (`docs/FKB_PERF_05_READER.md`, `docs/FKB_PERF_06_QUERIES.md`,
   `docs/FKB_PERF_07_LAYOUT.md`, `docs/FKB_PERF_07_TYPES.md`).
 
+## Names-only images
+
+`fpk3 names` (feature `writer`, `src/names/`) builds an image from x86-64 COFF
+libraries that you already have, such as the static MSVC runtime, so that
+Fission can name those functions in Windows programs:
+
+```sh
+cargo run --release --features writer --bin fpk3 -- names --output msvc.fpk3 \
+  libcmt@14.44.17.14=libcmt.lib libucrt@10.0.26100=libucrt.lib
+FISSION_FKB_GENERATION=msvc.fpk3 fission_cli ...
+```
+
+The image holds names and digests of function bytes; it holds no types and no
+semantics. Beside it the command writes `<image>.records.jsonl` and
+`<image>.provenance.jsonl`, and it prints the root digest, which can be pinned
+with `FISSION_FKB_IMAGE_ROOT`.
+Fission also has to query the knowledge base for PE programs; versions that do
+so only for ELF ignore the image.
+
+- Knowledge read from a binary is `identified`, so it reaches `hint` at most
+  ([ADR 0003](../../docs/adr/0003-identified-origin-reaches-hint.md)). A
+  function is `tested` only after a self-identification test: its own bytes,
+  looked up in the built image, give its name and no other.
+- Functions with too little code to tell apart are left out
+  (`identifies_by_bytes`). Functions whose code is the same under several names,
+  such as many template instantiations, stay in the image but are blocked. The
+  report counts them as `confusable`.
+- Import entries and objects of link-time code generation hold no code to read;
+  the report counts them under `skipped`.
+- The image is derived from your libraries and their license applies to it. This
+  repository publishes no such image.
+
 The crate has no Fission analysis or decompiler code.
 Integration tests consume the committed Python-produced FPK2 tables, canonical
 golden vectors and generation artifacts under the repository root to validate

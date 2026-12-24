@@ -6,6 +6,8 @@ pub mod error;
 pub mod fpk2;
 pub mod fpk3;
 pub mod generation;
+#[cfg(feature = "writer")]
+pub mod names;
 pub mod provenance;
 pub mod resolver;
 pub mod target;

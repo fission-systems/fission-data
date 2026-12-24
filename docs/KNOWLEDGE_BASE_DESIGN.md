@@ -6,6 +6,11 @@ Phase 0 core contracts and the Phase 1 zlib slices are in this repository
 packaging and the `fkb-*` release (Phases 5–6) are not implemented. See
 [`STATUS.md`](STATUS.md) for the status of each area.
 
+Two later changes matter for the runtime and release parts of this document:
+FKB has a single-file runtime image, [FPK3](FPK3_SPEC.md), shipped per target
+([ADR 0002](adr/0002-fpk3-distribution.md)), and Fission removed its resource
+installer and its FID engine.
+
 This document combines the earlier nine-database integration design with the
 multi-language Knowledge Base proposal. It defines the target architecture for
 Fission Knowledge Base (FKB): one versioned knowledge product with nine
@@ -88,6 +93,9 @@ can use for those goals, but no claim here implies a decompiler output feature.
 The target layout follows the multi-language proposal. Existing trees are
 migrated incrementally; compatibility is defined in the migration mapping
 below and no empty placeholder directories are committed.
+[ADR 0004](adr/0004-rust-only-tooling.md), accepted later, puts the tooling
+that this layout lists under `tools/` and `packaging/` into
+`rust/fission-data` and `cargo xtask`.
 
 ```text
 fission-data/

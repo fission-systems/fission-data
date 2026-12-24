@@ -12,20 +12,25 @@ collection.
 - [x] Validation CI on every push and pull request
 - [x] Release gate requiring verified provenance and license
 - [x] Include full license texts in the release archive via `NOTICE`
-      (compatible with Fission's installer allowlist)
+      (compatible with the installer allowlist of Fission up to `v1.2.0`)
 - [x] Gate the release job on the reproducibility workflow for the same commit
 - [x] Pin source archives and toolchain versions in `catalog/sources.toml`
 - [x] Add a reproducibility workflow that rebuilds every dataset byte for byte
 - [x] Remove the Ghidra-derived legacy FID corpus, its rebuild pipeline,
       catalogs and CI from the main branch; keep the `fid-1` release published
-- [ ] Protect the `fid-1` tag and release from deletion (repository settings)
+- [ ] Protect the `fid-1` tag and release from deletion (repository settings;
+      a ruleset protects the `fid-*` tags, the release itself is not marked
+      immutable)
 - [x] Fission: stop installing FID by default and keep it as an optional
       resource from `fid-1` (`resources.lock` marks it optional); keep the
-      FID reader
-- [ ] Fission: add regression tests for environments without FID
+      FID reader (superseded before any release: Fission's main branch has
+      removed the FID engine, the installer and `resources.lock`)
+- [ ] Fission: add regression tests for environments without FID (overtaken:
+      Fission's main branch has no FID engine, so all its tests run without it)
 - [ ] Replace the `functiondb-*` release tags with the single `fkb-*` release
       stream ([`KNOWLEDGE_BASE_DESIGN.md`](KNOWLEDGE_BASE_DESIGN.md) section
-      12) together with Fission's `resources.lock`
+      12). `resources.lock` no longer exists, so where Fission pins a release
+      is open
 
 ## P1 — Native data construction (FunctionDB, TypeDB, ProvenanceDB)
 
@@ -47,9 +52,10 @@ collection.
       binaries (separate from FreshBench; O0/O2/Os stripped and unstripped)
 - [x] Freeze legacy FID corpus (`maintenance = "frozen"`); preserve `fid-1`
       and keep FID compatibility in Fission while FunctionDB expands
-      (superseded by removal from the main branch)
+      (superseded by removal from the main branch here and, later, in Fission)
 - [x] Cut the first `functiondb-*` release (`functiondb-1`)
 - [ ] Pin the native databases archive in Fission's default installation flow
+      (Fission has no installer or `resources.lock` any more)
 - [ ] Evaluate binaries built with other compilers/versions and without
       unwind/function-size information
 - [ ] Expand FunctionDB to more libraries and architectures (glibc, musl,
@@ -68,6 +74,9 @@ collection.
 
 ## P2 — Broader knowledge databases
 
+FKB v2 has small zlib slices of CompilerDB, RuntimeDB, LibraryDB and PatternDB
+(see [FKB 1.0.0](#fkb-100)); the items below are the broader databases.
+
 - [ ] CompilerDB: compiler and optimization characteristics
 - [ ] RuntimeDB: Rust, Go, Swift and C++ runtime metadata
 - [ ] LibraryDB: versions, packages and dependencies
@@ -75,7 +84,8 @@ collection.
 - [x] SemanticDB foundation: per-fact model, closed vocabularies, hash-bound
       human review records, deterministic JSONL/FPK (kind 22), citation
       validation (`docs/SEMANTIC_MODEL.md`)
-- [x] SemanticDB zlib 1.3.1 corpus: 94 API entries, 16 functions with facts
+- [x] SemanticDB zlib 1.3.1 corpus: 94 API entries, 88 with facts (1,406
+      facts, all unreviewed)
 - [ ] Complete independent human review round r1 (5 zlib functions)
 - [ ] SemanticDB machine verification harness (`tested` status, Phase 3)
 - [ ] Fission SemanticDB reader/resolver and central FPK kind registry
@@ -115,7 +125,9 @@ per-area status is in [`STATUS.md`](STATUS.md).
 - [ ] Phase 3 — Rust Knowledge Pack
 - [ ] Phase 4 — Go Knowledge Pack
 - [ ] Phase 5 — packaging, consumer contract and migration hardening
-      (started on the Fission side: the `fission-knowledge` resolver consumer)
+      (started: the FPK3 runtime image in `fission-kb` and, in Fission, the
+      `fission-knowledge` consumer with root pinning; there is no packaging or
+      release pipeline yet)
 - [ ] Phase 6 — 1.0.0 acceptance and the `fkb-1.0.0` release
 
 FKB ships once, as `fkb-1.0.0`; no intermediate FKB release is published.
@@ -130,7 +142,8 @@ Release blockers (section 13 of the design):
 - [ ] Fission installer/reader prerequisites: `tar.zst` (including Windows
       without system `tar.exe` zstd), generation manifest verification,
       generation activation and rollback, FPK2/envelope v2 readers for all
-      kinds
+      kinds. Fission has removed its installer, so none of the installation
+      part exists; reading images and pinning their root does
 - [ ] Release rehearsal: build the release archives in CI without tagging
       and run Fission's install, activation and rollback against them, so the
       first public release is not the first run of the pipeline
@@ -152,10 +165,15 @@ builds, and toolchain-detection patterns are derived from it.
       `rust/fission-data/src/kb/references.rs` accepts; builds stay rejected)
 - [ ] After 1.0.0: PatternDB code-generation-tier toolchain detection for
       stripped binaries, with measured false-positive rates
+- [ ] PatternDB toolchain and library detection rules to replace Detect It
+      Easy, which Fission has removed
+      ([#45](https://github.com/fission-systems/fission-data/issues/45))
 
 ## Format notes
 
-- FPK stays the Fission runtime format.
+- FPK stays the Fission runtime format: FPK1 tables for the databases under
+  `databases/`, and one [FPK3](FPK3_SPEC.md) image per generation and target
+  for FKB ([ADR 0002](adr/0002-fpk3-distribution.md)).
 - SQLite, Parquet and JSONL are development, analysis and interchange formats;
   choose them per dataset rather than committing to one engine for all data.
 - Empty directories are not created ahead of content.

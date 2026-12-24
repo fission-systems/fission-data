@@ -72,12 +72,13 @@ equivalence.
 
 The `functiondb-*` release bundle carries runtime TypeDB tables under
 `signatures/types/**/types.fpk` with `SHA256SUMS.types` beside
-`signatures/functions` and `SHA256SUMS.functions`, so Fission's
-`install-resources` script installs both kinds into the per-user resource
-bundle. The metadata archive also includes JSONL, catalogs, schemas and docs.
+`signatures/functions` and `SHA256SUMS.functions`. Fission has no resource
+installer any more; a user unpacks the bundle and names that directory as the
+resource root (see the README). The metadata archive also includes JSONL,
+catalogs, schemas and docs.
 
 Fission's `PathConfig` resolves `types_dir` from an explicit resource root
-(`<root>/databases/types`), the workspace, an ambient bundle, or the installed
+(`<root>/databases/types`), the workspace, an ambient bundle, or a bundle's
 `signatures/types` directory; `resources status` reports `types_dir` and
 `types_present`. `fission_signatures::typedb::TypeDatabase` reads FPK kind
 `21` tables and indexes prototypes by symbol and aggregates by name. The
@@ -85,8 +86,9 @@ decompiler consumes prototypes as function-signature hints for
 FunctionDB-identified functions (after user/DWARF signatures, before inferred
 hints) and named struct/union records as aggregate field-name hints after
 binary debug info. On the zlib fixture binaries the prototype hints take
-effect, but typedefs render with wrong underlying types and no struct field
-names appear yet (Fission
+effect. Typedef rendering and struct field names were missing when measured and
+have since been partly fixed (Fission
 [#2758](https://github.com/fission-systems/Fission/issues/2758),
-[#2759](https://github.com/fission-systems/Fission/issues/2759); see
+[#2759](https://github.com/fission-systems/Fission/issues/2759),
+[#2784](https://github.com/fission-systems/Fission/pull/2784); see
 [`FISSION_INTEGRATION.md`](FISSION_INTEGRATION.md)).

@@ -300,6 +300,33 @@ fn trailing_padding_must_be_zero() {
 }
 
 #[test]
+fn section_alignment_padding_must_be_zero() {
+    let data = packed();
+    let count = u32::from_le_bytes(data[24..28].try_into().unwrap()) as usize;
+    let mut ends: Vec<usize> = (0..count)
+        .map(|i| 64 + i * 96)
+        .map(|entry| number(&data, entry + 40) + number(&data, entry + 48))
+        .collect();
+    ends.sort_unstable();
+    let (last, earlier) = ends.split_last().unwrap();
+    // A section in the middle and the last one, each followed by padding.
+    let middle = earlier.iter().find(|end| *end % 8 != 0).unwrap();
+    assert_ne!(last % 8, 0);
+    for end in [middle, last] {
+        for at in *end..end.next_multiple_of(8) {
+            let mut changed = data.clone();
+            changed[at] = 1;
+            let error = Fpk2Reader::open(&changed).err().map(|e| e.to_string());
+            assert_eq!(
+                error.as_deref(),
+                Some("non-zero section padding"),
+                "byte {at}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_corrupt_stream_with_a_matching_digest_fails_deep_validation() {
     let mut data = packed();
     let entry = entry_of(&data, SECTION_INDEX);

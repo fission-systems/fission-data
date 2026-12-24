@@ -908,6 +908,9 @@ fn validate_padding(
         if cursor > total_file_size {
             return error("section padding extends past file end");
         }
+        if data[end..cursor].iter().any(|byte| *byte != 0) {
+            return error("non-zero section padding");
+        }
     }
     if data[cursor..total_file_size].iter().any(|byte| *byte != 0) {
         return error("non-zero trailing padding");

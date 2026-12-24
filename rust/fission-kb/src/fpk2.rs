@@ -81,6 +81,58 @@ fn error<T>(message: impl Into<String>) -> Result<T, Fpk2Error> {
     Err(Fpk2Error::new(message))
 }
 
+/// A section or index name, quoted as the messages of this format do.
+fn quoted(name: &str) -> String {
+    let quote = if name.contains('\'') && !name.contains('"') {
+        '"'
+    } else {
+        '\''
+    };
+    let mut out = String::from(quote);
+    for c in name.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            c if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
+            '\0'..='\x1f' | '\x7f'..='\u{a0}' => out.push_str(&format!("\\x{:02x}", u32::from(c))),
+            c => out.push(c),
+        }
+    }
+    out.push(quote);
+    out
+}
+
+/// The leading bytes of a file that is not FPK2.
+fn quoted_bytes(bytes: &[u8]) -> String {
+    let quote = if bytes.contains(&b'\'') && !bytes.contains(&b'"') {
+        b'"'
+    } else {
+        b'\''
+    };
+    let mut out = format!("b{}", char::from(quote));
+    for &byte in bytes {
+        match byte {
+            b'\\' => out.push_str("\\\\"),
+            b'\t' => out.push_str("\\t"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            byte if byte == quote => {
+                out.push('\\');
+                out.push(char::from(byte));
+            }
+            b' '..=b'~' => out.push(char::from(byte)),
+            byte => out.push_str(&format!("\\x{byte:02x}")),
+        }
+    }
+    out.push(char::from(quote));
+    out
+}
+
 fn align(value: usize, alignment: usize) -> usize {
     value.div_ceil(alignment) * alignment
 }
@@ -222,7 +274,7 @@ impl<'a> Fpk2Reader<'a> {
             return error("shorter than the 64-byte FPK2 header");
         }
         if &data[0..4] != MAGIC {
-            return error("bad magic");
+            return error(format!("bad magic {}", quoted_bytes(&data[0..4])));
         }
         let version = read_u16(data, 4)?;
         if version != FORMAT_VERSION {
@@ -236,29 +288,32 @@ impl<'a> Fpk2Reader<'a> {
         if read_u16(data, 10)? != 0 {
             return error("unsupported FPK2 header flags");
         }
+        if data[48..64].iter().any(|byte| *byte != 0) {
+            return error("non-zero reserved header bytes");
+        }
         let block_target = read_u32(data, 12)?;
         if block_target < 256 {
             return error("invalid block target");
         }
         let record_count = read_u64(data, 16)?;
-        if record_count > limits.max_record_count {
-            return error("FPK2 record_count exceeds resource limit max_record_count");
-        }
         let section_count = read_u32(data, 24)?;
-        if section_count > limits.max_section_count {
-            return error("FPK2 section_count exceeds resource limit max_section_count");
-        }
         let index_count = read_u32(data, 28)?;
         let section_dir_offset = read_u64(data, 32)?;
         if section_dir_offset as usize != HEADER_SIZE {
             return error("section directory must start at offset 64");
         }
+        if section_count == 0 {
+            return error("FPK2 file has no sections");
+        }
         let total_file_size = read_u64(data, 40)?;
         if total_file_size as usize != data.len() {
             return error("file size does not match header total_file_size");
         }
-        if data[48..64].iter().any(|byte| *byte != 0) {
-            return error("non-zero reserved header bytes");
+        if record_count > limits.max_record_count {
+            return error("FPK2 record_count exceeds resource limit max_record_count");
+        }
+        if section_count > limits.max_section_count {
+            return error("FPK2 section_count exceeds resource limit max_section_count");
         }
         let directory_end = HEADER_SIZE
             .checked_add(section_count as usize * SECTION_ENTRY_SIZE)
@@ -298,37 +353,41 @@ impl<'a> Fpk2Reader<'a> {
                 .map_err(|_| Fpk2Error::new("section name is not UTF-8"))?
                 .to_owned();
             if !names.insert(name.clone()) {
-                return error(format!("duplicate section name {name:?}"));
+                return error(format!("duplicate section name {}", quoted(&name)));
             }
             let offset = read_u64(data, pos + 40)? as usize;
             let stored_len = read_u64(data, pos + 48)? as usize;
             let raw_len = read_u64(data, pos + 56)? as usize;
             if raw_len > limits.max_uncompressed_section_bytes {
                 return error(format!(
-                    "section {name:?} exceeds resource limit max_uncompressed_section_bytes"
+                    "section {} exceeds resource limit max_uncompressed_section_bytes",
+                    quoted(&name)
                 ));
             }
             let digest = &data[pos + 64..pos + 96];
             if offset % ALIGNMENT != 0 {
-                return error(format!("section {name:?} offset is not 8-byte aligned"));
+                return error(format!(
+                    "section {} offset is not 8-byte aligned",
+                    quoted(&name)
+                ));
             }
             if offset < minimum_offset
                 || offset
                     .checked_add(stored_len)
                     .is_none_or(|end| end > data.len())
             {
-                return error(format!("section {name:?} out of range"));
+                return error(format!("section {} out of range", quoted(&name)));
             }
             if codec == CODEC_RAW && stored_len != raw_len {
-                return error(format!("raw section {name:?} length mismatch"));
+                return error(format!("raw section {} length mismatch", quoted(&name)));
             }
             if !within_expansion(stored_len, raw_len) {
-                return error(format!("section {name:?} exceeds expansion ratio"));
+                return error(format!("section {} exceeds expansion ratio", quoted(&name)));
             }
             let stored = &data[offset..offset + stored_len];
             let actual = hex_bytes(&sha256_hex(stored))?;
             if actual != digest {
-                return error(format!("section {name:?} digest mismatch"));
+                return error(format!("section {} digest mismatch", quoted(&name)));
             }
             sections.push(Section {
                 section_type,
@@ -358,8 +417,8 @@ impl<'a> Fpk2Reader<'a> {
             return error("row directory must use raw codec");
         }
         let raw_dir = &data[row_directory.offset..row_directory.offset + row_directory.stored_len];
-        if raw_dir.len() % ROW_DIR_ENTRY_SIZE != 0 || raw_dir.is_empty() {
-            return error("row directory is empty or has a truncated entry");
+        if raw_dir.len() % ROW_DIR_ENTRY_SIZE != 0 {
+            return error("row directory has a truncated entry");
         }
         let row_block_section_indices: Vec<usize> = sections
             .iter()
@@ -367,7 +426,9 @@ impl<'a> Fpk2Reader<'a> {
             .filter(|(_, section)| section.section_type == SECTION_ROW_BLOCK)
             .map(|(index, _)| index)
             .collect();
-        if row_block_section_indices.len() != raw_dir.len() / ROW_DIR_ENTRY_SIZE {
+        if row_block_section_indices.len() != raw_dir.len() / ROW_DIR_ENTRY_SIZE
+            || raw_dir.is_empty()
+        {
             return error("row directory must cover every row block");
         }
         let mut row_blocks = Vec::new();
@@ -492,21 +553,24 @@ impl<'a> Fpk2Reader<'a> {
         let raw = match section.codec {
             CODEC_RAW => {
                 if stored.len() != section.raw_len {
-                    return error(format!("raw section {:?} length mismatch", section.name));
+                    return error(format!(
+                        "raw section {} length mismatch",
+                        quoted(&section.name)
+                    ));
                 }
                 stored.to_vec()
             }
             CODEC_ZLIB => {
                 if section.raw_len > self.limits.max_uncompressed_section_bytes {
                     return error(format!(
-                        "section {:?} exceeds resource limit max_uncompressed_section_bytes",
-                        section.name
+                        "section {} exceeds resource limit max_uncompressed_section_bytes",
+                        quoted(&section.name)
                     ));
                 }
                 if !within_expansion(stored.len(), section.raw_len) {
                     return error(format!(
-                        "section {:?} expands beyond the format ratio",
-                        section.name
+                        "section {} expands beyond the format ratio",
+                        quoted(&section.name)
                     ));
                 }
                 let mut decoder = ZlibDecoder::new(stored);
@@ -520,19 +584,25 @@ impl<'a> Fpk2Reader<'a> {
                     .read_to_end(&mut decoded)
                     .map_err(|zlib_error| {
                         Fpk2Error::new(format!(
-                            "section {:?} zlib error: {zlib_error}",
-                            section.name
+                            "section {} zlib error: {zlib_error}",
+                            quoted(&section.name)
                         ))
                     })?;
                 if decoded.len() != section.raw_len {
-                    return error(format!("section {:?} raw length mismatch", section.name));
+                    return error(format!(
+                        "section {} raw length mismatch",
+                        quoted(&section.name)
+                    ));
                 }
                 decoded
             }
             _ => return error("unknown section codec"),
         };
         if raw.len() != section.raw_len {
-            return error(format!("section {:?} raw length mismatch", section.name));
+            return error(format!(
+                "section {} raw length mismatch",
+                quoted(&section.name)
+            ));
         }
         Ok(raw)
     }
@@ -634,78 +704,80 @@ impl<'a> Fpk2Reader<'a> {
         let section_index = *self
             .index_sections
             .get(name)
-            .ok_or_else(|| Fpk2Error::new(format!("unknown index {name:?}")))?;
+            .ok_or_else(|| Fpk2Error::new(format!("unknown index {}", quoted(name))))?;
         let section = self.sections[section_index].clone();
+        let shown = quoted(name);
         let raw = self.decode_section(&section)?;
         if raw.len() < INDEX_HEADER_SIZE {
-            return error(format!("index {name:?} header is truncated"));
+            return error(format!("index {shown} header is truncated"));
         }
         let key_type = raw[0];
         let key_order = raw[1];
         let flags = read_u16(&raw, 2)?;
         if raw[4..8].iter().any(|byte| *byte != 0) {
-            return error(format!("index {name:?} has non-zero reserved bytes"));
+            return error(format!("index {shown} has non-zero reserved bytes"));
         }
         let entry_count = read_u64(&raw, 8)?;
         if !matches!(key_type, KEY_UTF8 | KEY_BYTES | KEY_SHA256) {
-            return error(format!("index {name:?} has unknown key type"));
+            return error(format!("index {shown} has unknown key type"));
         }
         if key_order != 0 {
-            return error(format!("index {name:?} has unsupported key order"));
+            return error(format!("index {shown} has unsupported key order"));
         }
         if flags & !0x01 != 0 {
-            return error(format!("index {name:?} has unknown flags"));
+            return error(format!("index {shown} has unknown flags"));
         }
         let unique = flags & 0x01 != 0;
         if entry_count > self.limits.max_index_entries {
             return error(format!(
-                "index {name:?} entry count exceeds resource limit max_index_entries"
+                "index {shown} entry count exceeds resource limit max_index_entries"
             ));
         }
         let entry_capacity = usize::try_from(entry_count)
             .map_err(|_| Fpk2Error::new("index entry count exceeds addressable memory"))?;
         let mut cursor = INDEX_HEADER_SIZE;
         let mut entries = Vec::new();
+        // An entry takes at least 13 bytes, whatever the header claims.
         entries
-            .try_reserve(entry_capacity)
+            .try_reserve(entry_capacity.min(raw.len() / 13))
             .map_err(|_| Fpk2Error::new("allocation failed while loading index"))?;
         let mut previous: Option<(Vec<u8>, u64)> = None;
         let mut keys = std::collections::HashSet::new();
         for _ in 0..entry_count {
             if cursor + 4 > raw.len() {
-                return error(format!("index {name:?} entry header truncated"));
+                return error(format!("index {shown} entry header truncated"));
             }
             let key_len = read_u32(&raw, cursor)? as usize;
             cursor += 4;
-            if key_len == 0 || cursor + key_len + 8 > raw.len() {
-                return error(format!("index {name:?} entry truncated"));
+            if cursor + key_len + 8 > raw.len() {
+                return error(format!("index {shown} entry truncated"));
             }
-            if key_type == KEY_SHA256 && key_len != 32 {
-                return error(format!("index {name:?} has invalid sha256 key length"));
+            if key_len == 0 || (key_type == KEY_SHA256 && key_len != 32) {
+                return error(format!("index {shown} has invalid key length"));
             }
             let key = raw[cursor..cursor + key_len].to_vec();
             cursor += key_len;
             if key_type == KEY_UTF8 && std::str::from_utf8(&key).is_err() {
-                return error(format!("index {name:?} has invalid UTF-8 key"));
+                return error(format!("index {shown} has invalid UTF-8 key"));
             }
             let ordinal = read_u64(&raw, cursor)?;
             cursor += 8;
             if ordinal >= self.info.record_count {
-                return error(format!("index {name:?} row ordinal out of range"));
+                return error(format!("index {shown} row ordinal out of range"));
             }
             if let Some(previous) = &previous {
                 if (&key, ordinal) <= (&previous.0, previous.1) {
-                    return error(format!("index {name:?} is not strictly sorted"));
+                    return error(format!("index {shown} is not strictly sorted"));
                 }
             }
             previous = Some((key.clone(), ordinal));
             if unique && !keys.insert(key.clone()) {
-                return error(format!("unique index {name:?} has duplicate key"));
+                return error(format!("unique index {shown} has duplicate key"));
             }
             entries.push((key, ordinal));
         }
         if cursor != raw.len() {
-            return error(format!("index {name:?} has trailing bytes"));
+            return error(format!("index {shown} has trailing bytes"));
         }
         self.index_meta.insert(
             name.to_owned(),
@@ -760,6 +832,20 @@ impl<'a> Fpk2Reader<'a> {
             output.push(self.get_row(*ordinal)?);
         }
         Ok(output)
+    }
+
+    /// The validated `(key bytes, row ordinal)` entries of an index, sorted.
+    pub fn index_entries(&mut self, index_name: &str) -> Result<IndexEntries, Fpk2Error> {
+        self.parse_index(index_name)
+    }
+
+    /// The key type of an index: one of the `KEY_*` constants.
+    pub fn index_key_type(&mut self, index_name: &str) -> Result<u8, Fpk2Error> {
+        self.parse_index(index_name)?;
+        Ok(self
+            .index_meta
+            .get(index_name)
+            .map_or(0, |meta| meta.key_type))
     }
 
     pub fn index_entry_count(&mut self, index_name: &str) -> Result<u64, Fpk2Error> {

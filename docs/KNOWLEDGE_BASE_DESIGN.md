@@ -322,7 +322,7 @@ from the target tuple because several builds share one target.
 
 The profile matrix is also machine-readable in
 `schemas/common/domain-profiles.toml` and enforced with cross-field checks by
-`tools/kb_envelope.py` (JSON Schema alone does not express required/forbidden
+`rust/fission-data/src/kb/envelope.rs` (JSON Schema alone does not express required/forbidden
 profile refs or derived-hash rules).
 
 | Domain / record kind | `library_ref` | `applicability.build_refs` | Trust-bearing envelope |
@@ -569,7 +569,7 @@ semantic accuracy:
   cannot directly determine consumer policy; malformed, unauthorized or
   tampered provenance is rejected before materialization. Approval authority is
   a separate registered policy (`schemas/common/provenance-authorities.toml`
-  and `tools/kb_authority.py`): the author's registered actor kind, roles and
+  and `rust/fission-data/src/kb/authority.rs`): the author's registered actor kind, roles and
   approval scope must cover the attestation, and the verified set exposed to
   trust materialization is deeply immutable. Conflict detection emits
   canonical conflict records projected per claim (`canonical_conflict_record` /

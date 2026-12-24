@@ -10,8 +10,8 @@ use crate::canonical::jcs_sha256;
 use crate::error::{Error, Result};
 use crate::target::{parse_targets, ConsumerContext};
 
-const ORIGINS: &[&str] = &["unknown", "identified", "source_verified"];
-const DERIVATIONS: &[&str] = &[
+pub const ORIGINS: &[&str] = &["unknown", "identified", "source_verified"];
+pub const DERIVATIONS: &[&str] = &[
     "manual",
     "deterministic_generated",
     "ai_assisted",
@@ -109,13 +109,15 @@ impl TrustDecision {
     }
 }
 
-/// The validated applicability of one trust scope.
-#[derive(Debug, Clone, Default)]
-pub(crate) struct ScopeSet {
-    languages: Option<BTreeSet<String>>,
-    targets: Option<BTreeSet<String>>,
-    build_refs: Option<BTreeSet<String>>,
-    conditions: Option<BTreeSet<String>>,
+/// The applicability of one trust scope: a product over four dimensions, in
+/// which `None` leaves a dimension unconstrained. Targets are canonical JSON.
+#[doc(hidden)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScopeSet {
+    pub languages: Option<BTreeSet<String>>,
+    pub targets: Option<BTreeSet<String>>,
+    pub build_refs: Option<BTreeSet<String>>,
+    pub conditions: Option<BTreeSet<String>>,
 }
 
 impl ScopeSet {
@@ -174,17 +176,61 @@ impl ScopeSet {
         })
     }
 
-    fn intersects(&self, other: &Self) -> bool {
-        fn overlaps(left: &Option<BTreeSet<String>>, right: &Option<BTreeSet<String>>) -> bool {
-            match (left, right) {
-                (None, _) | (_, None) => true,
-                (Some(a), Some(b)) => !a.is_disjoint(b),
-            }
+    /// The dimensions, in the order of [`ScopeSet::from_dimensions`].
+    #[must_use]
+    pub fn dimensions(&self) -> [&Option<BTreeSet<String>>; 4] {
+        [
+            &self.languages,
+            &self.targets,
+            &self.build_refs,
+            &self.conditions,
+        ]
+    }
+
+    #[must_use]
+    pub fn from_dimensions(dimensions: [Option<BTreeSet<String>>; 4]) -> Self {
+        let [languages, targets, build_refs, conditions] = dimensions;
+        Self {
+            languages,
+            targets,
+            build_refs,
+            conditions,
         }
-        overlaps(&self.languages, &other.languages)
-            && overlaps(&self.targets, &other.targets)
-            && overlaps(&self.build_refs, &other.build_refs)
-            && overlaps(&self.conditions, &other.conditions)
+    }
+
+    /// The contexts in both scopes, if there are any.
+    #[must_use]
+    pub fn intersect(&self, other: &Self) -> Option<Self> {
+        let mut result: [Option<BTreeSet<String>>; 4] = Default::default();
+        for (slot, (left, right)) in result
+            .iter_mut()
+            .zip(self.dimensions().into_iter().zip(other.dimensions()))
+        {
+            *slot = match (left, right) {
+                (None, other) | (other, None) => other.clone(),
+                (Some(a), Some(b)) => {
+                    let common: BTreeSet<String> = a.intersection(b).cloned().collect();
+                    if common.is_empty() {
+                        return None;
+                    }
+                    Some(common)
+                }
+            };
+        }
+        Some(Self::from_dimensions(result))
+    }
+
+    /// Whether every context in `inner` is also in this scope.
+    #[must_use]
+    pub fn covers(&self, inner: &Self) -> bool {
+        self.dimensions()
+            .into_iter()
+            .zip(inner.dimensions())
+            .all(|(outer, inner)| match (outer, inner) {
+                (None, _) => true,
+                (Some(_), None) => false,
+                (Some(outer), Some(inner)) => inner.is_subset(outer),
+            })
     }
 
     /// Mirror Python `scope_covers(scope, query)` for explicit consumer context.
@@ -353,7 +399,7 @@ fn parse_trust_object(trust: &Value, label: &str) -> Result<Vec<TrustScope>> {
 fn check_disjoint(scopes: &[TrustScope], label: &str) -> Result<()> {
     for (index, left) in scopes.iter().enumerate() {
         for right in &scopes[index + 1..] {
-            if left.set.intersects(&right.set) {
+            if left.set.intersect(&right.set).is_some() {
                 return Err(Error::Trust(format!("{label}: trust scopes overlap")));
             }
         }

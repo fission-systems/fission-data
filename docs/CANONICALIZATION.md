@@ -34,7 +34,7 @@ exact differences from full RFC 8785 so they cannot be left implicit.
 5. **Literal values.** `null`, `true`, `false` are emitted exactly.
 6. **Hashing.** `sha256(value)` is SHA-256 over the UTF-8 bytes of the canonical
    text. No domain prefix or newline is added. Identity keys add their own
-   purpose/grammar object inside the preimage (see `tools/kb_identity.py`).
+   purpose/grammar object inside the preimage (see `rust/fission-kb/src/identity.rs`).
 
 ## Golden vectors
 
@@ -43,8 +43,7 @@ is the normative cross-language fixture. It contains accepted values with their
 exact canonical text, UTF-8 hex and SHA-256, plus rejected number examples. A
 non-Python implementation is conformant when it reproduces every canonical
 string/hash and rejects every listed invalid value for the stated reason.
-`tests/test_kb_canonical.py` executes these vectors against the Python
-implementation.
+`rust/fission-kb/tests/golden_vectors.rs` executes these vectors.
 
 ## Not covered
 

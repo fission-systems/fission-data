@@ -39,8 +39,9 @@ pub struct DateTime {
     pub offset: Option<i16>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub enum Value {
+    #[default]
     None,
     Bool(bool),
     Int(i128),

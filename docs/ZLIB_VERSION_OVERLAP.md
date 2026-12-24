@@ -42,8 +42,8 @@ to 1.3.1. One header-parsing difference matters only for the measurement:
 zlib 1.2.13 declares the variadic `gzprintf` and `gzvprintf` with
 `Z_ARG((...))` rather than `OF((...))`. The public-API regex in
 `tools/build_semanticdb.py` does not match that form, so it would miss these
-two functions on 1.2.x headers. `tools/measure_version_overlap.py` accepts both
-forms.
+two functions on 1.2.x headers. The measuring tool,
+`tools/measure_version_overlap.py`, accepted both forms.
 
 ## Results
 
@@ -337,7 +337,8 @@ for v in 1.2.13 1.3.1; do
     "$SCRATCH/inputs/zlib-$v.tar.gz" "$SCRATCH/src-$v"
 done
 
-# 5. Measure. ANNOTATIONS defaults to the committed 1.3.1 annotation set.
+# 5. Measure. The tool was removed after this measurement (ADR 0004): take it
+#    from commit a044ade. ANNOTATIONS defaults to the committed 1.3.1 set.
 python3 tools/measure_version_overlap.py \
   --catalog "$SCRATCH/root/catalog/sources.toml" --data-root "$SCRATCH/out" \
   --library zlib --old 1.2.13 --new 1.3.1 --variant linux-x86_64-gcc-13.3.0 \
@@ -349,5 +350,4 @@ python3 tools/measure_version_overlap.py \
 
 The tool prints the ID self-check and writes every number in this document to
 `overlap.json`. The output is deterministic: the full sequence above, run in a
-fresh directory, reproduced the JSON byte for byte. The tool's deterministic
-parts are covered by `tests/test_measure_version_overlap.py`.
+fresh directory, reproduced the JSON byte for byte.

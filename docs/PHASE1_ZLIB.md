@@ -43,7 +43,7 @@ table metadata. Validation covers:
 - exact bidirectional legacy alias validation;
 - deterministic byte-identical rebuild of every variant.
 
-`tests/test_phase1_zlib.py` also verifies the cross-build identity invariants:
+`rust/fission-data/tests/kb/zlib.rs` also verifies the cross-build identity invariants:
 
 | Identity | Optimization change |
 |---|---|
@@ -62,7 +62,7 @@ declaration identity preimage; they are display metadata only.
 
 ## Generation assembler and composite alias resolution
 
-`tools/build_generation.py` assembles the O0/O2/Os shards into one logical
+`cargo xtask build-generation` assembles the O0/O2/Os shards into one logical
 generation without merging FPK2 files.
 
 ### Validated shard input boundary
@@ -116,12 +116,11 @@ metadata).
 ## Commands
 
 ```sh
-python3 tools/build_zlib_v2.py --opt O2
-python3 tools/build_zlib_v2.py --opt O0
-python3 tools/build_zlib_v2.py --opt Os
-python3 tools/build_generation.py
-python3 -m unittest discover -s tests -p 'test_phase1_zlib.py' -v
-python3 -m unittest discover -s tests -p 'test_kb_generation.py' -v
+cargo xtask build-zlib --opt O2
+cargo xtask build-zlib --opt O0
+cargo xtask build-zlib --opt Os
+cargo xtask build-generation
+cargo test --locked -p fission-data --test kb
 ```
 
 The captured real fixture artifacts under `fixtures/phase1/` can be recreated

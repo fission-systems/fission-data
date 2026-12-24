@@ -13,7 +13,7 @@ pub mod coff;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Cursor;
 
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
 use crate::byte_identification::identifies_by_bytes;
 use crate::canonical::{jcs_sha256, sha256_hex};
@@ -23,12 +23,16 @@ use crate::fpk3::reader::{Fpk3Reader, OpenOptions};
 use crate::fpk3::writer::{
     ImageBuilder, ImageSource, PreparedRecord, ScratchSpace, ShardSource, WriteError, WriterOptions,
 };
+use crate::identity::{
+    self, attestation_id, build_id, evidence_record, function_definition_id,
+    function_implementation_id, function_instance_id, is_id_segment, record_sha256,
+    relocation_mask, shared_content, trust_scope, Symbol,
+};
 use crate::resolver::{code_sample, FunctionMatch, KnowledgeResolver};
 use crate::target::{ConsumerContext, TargetContext};
 use crate::trust::max_consumer_policy;
-use coff::{read_library, CoffFunction, Relocation};
+use coff::{read_library, CoffFunction};
 
-const KEY_GRAMMAR: &str = "fission-kb/identity-key/1";
 const IDENTITY_RULESET: &str = "1.1.0";
 /// Registered in `schemas/common/provenance-authorities.toml`.
 const AUTHORITY: &str = "fkb-names-builder";
@@ -114,28 +118,6 @@ impl Function {
     }
 }
 
-/// Disjoint, ascending `(start, len)` intervals of the relocated fields.
-fn mask(relocations: &[Relocation]) -> Vec<(u32, u32)> {
-    let mut merged: Vec<(u32, u32)> = Vec::new();
-    for relocation in relocations {
-        let (start, len) = (relocation.offset, u32::from(relocation.width));
-        match merged.last_mut() {
-            Some(last) if start <= last.0 + last.1 => {
-                last.1 = last.1.max(start + len - last.0);
-            }
-            _ => merged.push((start, len)),
-        }
-    }
-    merged
-}
-
-/// An identity key of `tools/kb_identity.py`.
-fn key(purpose: &str, mut body: Value) -> Result<String> {
-    body["grammar"] = json!(KEY_GRAMMAR);
-    body["purpose"] = json!(purpose);
-    Ok(jcs_sha256(&body)?)
-}
-
 fn language(name: &str) -> &'static str {
     // MSVC decorates C++ names with a leading question mark.
     if name.starts_with('?') {
@@ -163,8 +145,7 @@ fn linkage_scope(function: &CoffFunction) -> &'static str {
 
 /// A name or version that can be a segment of an identifier.
 fn check_segment(value: &str, what: &str) -> Result<()> {
-    let unsafe_char = |c: char| matches!(c, ':' | '/' | '%') || c.is_control();
-    if value.is_empty() || value.chars().any(unsafe_char) {
+    if !is_id_segment(value) || value.chars().any(char::is_control) {
         return Err(Error::Generation(format!(
             "{what} {value:?} cannot be part of an identifier"
         )));
@@ -204,10 +185,6 @@ fn catalog(inputs: &[Input], report: &mut Report) -> Result<(Vec<Source>, Vec<Fu
             "build_role": "library",
             "target": windows_x64_target(),
         });
-        let digest = key(
-            "build",
-            json!({"library": library, "version": version, "spec": spec}),
-        )?;
         let payload = json!({
             "file": input.file,
             "sha256": sha256,
@@ -215,20 +192,13 @@ fn catalog(inputs: &[Input], report: &mut Report) -> Result<(Vec<Source>, Vec<Fu
             "version": version,
         });
         // `binary` evidence makes the origin `identified`.
-        let evidence = json!({
-            "id": format!(
-                "evidence:binary:sha256:{}",
-                jcs_sha256(&json!({"kind": "binary", "payload": payload}))?
-            ),
-            "kind": "binary",
-            "payload": payload,
-        });
+        let evidence = evidence_record("binary", &payload)?;
         let source = Source {
             library: library.clone(),
             version: version.clone(),
             file: input.file.clone(),
             dataset_id: format!("local/names/{library}/{version}/{}", &sha256[..16]),
-            build_id: format!("build:{library}:{version}:sha256:{digest}"),
+            build_id: build_id(library, version, &spec)?,
             sha256,
             evidence,
         };
@@ -240,7 +210,12 @@ fn catalog(inputs: &[Input], report: &mut Report) -> Result<(Vec<Source>, Vec<Fu
         }
         for function in read.functions {
             report.functions += 1;
-            let intervals = mask(&function.relocations);
+            let intervals = relocation_mask(
+                function
+                    .relocations
+                    .iter()
+                    .map(|r| (r.offset, u32::from(r.width))),
+            );
             let masked: u64 = intervals.iter().map(|(_, len)| u64::from(*len)).sum();
             if !identifies_by_bytes(function.code.len() as u64, masked) {
                 continue;
@@ -254,16 +229,14 @@ fn catalog(inputs: &[Input], report: &mut Report) -> Result<(Vec<Source>, Vec<Fu
             let language = language(&function.name);
             let object = format!("{}:{}", source.file, function.member);
 
-            let symbol = key(
-                "symbol",
-                json!({
-                    "scheme": scheme(&function.name),
-                    "canonical_name": function.name,
-                    "linkage_scope": linkage_scope(&function),
-                    "tu_scope": (!function.global).then_some(&object),
-                    "enclosing_scope": null,
-                }),
-            )?;
+            let symbol_id = Symbol {
+                scheme: scheme(&function.name),
+                canonical_name: &function.name,
+                linkage_scope: linkage_scope(&function),
+                tu_scope: (!function.global).then_some(&object),
+                enclosing_scope: None,
+            }
+            .id(library, version)?;
             let declaration = json!({
                 "kind": "function",
                 "scope": declaration_scope(&source, &function, &object),
@@ -275,57 +248,37 @@ fn catalog(inputs: &[Input], report: &mut Report) -> Result<(Vec<Source>, Vec<Fu
                 "qualifiers": [],
                 "attributes": [],
             });
-            let definition = key(
-                "declaration",
-                json!({
-                    "language": language,
-                    "identity_ruleset_version": IDENTITY_RULESET,
-                    "declaration": declaration,
-                }),
-            )?;
-            let definition_id = format!("fndef:{library}:{version}:{language}:sha256:{definition}");
-            let instance = key(
-                "instance",
-                json!({
-                    "language": language,
-                    "definition_id": definition_id,
-                    "generic_arguments": [],
-                }),
-            )?;
-            let instance_id = format!("fninst:{library}:{version}:{language}:sha256:{instance}");
+            let definition_id =
+                function_definition_id(library, version, language, IDENTITY_RULESET, &declaration)?;
+            let instance_id =
+                function_instance_id(library, version, language, &definition_id, &json!([]))?;
             let occurrence = occurrences
                 .entry((object.clone(), function.name.clone(), code_sha256.clone()))
                 .or_default();
-            let implementation = key(
-                "implementation",
-                json!({
-                    "language": language,
-                    "instance_id": instance_id,
-                    "build_id": source.build_id,
-                    "discriminator": {
-                        "object": object,
-                        "section": ".text",
-                        "symbol": function.name,
-                        "binding": if function.global { "global" } else { "local" },
-                        "occurrence": *occurrence,
-                        "code_sha256": code_sha256,
-                        "normalized_code_sha256": normalized_sha256,
-                    },
+            let implementation_id = function_implementation_id(
+                library,
+                version,
+                language,
+                &instance_id,
+                &source.build_id,
+                &json!({
+                    "object": object,
+                    "section": ".text",
+                    "symbol": function.name,
+                    "binding": if function.global { "global" } else { "local" },
+                    "occurrence": *occurrence,
+                    "code_sha256": code_sha256,
+                    "normalized_code_sha256": normalized_sha256,
                 }),
             )?;
             *occurrence += 1;
             functions.push(Function {
                 source: sources.len(),
                 sample: code_sample(&function.code, &intervals),
-                symbol_id: format!(
-                    "symbol:{library}:{version}:{}:sha256:{symbol}",
-                    scheme(&function.name)
-                ),
+                symbol_id,
                 definition_id,
                 instance_id,
-                implementation_id: format!(
-                    "fnimpl:{library}:{version}:{language}:sha256:{implementation}"
-                ),
+                implementation_id,
                 normalized_sha256,
                 code_sha256,
                 function,
@@ -466,6 +419,12 @@ struct Assembled {
     provenance: Vec<Value>,
 }
 
+fn as_object(value: &Value) -> Result<&Map<String, Value>> {
+    value
+        .as_object()
+        .ok_or_else(|| Error::Generation("a record is not an object".into()))
+}
+
 fn written(error: WriteError) -> Error {
     Error::Generation(error.to_string())
 }
@@ -517,8 +476,8 @@ fn assemble(
             record["library_ref"] = json!(library_ref);
         }
         // The claim is everything the record says, before anyone vouches for it.
-        let claim = record.clone();
-        let claim_sha256 = jcs_sha256(&claim)?;
+        let claim = as_object(&record)?.clone();
+        let claim_sha256 = identity::claim_sha256(&claim)?;
 
         let mut attestation_refs = Vec::new();
         if trusted.contains(id.as_str()) {
@@ -542,7 +501,7 @@ fn assemble(
                 "result": "approve",
                 "status": "valid",
             });
-            let attestation_id = format!("attestation:test:sha256:{}", jcs_sha256(&attestation)?);
+            let attestation_id = attestation_id("test", as_object(&attestation)?)?;
             attestation["id"] = json!(attestation_id);
             provenance.insert(attestation_id.clone(), attestation);
             attestation_refs.push(attestation_id);
@@ -552,12 +511,13 @@ fn assemble(
         } else {
             "tested"
         };
-        let mut scope = applicability.clone();
-        scope["scope_id"] = json!(jcs_sha256(&applicability)?);
-        scope["verification"] = json!(verification);
-        scope["consumer_policy"] = json!(max_consumer_policy(ORIGIN, verification)?);
-        scope["attestation_refs"] = json!(attestation_refs);
-        scope["conflict_refs"] = json!([]);
+        let scope = trust_scope(
+            &applicability,
+            verification,
+            max_consumer_policy(ORIGIN, verification)?,
+            &attestation_refs,
+            &[],
+        )?;
         record["trust"] = json!({
             "origin": ORIGIN,
             "derivation": "deterministic_generated",
@@ -565,12 +525,9 @@ fn assemble(
         });
         record["attestation_refs"] = json!(attestation_refs);
         record["claim_sha256"] = json!(claim_sha256);
-        record["record_sha256"] = json!(jcs_sha256(&record)?);
+        record["record_sha256"] = json!(record_sha256(as_object(&record)?)?);
 
-        let mut content = claim;
-        for field in ["dataset_id", "evidence_refs", "applicability"] {
-            content.as_object_mut().map(|fields| fields.remove(field));
-        }
+        let content = Value::Object(shared_content(&claim));
         let mut entity = record.clone();
         let dataset_ids: BTreeSet<&str> = draft
             .sources

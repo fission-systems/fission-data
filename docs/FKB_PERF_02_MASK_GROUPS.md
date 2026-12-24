@@ -69,7 +69,7 @@ before any format work.
 ### 3.1 Conditions
 
 - Inputs are the committed zlib generation and the synthetic 10k, 30k and
-  59,917-implementation generations from `tools/build_scale_generation.py`
+  59,917-implementation generations from `cargo xtask build-scale-generation`
   (seed 1, block target 4096).
 - Same 14-core machine as the [baseline](FKB_PERFORMANCE_BASELINE.md).
 - `before` is the benchmark built from `main` at `ccac91e`, run against the
@@ -163,9 +163,9 @@ it is about 44 MB against a 10.2 GiB heap.
 ## 4. Reproduce
 
 ```sh
-python3 tools/build_scale_generation.py --impls 10000
-python3 tools/build_scale_generation.py --impls 30000
-python3 tools/build_scale_generation.py --impls 59917
+cargo xtask build-scale-generation --impls 10000
+cargo xtask build-scale-generation --impls 30000
+cargo xtask build-scale-generation --impls 59917
 cargo bench -p fission-kb --bench read_path -- queries <generation-dir>
 cargo bench -p fission-kb --bench read_path -- open <generation-dir> --heap
 ```

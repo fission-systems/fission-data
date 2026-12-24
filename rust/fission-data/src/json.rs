@@ -8,7 +8,7 @@
 use std::cell::Cell;
 
 use crate::error::{Error, Kind, Result};
-use crate::repr::repr_float;
+use crate::repr::{repr_float, repr_str};
 use crate::value::{Map, Value};
 
 /// Deepest nesting that is read.
@@ -19,6 +19,8 @@ struct Parser {
     depth: usize,
     /// The first escaped surrogate that no string can hold.
     surrogate: Cell<Option<u32>>,
+    /// Reject duplicate keys and number tokens that are not integers.
+    strict: bool,
 }
 
 impl Parser {
@@ -54,6 +56,7 @@ impl Parser {
 
     fn value(&mut self, position: usize) -> Result<(Value, usize)> {
         let constant = match self.peek(position) {
+            Some('N' | 'I') if self.strict => self.non_finite(position)?,
             Some('"') => {
                 let (text, end) = self.string(position + 1)?;
                 return Ok((Value::Str(text), end));
@@ -77,6 +80,9 @@ impl Parser {
             Some('N') => Some(("NaN", Value::Float(f64::NAN))),
             Some('I') => Some(("Infinity", Value::Float(f64::INFINITY))),
             Some('-') if self.literal(position, "-Infinity") => {
+                if self.strict {
+                    return Err(not_canonical("-Infinity"));
+                }
                 Some(("-Infinity", Value::Float(f64::NEG_INFINITY)))
             }
             _ => None,
@@ -121,6 +127,9 @@ impl Parser {
             }
         }
         let text: String = self.chars[start..position].iter().collect();
+        if self.strict && !integral {
+            return Err(not_canonical(&text));
+        }
         let value = if integral {
             Value::Int(
                 text.parse()
@@ -206,8 +215,20 @@ impl Parser {
         }
     }
 
+    /// `NaN` and `Infinity`, which the canonical profile rejects.
+    fn non_finite(&self, position: usize) -> Result<Option<(&'static str, Value)>> {
+        match ["NaN", "Infinity"]
+            .into_iter()
+            .find(|text| self.literal(position, text))
+        {
+            Some(text) => Err(not_canonical(text)),
+            None => Ok(None),
+        }
+    }
+
     fn object(&mut self, position: usize) -> Result<(Value, usize)> {
         let mut map = Map::new();
+        let mut duplicate: Option<String> = None;
         let mut position = self.skip_space(position);
         if self.peek(position) == Some('}') {
             return Ok((Value::Dict(map), position + 1));
@@ -225,10 +246,22 @@ impl Parser {
                 return Err(self.error("Expecting ':' delimiter", position));
             }
             let (value, end) = self.value(self.skip_space(position + 1))?;
+            if map.contains_key(&key) && duplicate.is_none() {
+                duplicate = Some(key.clone());
+            }
             map.insert(key, value);
             position = self.skip_space(end);
             match self.peek(position) {
-                Some('}') => return Ok((Value::Dict(map), position + 1)),
+                Some('}') => {
+                    // Reported when the object is complete.
+                    if let Some(key) = duplicate.filter(|_| self.strict) {
+                        return Err(Error::value(format!(
+                            "duplicate object key {}",
+                            repr_str(&key)
+                        )));
+                    }
+                    return Ok((Value::Dict(map), position + 1));
+                }
                 Some(',') => position = self.skip_space(position + 1),
                 _ => return Err(self.error("Expecting ',' delimiter", position)),
             }
@@ -254,12 +287,27 @@ impl Parser {
     }
 }
 
+fn not_canonical(token: &str) -> Error {
+    Error::value(format!("non-canonical number token {}", repr_str(token)))
+}
+
 /// Parses one JSON document.
 pub fn parse(text: &str) -> Result<Value> {
+    parse_with(text, false)
+}
+
+/// [`parse`] for the canonical profile: a duplicate key or a number that is
+/// not an integer is an error.
+pub fn parse_strict(text: &str) -> Result<Value> {
+    parse_with(text, true)
+}
+
+fn parse_with(text: &str, strict: bool) -> Result<Value> {
     let mut parser = Parser {
         chars: text.chars().collect(),
         depth: 0,
         surrogate: Cell::new(None),
+        strict,
     };
     if text.starts_with('\u{feff}') {
         return Err(parser.error("Unexpected UTF-8 BOM (decode using utf-8-sig)", 0));
@@ -338,6 +386,13 @@ fn write_string(out: &mut String, text: &str) {
         }
     }
     out.push('"');
+}
+
+/// `text` as a JSON string literal of ASCII characters.
+pub(crate) fn quoted(text: &str) -> String {
+    let mut out = String::new();
+    write_string(&mut out, text);
+    out
 }
 
 struct Writer {

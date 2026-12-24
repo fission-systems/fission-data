@@ -1,7 +1,8 @@
 # FPK2 format specification (normative)
 
 Status: Phase 0 specification, format version `1`. Reference implementation:
-`tools/fpk2.py`. FPK1 (`tools/fpk.py`, `tools/fpk_pack.py`) is unchanged and
+`rust/fission-data/src/kb/fpk2.rs` (writer) and `rust/fission-kb/src/fpk2.rs`
+(reader). FPK1 (`tools/fpk.py`, `tools/fpk_pack.py`) is unchanged and
 remains the legacy container.
 
 FPK2 is the FKB v2 runtime container. It stores one domain table as an ordered
@@ -205,7 +206,7 @@ entries) and optionally enforce a declared cardinality.
 ## 5. Deterministic writer rules
 
 Given the same `kind`, records, index definitions, block target and writer
-version, `tools/fpk2.py` must produce byte-identical output:
+version, the writer must produce byte-identical output:
 
 - index definitions are processed in sorted name order;
 - rows preserve caller order (domain builders must sort canonically first);
@@ -241,8 +242,9 @@ reader proves the container, section digests, row directory and index ordering.
 A domain validator additionally checks the kind/index registry (index names,
 key types, uniqueness flags) and, for every row, that each index key equals the
 canonical key derived from the row content, with exactly one entry per row.
-The reference split is `tools/fpk2.py` (format) plus `tools/kb_registry.py`
-(registry, cardinality and canonical key derivation).
+The reference split is `rust/fission-kb/src/fpk2.rs` (format) plus
+`rust/fission-data/src/kb/registry.rs` (registry, cardinality and canonical key
+derivation).
 
 Index lookup uses binary search on the parsed index entries; duplicate keys are
 returned in row-ordinal order. A point lookup may decompress at most the

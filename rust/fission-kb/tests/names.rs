@@ -305,7 +305,7 @@ fn identifiers_follow_the_python_identity_rules() {
         .filter_map(|record| record["entity_id"].as_str())
         .collect();
 
-    // Computed with tools/kb_identity.py.
+    // Computed with the Python identity rules that `identity` replaced.
     for id in [
         "symbol:testcrt:1.0:c-plain:sha256:3929d627df34a4b6363ad61527384f8fcc5cd52f9032d3d77184016a3c0257d4",
         "fndef:testcrt:1.0:c:sha256:5928f9eb693f786a880399e470f8577ae1a127b11eaeed06e023bbc9fd78802e",

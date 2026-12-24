@@ -37,7 +37,7 @@ The baseline was taken on the zlib generation committed at `a86605f`
 and one PatternDB record (1,764 entities, 1,406 facts); the numbers below were
 not re-measured on that generation.
 
-Synthetic generations come from `tools/build_scale_generation.py`
+Synthetic generations come from `cargo xtask build-scale-generation`
 (deterministic, `--seed 1`, output under the gitignored `target/fkb-scale/`):
 
 - Replica 0 is the committed zlib records byte for byte. Replica `k >= 1`
@@ -52,22 +52,22 @@ Synthetic generations come from `tools/build_scale_generation.py`
 - Library, compiler/build, runtime, pattern and evidence rows are shared and
   unchanged.
 - Every replicated record is re-sealed with the producer code path
-  (`build_zlib_v2.Builder.seal`: reference normalization, provenance
+  (`kb::zlib::Sealer::seal`: reference normalization, provenance
   derivation, a new test attestation, trust materialization, claim/record
   hashes); semantic fact claim hashes and fact trust are recomputed as in
-  `Builder.build_semantic`. Each replica is assembled with
-  `kb_generation.assemble_generation`; sorted per-replica outputs are merged
-  into the shard JSONL/FPK2 tables (packed with `fpk2.pack_fpk2`, the producer
+  the zlib builder. Each replica is assembled with
+  `assemble_generation`; sorted per-replica outputs are merged
+  into the shard JSONL/FPK2 tables (packed with `pack_fpk2`, the producer
   `block_target=4096` and the registry index extractors) and the generation
   index files.
 - Validity: every synthetic generation is accepted by
   `KnowledgeResolver::open` (all digests, canonical form, trust projections and
   cross-shard checks pass). The 10k generation was additionally run with
-  `--validate`: full Python `kb_generation.load_shard` on all three shards
+  `--validate`: full `load_shard` on all three shards
   (envelope, provenance/attestation, trust recomputation, reference closure,
   legacy aliases, FPK2 semantics) and a one-pass `assemble_generation` whose
   entity/alias index digests and shard metadata equal the streamed output.
-  `tests/test_scale_generation.py` covers the per-record path.
+  `rust/fission-data/tests/kb/scale.rs` covers the per-record path.
 - `bench-probes.json` (not referenced by any manifest) lists the synthetic
   code bytes of ~1,000 sampled implementations, raw and with relocation
   ranges filled ("linked"), for byte-level identification hits.
@@ -140,9 +140,9 @@ cache (the benchmark reads the same files repeatedly; a cold-cache run needs
 
 ```sh
 # Synthetic generations (gitignored output under target/fkb-scale/)
-python3 tools/build_scale_generation.py --impls 10000 --validate
-python3 tools/build_scale_generation.py --impls 30000
-python3 tools/build_scale_generation.py --impls 59917
+cargo xtask build-scale-generation --impls 10000 --validate
+cargo xtask build-scale-generation --impls 30000
+cargo xtask build-scale-generation --impls 59917
 
 # Full baseline (memory/time modes, phases, queries) -> JSON report
 python3 benchmarks/fkb_read_path.py \

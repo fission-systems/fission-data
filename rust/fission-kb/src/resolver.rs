@@ -14,9 +14,6 @@ use std::path::Path;
 mod entity;
 mod fpk3;
 
-#[cfg(feature = "writer")]
-pub(crate) use fpk3::code_sample;
-
 use crate::byte_identification::ByteIdentificationIndex;
 use crate::error::{Error, Result};
 use crate::fpk3::reader::{Fpk3Reader, OpenOptions, ValidationState};
@@ -27,6 +24,8 @@ use crate::trust::{resolve_trust_object, TrustDecision};
 
 pub use crate::byte_identification::identifies_by_bytes;
 use entity::{Entity, FunctionPayload, InstancePayload, Query, SymbolPayload, Text, Texts};
+#[doc(hidden)]
+pub use fpk3::code_sample;
 
 /// Function fingerprint supplied by a consumer (for example Fission bytes).
 #[derive(Debug, Clone, Default)]

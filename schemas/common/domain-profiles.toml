@@ -1,4 +1,4 @@
-# Machine-readable envelope v2 domain profiles. tools/kb_envelope.py enforces
+# Machine-readable envelope v2 domain profiles. rust/fission-data/src/kb/envelope.rs enforces
 # these rules together with schemas/common/envelope-v2.schema.json.
 schema_version = 1
 

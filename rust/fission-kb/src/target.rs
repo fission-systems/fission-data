@@ -7,6 +7,41 @@ use serde_json::Value;
 
 use crate::error::{Error, Result};
 
+/// The keys of a target context object, in the order they are checked.
+pub const TARGET_KEYS: [&str; 7] = [
+    "architecture",
+    "os",
+    "binary_format",
+    "endianness",
+    "pointer_width",
+    "data_model",
+    "abi_ref",
+];
+pub const ARCHITECTURES: [&str; 5] = ["x86_64", "aarch64", "arm", "riscv64", "x86"];
+pub const BINARY_FORMATS: [&str; 3] = ["elf", "pe", "macho"];
+pub const ENDIANNESS: [&str; 2] = ["little", "big"];
+pub const POINTER_WIDTHS: [u64; 3] = [16, 32, 64];
+pub const DATA_MODELS: [&str; 4] = ["LP64", "ILP32", "LLP64", "LP32"];
+
+/// `[a-z0-9][a-z0-9._-]*`: the form of an OS name and of the name in an
+/// `abi_ref`.
+#[must_use]
+pub fn is_lowercase_identifier(text: &str) -> bool {
+    let head = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
+    let mut chars = text.chars();
+    chars.next().is_some_and(head) && chars.all(|c| head(c) || matches!(c, '.' | '_' | '-'))
+}
+
+/// Why a data model cannot go with a pointer width, if it cannot.
+#[must_use]
+pub fn data_model_conflict(pointer_width: u64, data_model: &str) -> Option<&'static str> {
+    match (pointer_width, data_model) {
+        (64, "ILP32") => Some("64-bit pointer width cannot use ILP32 data model"),
+        (32, "LP64" | "LLP64") => Some("32-bit pointer width cannot use a 64-bit data model"),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TargetContext {
     pub architecture: String,
@@ -23,16 +58,9 @@ impl TargetContext {
         let object = value
             .as_object()
             .ok_or_else(|| Error::Target("target context must be an object".into()))?;
-        let expected = [
-            "architecture",
-            "os",
-            "binary_format",
-            "endianness",
-            "pointer_width",
-            "data_model",
-            "abi_ref",
-        ];
-        if object.len() != expected.len() || expected.iter().any(|key| !object.contains_key(*key)) {
+        if object.len() != TARGET_KEYS.len()
+            || TARGET_KEYS.iter().any(|key| !object.contains_key(*key))
+        {
             return Err(Error::Target(
                 "target context must contain exactly the seven required keys".into(),
             ));
@@ -64,28 +92,19 @@ impl TargetContext {
     }
 
     pub fn validate(&self) -> Result<()> {
-        const ARCHITECTURES: &[&str] = &["x86_64", "aarch64", "arm", "riscv64", "x86"];
-        const FORMATS: &[&str] = &["elf", "pe", "macho"];
-        const ENDIANNESS: &[&str] = &["little", "big"];
-        const DATA_MODELS: &[&str] = &["LP64", "ILP32", "LLP64", "LP32"];
         if !ARCHITECTURES.contains(&self.architecture.as_str()) {
             return Err(Error::Target(format!(
                 "unsupported architecture {:?}",
                 self.architecture
             )));
         }
-        let mut chars = self.os.chars();
-        let Some(first) = chars.next() else {
+        if self.os.is_empty() {
             return Err(Error::Target("os must be a non-empty identifier".into()));
-        };
-        if !(first.is_ascii_lowercase() || first.is_ascii_digit())
-            || !chars.all(|c| {
-                c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-')
-            })
-        {
+        }
+        if !is_lowercase_identifier(&self.os) {
             return Err(Error::Target("os must be a lowercase identifier".into()));
         }
-        if !FORMATS.contains(&self.binary_format.as_str()) {
+        if !BINARY_FORMATS.contains(&self.binary_format.as_str()) {
             return Err(Error::Target(format!(
                 "unsupported binary_format {:?}",
                 self.binary_format
@@ -97,7 +116,7 @@ impl TargetContext {
                 self.endianness
             )));
         }
-        if !matches!(self.pointer_width, 16 | 32 | 64) {
+        if !POINTER_WIDTHS.contains(&self.pointer_width) {
             return Err(Error::Target(format!(
                 "unsupported pointer_width {}",
                 self.pointer_width
@@ -109,24 +128,13 @@ impl TargetContext {
                 self.data_model
             )));
         }
-        if self.pointer_width == 64 && self.data_model == "ILP32" {
-            return Err(Error::Target(
-                "64-bit pointer width cannot use ILP32 data model".into(),
-            ));
+        if let Some(conflict) = data_model_conflict(self.pointer_width, &self.data_model) {
+            return Err(Error::Target(conflict.into()));
         }
-        if self.pointer_width == 32 && matches!(self.data_model.as_str(), "LP64" | "LLP64") {
-            return Err(Error::Target(
-                "32-bit pointer width cannot use a 64-bit data model".into(),
-            ));
-        }
-        let Some(abi_suffix) = self.abi_ref.strip_prefix("abi:") else {
+        let Some(abi_name) = self.abi_ref.strip_prefix("abi:") else {
             return Err(Error::Target("abi_ref must start with abi:".into()));
         };
-        if abi_suffix.is_empty()
-            || !abi_suffix.chars().all(|c| {
-                c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-')
-            })
-        {
+        if !is_lowercase_identifier(abi_name) {
             return Err(Error::Target("abi_ref has invalid characters".into()));
         }
         Ok(())

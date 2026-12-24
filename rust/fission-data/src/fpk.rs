@@ -206,7 +206,7 @@ pub fn inspect(path: &Path) -> Result<Info> {
 }
 
 /// Decompresses one zlib stream; bytes after its end are ignored.
-fn decompress(input: &[u8]) -> std::result::Result<Vec<u8>, String> {
+pub(crate) fn decompress(input: &[u8]) -> std::result::Result<Vec<u8>, String> {
     let mut inflate = Inflate::new(true, 15);
     let mut output = Vec::new();
     let mut buffer = vec![0; 64 * 1024];

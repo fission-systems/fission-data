@@ -35,14 +35,14 @@ milestones; nothing from FKB v2 is released before `fkb-1.0.0`.
 | Phase 0 core contracts: envelope v2, canonical JSON, identity, trust, FPK2 format and kind registry | yes (`schemas/common/`, `schemas/fpk-kinds.toml`, `docs/FPK2_SPEC.md`) | yes | no | no |
 | Phase 0 remainder: distribution manifest and coverage ledger schemas; Fission FPK kind namespace audit (kinds 23–29 are provisional until then) | no | no | no | no |
 | Phase 1 zlib slices: nine domains plus compatibility table for `O0`/`O2`/`Os` | yes (`datasets/fkb/`, `docs/PHASE1_ZLIB.md`) | yes | no | no |
-| Generation assembler and composite alias index | yes (`tools/build_generation.py`, `generation.json`) | yes | no | no |
+| Generation assembler and composite alias index | yes (`cargo xtask build-generation`, `generation.json`) | yes | no | no |
 | Rust reference reader and `KnowledgeResolver` (function, type and prototype queries; semantic, toolchain, library-membership and runtime queries) | yes (`rust/fission-kb`) | yes | no (consumed as a git dependency) | n/a |
 | Fission FKB consumer (`fission-knowledge`): resolver, provenance, legacy opt-in | yes | Fission PRs #2632, #2648, #2662 | no | no (opt-in via `FISSION_FKB_GENERATION`) |
 | C++, Rust and Go Knowledge Packs (Phases 2–4) | no | no | no | no |
 | Single `fkb-*` packaging and release pipeline (Phase 5) | no | no | no | no |
 
-`datasets/fkb/` is checked by the Python unit tests (`tests/test_phase1_zlib.py`,
-`tests/test_kb_generation.py`) and the Rust tests. `cargo xtask validate` covers
+`datasets/fkb/` is checked by the Rust tests (`rust/fission-data/tests/kb/` and
+`rust/fission-kb/tests/`). `cargo xtask validate` covers
 only the v1 `databases/` tree, and the reproducibility workflow rebuilds only
 v1 from source; the FKB v2 rebuild test re-packages the committed v1 datasets
 and raw fixtures (see `docs/PHASE1_ZLIB.md`).

@@ -1,0 +1,16 @@
+//! The rules and builders of the FKB knowledge base.
+
+#[path = "../common/mod.rs"]
+mod common;
+mod contracts;
+mod envelope;
+mod fpk2;
+mod generation;
+mod identity;
+mod phase0;
+mod provenance;
+mod registry;
+mod scale;
+mod support;
+mod trust;
+mod zlib;

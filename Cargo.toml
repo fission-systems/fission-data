@@ -31,8 +31,11 @@ opt-level = 3
 opt-level = 3
 
 # The validator recompresses and rehashes every committed table, both under
-# `cargo xtask validate` and in its own tests.
+# `cargo xtask validate` and in its own tests. The knowledge-base builders do
+# the same through the reader's canonical JSON and FPK2 code.
 [profile.dev.package.fission-data]
+opt-level = 2
+[profile.dev.package.fission-kb]
 opt-level = 2
 [profile.dev.package.zlib-rs]
 opt-level = 2

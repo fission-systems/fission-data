@@ -3,7 +3,10 @@
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
+use fission_data::error::Result;
+use fission_data::kb::{generation, scale, zlib};
 use fission_data::{validate, Options};
 
 #[derive(Parser)]
@@ -17,6 +20,12 @@ struct Cli {
 enum Command {
     /// Validate fission-data catalogs, native datasets and FPK tables.
     Validate(ValidateArgs),
+    /// Build the FKB dataset of one zlib optimization level.
+    BuildZlib(BuildZlibArgs),
+    /// Assemble the zlib datasets into one generation.
+    BuildGeneration(BuildGenerationArgs),
+    /// Build a synthetic generation for the read-path benchmarks.
+    BuildScaleGeneration(BuildScaleGenerationArgs),
 }
 
 #[derive(clap::Args)]
@@ -34,6 +43,73 @@ struct ValidateArgs {
     inputs: Option<PathBuf>,
 }
 
+#[derive(clap::Args)]
+struct BuildZlibArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Optimization level to build.
+    #[arg(
+        long,
+        default_value = zlib::DEFAULT_VARIANT,
+        value_parser = PossibleValuesParser::new(zlib::VARIANTS),
+    )]
+    opt: String,
+    /// Output directory [default: the committed directory of the level].
+    #[arg(long, value_name = "DIR")]
+    out_root: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct BuildGenerationArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Directory of the datasets; the generation is written there [default:
+    /// the committed zlib datasets].
+    #[arg(long, value_name = "DIR")]
+    version_root: Option<PathBuf>,
+    /// Id of the generation.
+    #[arg(long, default_value = "phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0")]
+    generation_id: String,
+}
+
+#[derive(clap::Args)]
+struct BuildScaleGenerationArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Minimum number of function implementations.
+    #[arg(long, allow_negative_numbers = true)]
+    impls: i64,
+    /// Seed of the synthetic ids and code.
+    #[arg(long, default_value_t = 1, allow_negative_numbers = true)]
+    seed: i64,
+    /// Directory of the datasets to copy [default: the committed zlib
+    /// datasets].
+    #[arg(long, value_name = "DIR")]
+    source_root: Option<PathBuf>,
+    /// Output directory of the generation [default: below target/fkb-scale].
+    #[arg(long, value_name = "DIR")]
+    out: Option<PathBuf>,
+    /// Worker threads [default: the number of CPUs].
+    #[arg(long)]
+    jobs: Option<usize>,
+    /// Target size of an FPK2 row block in bytes [default: 4096].
+    #[arg(long, value_name = "BYTES", allow_negative_numbers = true)]
+    block_target: Option<i64>,
+    /// Replicas built by one task [default: min(8, replicas / jobs)].
+    #[arg(long, value_name = "N")]
+    replicas_per_chunk: Option<usize>,
+    /// Check every output shard and assemble the generation a second time;
+    /// for small sizes.
+    #[arg(long)]
+    validate: bool,
+    /// Replace an existing output directory.
+    #[arg(long)]
+    force: bool,
+}
+
 /// An absolute path with symbolic links resolved as far as they exist.
 fn resolve(path: &Path) -> PathBuf {
     path.canonicalize()
@@ -41,9 +117,65 @@ fn resolve(path: &Path) -> PathBuf {
         .unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// The repository root to work on.
+fn repository(root: Option<PathBuf>) -> PathBuf {
+    let built_from = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    resolve(&root.unwrap_or(built_from))
+}
+
+fn run_build_zlib(args: BuildZlibArgs) -> Result<()> {
+    let root = repository(args.root);
+    let out_root = args
+        .out_root
+        .unwrap_or_else(|| root.join(zlib::VERSION_ROOT).join(&args.opt));
+    let manifest = zlib::build_zlib(&root, &out_root, &args.opt)?;
+    println!("{}", zlib::summary(&manifest, &out_root)?);
+    Ok(())
+}
+
+fn run_build_generation(args: BuildGenerationArgs) -> Result<()> {
+    let root = repository(args.root);
+    let version_root = args
+        .version_root
+        .unwrap_or_else(|| root.join(zlib::VERSION_ROOT));
+    let manifest = generation::build_generation(&root, &version_root, &args.generation_id)?;
+    println!("{}", generation::summary(&manifest)?);
+    Ok(())
+}
+
+fn run_build_scale_generation(args: BuildScaleGenerationArgs) -> Result<()> {
+    let root = repository(args.root);
+    let mut options = scale::Options::new(&root, args.impls);
+    options.seed = args.seed;
+    options.out = args.out;
+    options.replicas_per_chunk = args.replicas_per_chunk;
+    options.validate = args.validate;
+    options.force = args.force;
+    if let Some(source_root) = args.source_root {
+        options.source_root = source_root;
+    }
+    if let Some(jobs) = args.jobs {
+        options.jobs = jobs;
+    }
+    if let Some(block_target) = args.block_target {
+        options.block_target = block_target;
+    }
+    scale::build_scale_generation(&root, &options, &mut |line| println!("{line}"))
+}
+
+/// Reports the failure of a builder.
+fn exit(result: Result<()>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("error: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 fn run_validate(args: ValidateArgs) -> ExitCode {
-    let repository = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-    let root = resolve(&args.root.unwrap_or(repository));
+    let root = repository(args.root);
     let options = Options {
         release: args.release,
         inputs: args.inputs.as_deref().map(resolve),
@@ -72,5 +204,8 @@ fn run_validate(args: ValidateArgs) -> ExitCode {
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Validate(args) => run_validate(args),
+        Command::BuildZlib(args) => exit(run_build_zlib(args)),
+        Command::BuildGeneration(args) => exit(run_build_generation(args)),
+        Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),
     }
 }

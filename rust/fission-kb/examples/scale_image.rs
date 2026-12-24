@@ -5,20 +5,21 @@
 //!   --replicas 2387 --out 1m.fpk3 --probes 1m.json
 //! ```
 //!
-//! `tools/build_scale_generation.py` writes a whole generation: at a million
+//! `cargo xtask build-scale-generation` writes a whole generation: at a million
 //! implementations that is about 75 GB, and verifying it takes far more
-//! memory than a laptop has. This tool applies the same rules to the merged
-//! entities of the committed zlib generation and feeds the records straight
-//! to [`ImageBuilder`]. The images it makes differ from the ones built from
-//! such a generation in one way only: digests of whole records (content,
-//! claims, records and attestations) are derived from the original digest
+//! memory than a laptop has. This tool applies the same rules
+//! (`fission_kb::synthetic`) to the merged entities of the committed zlib
+//! generation and feeds the records straight to [`ImageBuilder`].
+//! The images it makes differ from the ones built from such a generation in one
+//! way only: digests of whole records (content, claims, records and
+//! attestations) are derived from the original digest
 //! instead of being recomputed. No query checks them.
 //!
 //! `--relocations scattered` also moves the relocations of every copy, so
 //! that relocation masks are not shared between copies. That is the worst
 //! case for the lookup by bytes; the default, `cloned`, is the best case.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -28,7 +29,7 @@ use fission_kb::canonical::sha256_hex;
 use fission_kb::fpk3::writer::{
     ImageBuilder, ImageSource, PreparedRecord, ScratchSpace, ShardSource, WriterOptions,
 };
-use fission_kb::resolver::identifies_by_bytes;
+use fission_kb::synthetic::{self, hex, Replica, REPLICATED_DOMAINS};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -36,27 +37,6 @@ type Result<T> = std::result::Result<T, Box<dyn Error + Send + Sync>>;
 
 const USAGE: &str = "usage: scale_image --replicas N --out IMAGE --probes FILE [--seed N] \
                      [--relocations cloned|scattered] [--threads N]";
-const REPLICATED_DOMAINS: [&str; 4] = ["function", "type", "symbol", "semantic"];
-const ENTITY_PREFIXES: [&str; 6] = [
-    "fndef:",
-    "fnimpl:",
-    "fninst:",
-    "symbol:",
-    "typedef:",
-    "typelayout:",
-];
-/// References to objects that every copy shares keep their text.
-const SHARED_PREFIXES: [&str; 9] = [
-    "evidence:",
-    "attestation:",
-    "build:",
-    "library:",
-    "compiler:",
-    "abi:",
-    "runtime:",
-    "observation:",
-    "pattern:",
-];
 /// Digests of whole records, which differ between copies.
 const RECORD_DIGESTS: [&str; 3] = ["claim_sha256", "record_sha256", "content_sha256"];
 /// Queries of each kind in the probe file.
@@ -90,26 +70,6 @@ struct Source {
 
 fn text(value: &Value) -> Result<String> {
     Ok(value.as_str().ok_or("a string is missing")?.to_owned())
-}
-
-fn is_word(byte: u8) -> bool {
-    byte == b'_' || byte.is_ascii_alphanumeric()
-}
-
-/// C identifiers in `text`, as byte ranges.
-fn tokens(text: &str) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
-    let bytes = text.as_bytes();
-    let mut next = 0;
-    std::iter::from_fn(move || {
-        while next < bytes.len() && (!is_word(bytes[next]) || bytes[next].is_ascii_digit()) {
-            next += 1;
-        }
-        let start = next;
-        while next < bytes.len() && is_word(bytes[next]) {
-            next += 1;
-        }
-        (start < next).then_some(start..next)
-    })
 }
 
 impl Source {
@@ -149,10 +109,7 @@ impl Source {
             let fields = ["qualified_name", "canonical_name", "mangled", "symbol"];
             for name in names.chain(fields.iter().map(|field| &payload[field])) {
                 let name = name.as_str().unwrap_or_default();
-                let names = tokens(name).filter(|token| token.len() >= 3);
-                source
-                    .vocabulary
-                    .extend(names.map(|token| name[token].to_owned()));
+                synthetic::add_to_vocabulary(&mut source.vocabulary, name);
             }
             if is_implementation(&record) {
                 source.target = record["applicability"]["targets"][0].clone();
@@ -176,62 +133,29 @@ fn is_implementation(record: &Value) -> bool {
 }
 
 /// Rewrites records for one copy. Copy 0 is the original.
+///
+/// Unlike a replica of a generation, whose records are sealed again, a copy
+/// here also rewrites the digests of whole records.
 struct Rewriter<'a> {
-    vocabulary: &'a HashSet<String>,
+    names: Replica<'a>,
     seed: u64,
-    replica: u32,
-    memo: HashMap<(String, bool), String>,
 }
 
 impl<'a> Rewriter<'a> {
     fn new(vocabulary: &'a HashSet<String>, seed: u64, replica: u32) -> Self {
         Self {
-            vocabulary,
+            names: Replica::new(vocabulary, seed, replica),
             seed,
-            replica,
-            memo: HashMap::new(),
         }
-    }
-
-    fn hex(&self, old: &str) -> String {
-        sha256_hex(format!("fkb-scale:{}:{}:{old}", self.seed, self.replica).as_bytes())
-    }
-
-    fn rename(&self, text: &str) -> String {
-        let mut renamed = String::with_capacity(text.len() + 8);
-        let mut copied = 0;
-        for token in tokens(text) {
-            if self.vocabulary.contains(&text[token.clone()]) {
-                renamed.push_str(&text[copied..token.end]);
-                renamed.push_str("_r");
-                renamed.push_str(&self.replica.to_string());
-                copied = token.end;
-            }
-        }
-        renamed.push_str(&text[copied..]);
-        renamed
     }
 
     fn string(&mut self, text: &str, rename: bool) -> String {
-        let key = (text.to_owned(), rename);
-        if let Some(known) = self.memo.get(&key) {
-            return known.clone();
+        match text.rsplit_once(":sha256:") {
+            Some((name, old)) if old.len() == 64 && text.starts_with("attestation:") => {
+                format!("{name}:sha256:{}", self.names.hex(old))
+            }
+            _ => self.names.string(text, rename),
         }
-        let owned = |prefixes: &[&str]| prefixes.iter().any(|prefix| text.starts_with(prefix));
-        let result = match text.rsplit_once(":sha256:") {
-            Some((name, old))
-                if old.len() == 64
-                    && (owned(&ENTITY_PREFIXES) || text.starts_with("attestation:")) =>
-            {
-                format!("{name}:sha256:{}", self.hex(old))
-            }
-            _ if text.starts_with("semantic:") || (rename && !owned(&SHARED_PREFIXES)) => {
-                self.rename(text)
-            }
-            _ => text.to_owned(),
-        };
-        self.memo.insert(key, result.clone());
-        result
     }
 
     fn value(&mut self, value: &Value, rename: bool) -> Value {
@@ -259,7 +183,7 @@ impl<'a> Rewriter<'a> {
             .map(|(key, value)| {
                 let value = match value {
                     Value::String(old) if RECORD_DIGESTS.contains(&key.as_str()) => {
-                        Value::String(self.hex(old))
+                        Value::String(self.names.hex(old))
                     }
                     // Citations and source locations keep their text.
                     value => {
@@ -284,7 +208,7 @@ impl<'a> Rewriter<'a> {
         for (key, value) in record.as_object().into_iter().flatten() {
             let value = match value {
                 Value::String(old) if RECORD_DIGESTS.contains(&key.as_str()) => {
-                    Value::String(self.hex(old))
+                    Value::String(self.names.hex(old))
                 }
                 value => self.value(value, matches!(key.as_str(), "payload" | "legacy_ids")),
             };
@@ -305,31 +229,6 @@ struct Code {
     has_relocations: bool,
 }
 
-fn pseudo_random(label: &str, len: usize) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(len + 32);
-    for counter in 0.. {
-        if bytes.len() >= len {
-            break;
-        }
-        bytes.extend_from_slice(&Sha256::digest(format!("{label}{counter}")));
-    }
-    bytes.truncate(len);
-    bytes
-}
-
-fn relocation_ranges(payload: &Value) -> Vec<std::ops::Range<usize>> {
-    let field = |relocation: &Value, name: &str| relocation[name].as_u64().map(|n| n as usize);
-    payload["relocations"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|relocation| {
-            let start = field(relocation, "offset")?;
-            Some(start..start + field(relocation, "width")?)
-        })
-        .collect()
-}
-
 impl Code {
     /// Give `copy` code bytes of its own and record their digests.
     fn attach(
@@ -348,18 +247,10 @@ impl Code {
                 &format!("fkb-scale-reloc:{seed}:{entity_id}:"),
             );
         }
-        let ranges = relocation_ranges(payload);
-        let mut raw = pseudo_random(&format!("fkb-scale-code:{seed}:{entity_id}:"), size);
-        let mut normalized = raw.clone();
-        for range in &ranges {
-            normalized[range.clone()].fill(0);
-        }
-        let mut linked = normalized.clone();
-        for range in &ranges {
-            for (index, byte) in linked[range.clone()].iter_mut().enumerate() {
-                *byte = 0xa5_u8.wrapping_add(index as u8);
-            }
-        }
+        let ranges = synthetic::relocation_ranges(payload);
+        let mut raw = synthetic::code(seed, &entity_id, size);
+        let normalized = synthetic::zeroed(&raw, &ranges);
+        let linked = synthetic::linked(&normalized, &ranges);
         let digests = &original["payload"];
         if digests["code_sha256"] == digests["normalized_code_sha256"] {
             // Bytes of an object file: the linker has not filled them in yet.
@@ -374,7 +265,7 @@ impl Code {
             }
         }
         if payload.get("normalized_code_sample").is_some() {
-            payload["normalized_code_sample"] = json!(sample(&raw, &ranges));
+            payload["normalized_code_sample"] = json!(synthetic::sample_hex(&raw, &ranges));
         }
         Some(Self {
             raw,
@@ -384,30 +275,12 @@ impl Code {
     }
 }
 
-/// `normalized_code_sample` of `code` (`tools/build_functiondb.py`).
-fn sample(code: &[u8], relocated: &[std::ops::Range<usize>]) -> String {
-    let mut kept = Vec::with_capacity(code.len());
-    let mut position = 0;
-    for (start, end) in mask(relocated.to_vec()) {
-        kept.extend_from_slice(&code[position..start as usize]);
-        position = end as usize;
-    }
-    kept.extend_from_slice(&code[position..]);
-    if kept.len() > 8 {
-        kept = (0..8)
-            .map(|index| kept[(2 * index + 1) * kept.len() / 16])
-            .collect();
-    }
-    kept.resize(8, 0);
-    hex(&kept)
-}
-
 /// Move every relocation to a pseudo-random offset.
 fn scatter(payload: &mut Value, size: usize, label: &str) {
     let Some(relocations) = payload["relocations"].as_array_mut() else {
         return;
     };
-    let random = pseudo_random(label, relocations.len() * 8);
+    let random = synthetic::random_bytes(label, relocations.len() * 8);
     for (relocation, random) in relocations.iter_mut().zip(random.chunks_exact(8)) {
         let width = relocation["width"].as_u64().unwrap_or(0);
         let random = random
@@ -444,10 +317,6 @@ fn pick_probes(records: &[usize], options: &Options, label: &str) -> HashSet<(u3
     picked
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 /// Everything one copy contributes.
 #[derive(Default)]
 struct Copy {
@@ -470,11 +339,8 @@ fn probe_kind(record: &Value) -> Option<&'static str> {
         // A lookup of too little code could not hit.
         let payload = &record["payload"];
         let size = payload["size"].as_u64()?;
-        let masked = mask(relocation_ranges(payload))
-            .iter()
-            .map(|(start, end)| u64::from(end - start))
-            .sum();
-        return identifies_by_bytes(size, masked).then_some("functions");
+        let ranges = synthetic::relocation_ranges(payload);
+        return synthetic::identifiable(size, &ranges).then_some("functions");
     }
     if record["domain"] != "type" || record["record_kind"] != "structural" {
         return None;
@@ -518,10 +384,10 @@ impl<'a> Plan<'a> {
             copy.records.push(PreparedRecord::new(&record)?);
             let payload = &record["payload"];
             if is_implementation(&record) {
-                copy.masks.push((
-                    payload["size"].as_u64().unwrap_or(0),
-                    mask(relocation_ranges(payload)),
-                ));
+                let size = payload["size"].as_u64().unwrap_or(0);
+                let ranges = synthetic::relocation_ranges(payload);
+                let mask = synthetic::mask(&ranges, usize::try_from(size).unwrap_or(usize::MAX));
+                copy.masks.push((size, mask));
             }
             let kind =
                 probe_kind(&record).filter(|kind| self.samples[kind].contains(&(replica, index)));
@@ -557,20 +423,6 @@ impl<'a> Plan<'a> {
         }
         Ok(copy)
     }
-}
-
-/// Merged `(start, end)` ranges.
-fn mask(mut ranges: Vec<std::ops::Range<usize>>) -> Vec<(u32, u32)> {
-    ranges.sort_by_key(|range| (range.start, range.end));
-    let mut merged: Vec<(u32, u32)> = Vec::new();
-    for range in ranges {
-        let (start, end) = (range.start as u32, range.end as u32);
-        match merged.last_mut() {
-            Some(last) if start <= last.1 => last.1 = last.1.max(end),
-            _ => merged.push((start, end)),
-        }
-    }
-    merged
 }
 
 /// Implementations and distinct masks of each function size.

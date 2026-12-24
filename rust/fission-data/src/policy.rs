@@ -111,6 +111,11 @@ fn person(name: &Value) -> String {
     } else {
         String::new()
     };
+    normalize_name(&name)
+}
+
+/// A name with case folded and white space collapsed, for comparing names.
+pub(crate) fn normalize_name(name: &str) -> String {
     let words: Vec<&str> = name.split(is_space).filter(|w| !w.is_empty()).collect();
     caseless::default_case_fold_str(&words.join(" "))
 }

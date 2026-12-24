@@ -149,7 +149,7 @@ builds, and toolchain-detection patterns are derived from it.
       gc, with positive and negative fixtures from the build matrix (GCC
       13.3.0 ELF `.comment` rule done; Clang, rustc and gc pending)
       (matches target CompilerDB `compiler` descriptors, which
-      `tools/kb_references.py` accepts; builds stay rejected)
+      `rust/fission-data/src/kb/references.rs` accepts; builds stay rejected)
 - [ ] After 1.0.0: PatternDB code-generation-tier toolchain detection for
       stripped binaries, with measured false-positive rates
 

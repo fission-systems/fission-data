@@ -1,0 +1,1681 @@
+//! The builder of the zlib vertical slice: all nine FKB domains of one
+//! optimization level, as envelope v2 JSONL and FPK2 tables.
+//!
+//! It reads the zlib 1.3.1 FunctionDB, TypeDB and SemanticDB datasets, the
+//! pinned catalog metadata and the captured fixtures, and writes the same
+//! bytes every time.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+use crate::error::{Error, Result};
+use crate::kb::common::{
+    canonical_json, invalid, jcs_sha256, sha256_hex, strings, subscript, text_at,
+};
+use crate::kb::envelope::{compute_claim_sha256, compute_record_sha256};
+use crate::kb::extractors::extractors_for_kind;
+use crate::kb::fpk2::pack_fpk2;
+use crate::kb::generation::Validators;
+use crate::kb::identity::{self, Plan, SymbolName};
+use crate::kb::provenance::{
+    make_attestation, make_evidence, verify_attestations, verify_record_provenance, Approval,
+    Verification,
+};
+use crate::kb::references::{
+    normalize_references, validate_legacy_aliases, validate_reference_closure, KnownIds,
+};
+use crate::kb::registry::{index_row, validate_fpk2_semantics};
+use crate::kb::semantic::fact_claim_sha256;
+use crate::kb::trust::materialize_trust;
+use crate::repr::repr_str;
+use crate::text::{is_space, load_toml, read_bytes, read_text, split_lines};
+use crate::value::{repr_tuple, Map, Value};
+
+pub const VARIANTS: [&str; 3] = ["O0", "O2", "Os"];
+pub const DEFAULT_VARIANT: &str = "O2";
+/// The directory of the committed variants, below the repository root.
+pub const VERSION_ROOT: &str = "datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0";
+/// The row block size of the committed tables.
+pub const BLOCK_TARGET: u32 = 4096;
+
+/// The domains of a dataset with their table kind and file name, in manifest
+/// order.
+pub const DOMAIN_TABLES: [(&str, u16, &str); 9] = [
+    ("function", 20, "functions"),
+    ("type", 21, "types"),
+    ("semantic", 22, "semantics"),
+    ("symbol", 23, "symbols"),
+    ("library", 24, "libraries"),
+    ("compiler", 25, "compilers"),
+    ("provenance", 26, "provenance"),
+    ("runtime", 27, "runtime"),
+    ("pattern", 28, "patterns"),
+];
+pub const COMPATIBILITY_KIND: u16 = 29;
+pub const COMPATIBILITY_FILE: &str = "compatibility";
+
+const LIBRARY: &str = "zlib";
+const VERSION: &str = "1.3.1";
+const RUNTIME_CONTRACT: &str = "zlib-compress-roundtrip/1";
+const RUNTIME_STDOUT: &str = "crc32=a4ec469b compressed=35 output=27";
+const COMMENT_NEEDLE: &str = "GCC: (GNU) 13.3.0";
+
+/// 1.1.0 of the identity rules excludes parameter names from function
+/// declarations and picks shared prototypes independently of their order.
+pub fn rulesets() -> Value {
+    Value::table([
+        ("schema_version", Value::str("2.0.0")),
+        ("identity_ruleset_version", Value::str("1.1.0")),
+        ("layout_ruleset_version", Value::str("1.0.0")),
+        ("trust_policy_version", Value::str("1.0.0")),
+    ])
+}
+
+const IDENTITY_RULESET: &str = "1.1.0";
+const LAYOUT_RULESET: &str = "1.0.0";
+
+/// The target that every record of the slice applies to.
+pub fn target() -> Value {
+    Value::table([
+        ("architecture", Value::str("x86_64")),
+        ("os", Value::str("linux")),
+        ("binary_format", Value::str("elf")),
+        ("endianness", Value::str("little")),
+        ("pointer_width", Value::Int(64)),
+        ("data_model", Value::str("LP64")),
+        ("abi_ref", Value::str("abi:sysv-amd64")),
+    ])
+}
+
+/// The applicability of a record that no build narrows.
+fn base_applicability() -> Value {
+    Value::table([
+        ("languages", strings(["c"])),
+        ("targets", Value::List(vec![target()])),
+    ])
+}
+
+pub fn dataset_id(variant: &str) -> String {
+    format!("phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0/{variant}")
+}
+
+/// The evidence a dataset refers to and the attestations made while sealing
+/// its records.
+#[derive(Debug, Default)]
+pub struct Sealer {
+    evidence: Vec<Value>,
+    evidence_ids: BTreeSet<String>,
+    attestations: BTreeMap<String, Value>,
+    base_evidence_refs: Vec<String>,
+}
+
+impl Sealer {
+    /// A sealer over evidence that exists.
+    pub fn with_evidence(records: impl IntoIterator<Item = Value>) -> Result<Self> {
+        let mut sealer = Self::default();
+        for record in records {
+            sealer.insert_evidence(record)?;
+        }
+        Ok(sealer)
+    }
+
+    fn insert_evidence(&mut self, record: Value) -> Result<String> {
+        let id = text_at(&record, "id")?.to_owned();
+        if self.evidence_ids.insert(id.clone()) {
+            self.evidence.push(record);
+        }
+        Ok(id)
+    }
+
+    fn add_evidence(&mut self, kind: &str, payload: &Value) -> Result<String> {
+        let record = make_evidence(kind, payload)?;
+        self.insert_evidence(record)
+    }
+
+    /// The attestations made so far.
+    pub fn attestations(&self) -> impl Iterator<Item = &Value> {
+        self.attestations.values()
+    }
+
+    /// Evidence and attestations by id, the rows of the provenance table.
+    fn provenance_rows(&self) -> Result<Vec<Value>> {
+        let mut rows = BTreeMap::new();
+        for row in self.evidence.iter().chain(self.attestations.values()) {
+            rows.insert(text_at(row, "id")?.to_owned(), row.clone());
+        }
+        Ok(rows.into_values().collect())
+    }
+
+    /// The trust of a claim that nothing attests.
+    pub fn empty_trust(
+        validators: &Validators,
+        claim_sha256: &str,
+        derivation: &str,
+        applicability: &Value,
+    ) -> Result<Value> {
+        let rulesets = rulesets();
+        let claim = Value::str(claim_sha256);
+        let verified = verify_attestations(
+            &[],
+            &Verification {
+                evidence_records: &[],
+                claim_sha256s: std::slice::from_ref(&claim),
+                rulesets: &rulesets,
+                claim_authors: None,
+                authority_registry: &validators.authority,
+            },
+        )?;
+        materialize_trust(
+            &Value::table([
+                ("claim_sha256", claim.clone()),
+                ("origin", Value::str("source_verified")),
+                ("derivation", Value::str(derivation)),
+                ("applicability", applicability.clone()),
+            ]),
+            &verified,
+            &[],
+            &rulesets,
+        )
+    }
+
+    /// Completes a record: references, evidence, a fresh test attestation
+    /// (semantic records get none), trust and hashes.
+    pub fn seal(
+        &mut self,
+        validators: &Validators,
+        mut record: Value,
+        extra_evidence: &[String],
+        derivation: Option<&str>,
+    ) -> Result<Value> {
+        normalize_references(&mut record)?;
+        let refs: BTreeSet<&String> = self
+            .base_evidence_refs
+            .iter()
+            .chain(extra_evidence)
+            .collect();
+        let refs: Vec<String> = refs.into_iter().cloned().collect();
+        record
+            .as_map_mut()?
+            .insert("evidence_refs".to_owned(), strings(&refs));
+        let (origin, derived) = verify_record_provenance(&record, &self.evidence)?;
+        if origin != "source_verified" {
+            return Err(invalid(format!(
+                "zlib record origin must be source_verified, got {origin}"
+            )));
+        }
+        if let Some(supplied) = derivation.filter(|supplied| *supplied != derived) {
+            return Err(invalid(format!(
+                "supplied derivation {} does not match derived {}",
+                repr_str(supplied),
+                repr_str(derived)
+            )));
+        }
+        let rulesets = rulesets();
+        let claim_sha = compute_claim_sha256(&record)?;
+        let applicability = subscript(&record, "applicability")?.clone();
+        let domain = text_at(&record, "domain")?;
+        let mut active = Vec::new();
+        if domain != "semantic" {
+            let authority = if domain == "runtime" {
+                "fkb-zlib-runtime-fixture"
+            } else {
+                "fkb-zlib-builder"
+            };
+            let author = Value::table([
+                ("authority_id", Value::str(authority)),
+                ("name", Value::str(authority)),
+                ("kind", Value::str("tool")),
+                ("independent", Value::Bool(true)),
+            ]);
+            let attestation = make_attestation(
+                "test",
+                &claim_sha,
+                &rulesets,
+                &applicability,
+                &Approval::new(&author, &refs),
+            )?;
+            self.attestations
+                .insert(text_at(&attestation, "id")?.to_owned(), attestation.clone());
+            active.push(attestation);
+        }
+        let claim = Value::str(claim_sha.as_str());
+        let verified = verify_attestations(
+            &active,
+            &Verification {
+                evidence_records: &self.evidence,
+                claim_sha256s: std::slice::from_ref(&claim),
+                rulesets: &rulesets,
+                claim_authors: None,
+                authority_registry: &validators.authority,
+            },
+        )?;
+        let trust = materialize_trust(
+            &Value::table([
+                ("claim_sha256", claim.clone()),
+                ("origin", Value::str(origin)),
+                ("derivation", Value::str(derived)),
+                ("applicability", applicability),
+            ]),
+            &verified,
+            &[],
+            &rulesets,
+        )?;
+        let mut attested = BTreeSet::new();
+        for scope in trust.items_of("scopes")? {
+            for reference in scope.items_of("attestation_refs")? {
+                attested.insert(reference.as_str()?.to_owned());
+            }
+        }
+        let fields = record.as_map_mut()?;
+        fields.insert("trust".to_owned(), trust);
+        fields.insert("attestation_refs".to_owned(), strings(&attested));
+        fields.insert("claim_sha256".to_owned(), claim);
+        let record_sha = compute_record_sha256(&record)?;
+        record
+            .as_map_mut()?
+            .insert("record_sha256".to_owned(), Value::Str(record_sha));
+        validators.rules.validate_record(&record)?;
+        Ok(record)
+    }
+}
+
+/// Which references the envelope of a record carries.
+#[derive(Debug, Clone, Copy, Default)]
+struct Refs<'a> {
+    library: bool,
+    build: Option<&'a str>,
+    legacy: Option<&'a str>,
+}
+
+const LIBRARY_ONLY: Refs<'static> = Refs {
+    library: true,
+    build: None,
+    legacy: None,
+};
+
+struct Sources {
+    root: PathBuf,
+    catalog: Value,
+}
+
+impl Sources {
+    fn rows(&self, relative: &str) -> Result<Vec<Value>> {
+        let text = read_text(&self.root.join(relative))?;
+        split_lines(&text)
+            .into_iter()
+            .filter(|line| !line.is_empty())
+            .map(crate::json::parse)
+            .collect()
+    }
+
+    fn json(&self, relative: &str) -> Result<(Vec<u8>, Value)> {
+        let data = read_bytes(&self.root.join(relative))?;
+        let value = crate::json::parse(crate::text::decode(&data)?)?;
+        Ok((data, value))
+    }
+
+    fn first(&self, table: &str, matches: impl Fn(&Value) -> bool) -> Result<Value> {
+        self.catalog
+            .items_of(table)?
+            .into_iter()
+            .find(matches)
+            .ok_or_else(|| invalid(format!("sources.toml has no matching [[{table}]]")))
+    }
+}
+
+/// Whether a table has the string `value` under `key`.
+fn keyed(key: &'static str, value: &str) -> impl Fn(&Value) -> bool {
+    let value = Value::str(value);
+    move |table| table.entry(key).ok().flatten() == Some(&value)
+}
+
+/// A domain, its table kind, its file name and its rows.
+type DomainRows = (&'static str, u16, &'static str, Vec<Value>);
+
+struct Builder<'a> {
+    validators: &'a Validators,
+    sources: Sources,
+    variant: String,
+    dataset_id: String,
+    source: Value,
+    function_build: Value,
+    function_rows: Vec<Value>,
+    type_rows: Vec<Value>,
+    semantic_rows: Vec<Value>,
+    prototypes: BTreeMap<String, Prototype>,
+    library_id: String,
+    compiler_id: String,
+    build_id: String,
+    flags: Value,
+    sealer: Sealer,
+    records: BTreeMap<&'static str, Vec<Value>>,
+    legacy_aliases: BTreeMap<String, String>,
+}
+
+/// The signature of a function, the same for every variant.
+struct Prototype {
+    /// `(name, canonical type)`.
+    parameters: Vec<(Value, Value)>,
+    return_type: Value,
+    variadic: bool,
+}
+
+/// Signatures by v1 function id. Identity ignores parameter names; the names
+/// shown are chosen from the sorted set of the spellings seen. Using one
+/// variant's prototypes would make declarations drift where another build
+/// drops a prototype.
+fn shared_prototypes(sources: &Sources) -> Result<BTreeMap<String, Prototype>> {
+    type Identity = (Vec<Value>, Value, bool);
+    type Variants = BTreeMap<String, Vec<(Value, Value)>>;
+    type Identities = BTreeMap<String, (Identity, Variants)>;
+    let mut signatures: BTreeMap<String, Identities> = BTreeMap::new();
+    for spec in sources.catalog.items_of("type_build")? {
+        for row in sources.rows(text_at(&spec, "jsonl")?)? {
+            if *subscript(&row, "kind")? != Value::str("prototype") {
+                continue;
+            }
+            let mut display = Vec::new();
+            for parameter in row.items_of("parameters")? {
+                let name = parameter.entry("name")?.cloned();
+                display.push((
+                    name.unwrap_or_else(|| Value::str("")),
+                    subscript(&parameter, "canonical_type")?.clone(),
+                ));
+            }
+            let types: Vec<Value> = display.iter().map(|(_, ty)| ty.clone()).collect();
+            let return_type = row.get("return_type_canonical")?;
+            let return_type = if return_type.truthy() {
+                return_type.clone()
+            } else {
+                Value::str("unknown")
+            };
+            let variadic = row.entry("variadic")?.is_some_and(Value::truthy);
+            let identity_key = canonical_json(&Value::List(vec![
+                Value::List(types.clone()),
+                return_type.clone(),
+                Value::Bool(variadic),
+            ]))?;
+            let display_key = canonical_json(&Value::List(
+                display
+                    .iter()
+                    .map(|(name, ty)| Value::List(vec![name.clone(), ty.clone()]))
+                    .collect(),
+            ))?;
+            for function_id in row.items_of("associated_function_ids")? {
+                signatures
+                    .entry(function_id.as_str()?.to_owned())
+                    .or_default()
+                    .entry(identity_key.clone())
+                    .or_insert_with(|| {
+                        let identity = (types.clone(), return_type.clone(), variadic);
+                        (identity, Variants::new())
+                    })
+                    .1
+                    .insert(display_key.clone(), display.clone());
+            }
+        }
+    }
+    let mut result = BTreeMap::new();
+    for (function_id, by_identity) in signatures {
+        if by_identity.len() != 1 {
+            let shown: Vec<String> = by_identity
+                .values()
+                .map(|((types, return_type, variadic), _)| {
+                    let types: Vec<&Value> = types.iter().collect();
+                    format!(
+                        "({}, {}, {})",
+                        repr_tuple(&types),
+                        return_type.repr(),
+                        Value::Bool(*variadic)
+                    )
+                })
+                .collect();
+            return Err(invalid(format!(
+                "inconsistent prototype types across variants for {function_id}: [{}]",
+                shown.join(", ")
+            )));
+        }
+        for ((_, return_type, variadic), variants) in by_identity.into_values() {
+            // The smallest spelling in canonical form.
+            if let Some(parameters) = variants.into_values().next() {
+                result.insert(
+                    function_id.clone(),
+                    Prototype {
+                        parameters,
+                        return_type,
+                        variadic,
+                    },
+                );
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn hex_bytes(text: &str) -> Result<Vec<u8>> {
+    let digits: Vec<u8> = text.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
+    digits
+        .chunks(2)
+        .map(|pair| {
+            std::str::from_utf8(pair)
+                .ok()
+                .filter(|pair| pair.len() == 2)
+                .and_then(|pair| u8::from_str_radix(pair, 16).ok())
+                .ok_or_else(|| invalid("non-hexadecimal number found in fromhex() arg"))
+        })
+        .collect()
+}
+
+fn list_at(value: &Value, key: &str) -> Result<Value> {
+    Ok(Value::List(subscript(value, key)?.items()?))
+}
+
+fn list_or_empty(value: &Value, key: &str) -> Result<Value> {
+    Ok(value
+        .entry(key)?
+        .cloned()
+        .unwrap_or_else(|| Value::List(Vec::new())))
+}
+
+#[derive(Default)]
+struct Definition {
+    qualified_name: String,
+    symbol_refs: BTreeSet<String>,
+    instance_refs: BTreeSet<String>,
+    params: Value,
+    return_type: Value,
+    scope: Value,
+}
+
+struct Instance {
+    definition_ref: String,
+    symbol_refs: BTreeSet<String>,
+}
+
+struct Symbol {
+    name: String,
+    linkage_scope: &'static str,
+    definition_refs: BTreeSet<String>,
+    instance_refs: BTreeSet<String>,
+}
+
+struct Structural {
+    kind: Value,
+    qualified_name: Value,
+    structural_sha256: Value,
+    associated_instance_refs: BTreeSet<String>,
+    source: Value,
+}
+
+/// v2 ids by the v1 id of a function.
+#[derive(Default)]
+struct FunctionIds {
+    instance: BTreeMap<String, String>,
+    symbol: BTreeMap<String, String>,
+}
+
+fn sorted_by<'a>(rows: &'a [Value], key: &str) -> Result<Vec<(&'a str, &'a Value)>> {
+    let mut sorted = rows
+        .iter()
+        .map(|row| Ok((text_at(row, key)?, row)))
+        .collect::<Result<Vec<_>>>()?;
+    sorted.sort_by_key(|(id, _)| *id);
+    Ok(sorted)
+}
+
+fn mapped<'a>(ids: &[Value], map: &'a BTreeMap<String, String>) -> BTreeSet<&'a String> {
+    ids.iter()
+        .filter_map(|id| id.as_str().ok().and_then(|id| map.get(id)))
+        .collect()
+}
+
+impl<'a> Builder<'a> {
+    fn new(validators: &'a Validators, root: &Path, variant: &str) -> Result<Self> {
+        if !VARIANTS.contains(&variant) {
+            return Err(invalid(format!(
+                "unsupported optimization variant {}",
+                repr_str(variant)
+            )));
+        }
+        let sources = Sources {
+            root: root.to_path_buf(),
+            catalog: load_toml(&root.join("catalog/sources.toml"))?,
+        };
+        let source = sources.first("source", keyed("id", "zlib-1.3.1"))?;
+        let function_build = sources.first("function_build", keyed("optimization", variant))?;
+        let type_build = sources.first("type_build", keyed("optimization", variant))?;
+        let semantic_spec = sources.first("semantic_build", |_| true)?;
+        let function_rows = sources.rows(text_at(&function_build, "jsonl")?)?;
+        let type_rows = sources.rows(text_at(&type_build, "jsonl")?)?;
+        let semantic_rows = sources.rows(&format!(
+            "{}/semantics.jsonl",
+            text_at(&semantic_spec, "out_dir")?
+        ))?;
+        let prototypes = shared_prototypes(&sources)?;
+
+        let compiler_id = identity::compiler_id(
+            "gcc",
+            &Value::table([
+                ("version", Value::str("13.3.0")),
+                ("vendor", Value::str("gnu")),
+                ("target", Value::str("x86_64-linux-gnu")),
+            ]),
+        )?;
+        let flags = list_at(&function_build, "flags")?;
+        let build_id = identity::build_id(
+            LIBRARY,
+            VERSION,
+            &Value::table([
+                ("compiler_ref", Value::str(compiler_id.as_str())),
+                ("flags", flags.clone()),
+                ("optimization", Value::str(variant)),
+                ("target", target()),
+                ("abi", Value::str("sysv")),
+                (
+                    "source_archive_sha256",
+                    subscript(&source, "archive_sha256")?.clone(),
+                ),
+                (
+                    "toolchain_image",
+                    subscript(&function_build, "toolchain_image")?.clone(),
+                ),
+                ("build_role", Value::str("library")),
+            ]),
+        )?;
+        let mut builder = Self {
+            validators,
+            sources,
+            variant: variant.to_owned(),
+            dataset_id: dataset_id(variant),
+            source,
+            function_build,
+            function_rows,
+            type_rows,
+            semantic_rows,
+            prototypes,
+            library_id: format!("library:native:{LIBRARY}:{VERSION}"),
+            compiler_id,
+            build_id,
+            flags,
+            sealer: Sealer::default(),
+            records: DOMAIN_TABLES
+                .iter()
+                .filter(|(domain, ..)| *domain != "provenance")
+                .map(|(domain, ..)| (*domain, Vec::new()))
+                .collect(),
+            legacy_aliases: BTreeMap::new(),
+        };
+        builder.add_base_evidence()?;
+        Ok(builder)
+    }
+
+    fn add_base_evidence(&mut self) -> Result<()> {
+        let pick = |from: &Value, keys: &[&str]| -> Result<Value> {
+            let mut picked = Map::new();
+            for key in keys {
+                picked.insert((*key).to_owned(), subscript(from, key)?.clone());
+            }
+            Ok(Value::Dict(picked))
+        };
+        let source = pick(
+            &self.source,
+            &[
+                "id",
+                "repository",
+                "commit",
+                "archive_sha256",
+                "archive_bytes",
+            ],
+        )?;
+        let toolchain = Value::table([
+            (
+                "image",
+                subscript(&self.function_build, "toolchain_image")?.clone(),
+            ),
+            (
+                "platform",
+                subscript(
+                    subscript(&self.sources.catalog, "toolchain")?,
+                    "function_toolchain_platform",
+                )?
+                .clone(),
+            ),
+            ("compiler", Value::str("gcc")),
+            ("compiler_version", Value::str("13.3.0")),
+        ]);
+        let license = read_bytes(&self.sources.root.join("licenses/zlib.LICENSE"))?;
+        let license = Value::table([
+            ("spdx", Value::str("Zlib")),
+            ("text_file", Value::str("licenses/zlib.LICENSE")),
+            ("sha256", Value::Str(sha256_hex(&license))),
+        ]);
+        let mut ids = BTreeSet::new();
+        for (kind, payload) in [
+            ("source-archive", source),
+            ("toolchain", toolchain),
+            ("license", license),
+        ] {
+            ids.insert(self.sealer.add_evidence(kind, &payload)?);
+        }
+        self.sealer.base_evidence_refs = ids.into_iter().collect();
+        Ok(())
+    }
+
+    fn envelope(
+        &self,
+        domain: &str,
+        record_kind: &str,
+        entity_id: &str,
+        refs: Refs<'_>,
+        payload: Value,
+    ) -> Value {
+        let mut applicability = base_applicability();
+        if let (Some(build), Value::Dict(fields)) = (refs.build, &mut applicability) {
+            fields.insert("build_refs".to_owned(), strings([build]));
+        }
+        let mut record = Value::table([
+            ("schema", Value::Str(format!("fission-kb/{domain}/2"))),
+            ("domain", Value::str(domain)),
+            ("record_kind", Value::str(record_kind)),
+            ("entity_id", Value::str(entity_id)),
+            ("record_id", Value::str(entity_id)),
+            ("dataset_id", Value::str(self.dataset_id.as_str())),
+            ("language", Value::str("c")),
+            ("applicability", applicability),
+            ("payload", payload),
+        ]);
+        if let Value::Dict(fields) = &mut record {
+            if refs.library {
+                let library = Value::str(self.library_id.as_str());
+                fields.insert("library_ref".to_owned(), library);
+            }
+            if let Some(legacy) = refs.legacy {
+                fields.insert("legacy_ids".to_owned(), strings([legacy]));
+            }
+        }
+        record
+    }
+
+    /// Seals a record and adds it to its domain.
+    #[allow(clippy::too_many_arguments)]
+    fn add(
+        &mut self,
+        domain: &'static str,
+        record_kind: &str,
+        entity_id: &str,
+        refs: Refs<'_>,
+        payload: Value,
+        extra_evidence: &[String],
+        derivation: Option<&str>,
+    ) -> Result<()> {
+        let record = self.envelope(domain, record_kind, entity_id, refs, payload);
+        let record = self
+            .sealer
+            .seal(self.validators, record, extra_evidence, derivation)?;
+        self.records.entry(domain).or_default().push(record);
+        Ok(())
+    }
+
+    fn build_symbols_and_functions(&mut self) -> Result<FunctionIds> {
+        let mut definitions: BTreeMap<String, Definition> = BTreeMap::new();
+        let mut instances: BTreeMap<String, Instance> = BTreeMap::new();
+        let mut symbols: BTreeMap<String, Symbol> = BTreeMap::new();
+        let mut implementations = Vec::new();
+        let mut ids = FunctionIds::default();
+
+        let rows = std::mem::take(&mut self.function_rows);
+        for (function_id, row) in sorted_by(&rows, "function_id")? {
+            let name = text_at(row, "symbol")?;
+            let object = text_at(row, "object")?;
+            let binding = subscript(row, "binding")?;
+            let local = *binding == Value::str("local");
+            let linkage_scope = if local { "local" } else { "exported" };
+            let scope = if local {
+                Value::table([
+                    ("library", Value::str(LIBRARY)),
+                    ("module", Value::str("object")),
+                    ("object", Value::str(object)),
+                    (
+                        "source",
+                        subscript(subscript(row, "source")?, "file")?.clone(),
+                    ),
+                ])
+            } else {
+                Value::table([
+                    ("library", Value::str(LIBRARY)),
+                    ("module", Value::str("external")),
+                ])
+            };
+            let mut params = Vec::new();
+            let mut identity_params = Vec::new();
+            let mut return_type = Value::str("unknown");
+            let mut variadic = false;
+            if let Some(prototype) = self.prototypes.get(function_id) {
+                for (parameter, ty) in &prototype.parameters {
+                    params.push(Value::table([
+                        ("name", parameter.clone()),
+                        ("type", ty.clone()),
+                    ]));
+                    // Names are display metadata: renaming a parameter does
+                    // not change what the function is.
+                    identity_params.push(Value::table([("type", ty.clone())]));
+                }
+                return_type = prototype.return_type.clone();
+                variadic = prototype.variadic;
+            }
+            let declaration = Value::table([
+                ("kind", Value::str("function")),
+                ("scope", scope.clone()),
+                ("name", Value::str(name)),
+                ("params", Value::List(identity_params)),
+                ("return_type", return_type.clone()),
+                ("variadic", Value::Bool(variadic)),
+                ("generic_params", Value::List(Vec::new())),
+                ("qualifiers", Value::List(Vec::new())),
+                ("attributes", Value::List(Vec::new())),
+            ]);
+            let fndef = identity::fndef_id(LIBRARY, VERSION, "c", IDENTITY_RULESET, &declaration)?;
+            let fninst =
+                identity::fninst_id(LIBRARY, VERSION, "c", &fndef, &Value::List(Vec::new()))?;
+            let symbol = identity::symbol_id(
+                LIBRARY,
+                VERSION,
+                "c-plain",
+                SymbolName {
+                    canonical_name: name,
+                    linkage_scope,
+                    tu_scope: local.then_some(object),
+                    enclosing_scope: None,
+                },
+            )?;
+            ids.instance.insert(function_id.to_owned(), fninst.clone());
+            ids.symbol.insert(function_id.to_owned(), symbol.clone());
+            let definition = definitions
+                .entry(fndef.clone())
+                .or_insert_with(|| Definition {
+                    qualified_name: name.to_owned(),
+                    params: Value::List(params),
+                    return_type,
+                    scope,
+                    ..Definition::default()
+                });
+            definition.symbol_refs.insert(symbol.clone());
+            definition.instance_refs.insert(fninst.clone());
+            instances
+                .entry(fninst.clone())
+                .or_insert_with(|| Instance {
+                    definition_ref: fndef.clone(),
+                    symbol_refs: BTreeSet::new(),
+                })
+                .symbol_refs
+                .insert(symbol.clone());
+            let entry = symbols.entry(symbol.clone()).or_insert_with(|| Symbol {
+                name: name.to_owned(),
+                linkage_scope,
+                definition_refs: BTreeSet::new(),
+                instance_refs: BTreeSet::new(),
+            });
+            entry.definition_refs.insert(fndef);
+            entry.instance_refs.insert(fninst.clone());
+
+            let code_sha256 = subscript(row, "code_sha256")?;
+            let normalized = subscript(row, "normalized_code_sha256")?;
+            let discriminator = Value::table([
+                ("object", Value::str(object)),
+                ("section", Value::str(".text")),
+                ("symbol", Value::str(name)),
+                ("binding", binding.clone()),
+                ("occurrence", Value::Int(0)),
+                ("code_sha256", code_sha256.clone()),
+                ("normalized_code_sha256", normalized.clone()),
+            ]);
+            let implementation = identity::fnimpl_id(
+                LIBRARY,
+                VERSION,
+                "c",
+                &fninst,
+                &self.build_id,
+                &discriminator,
+            )?;
+            self.legacy_aliases
+                .insert(function_id.to_owned(), implementation.clone());
+            let mut payload = Value::table([
+                ("instance_ref", Value::Str(fninst)),
+                ("symbol_ref", Value::Str(symbol)),
+                ("object", Value::str(object)),
+                ("binding", binding.clone()),
+                ("code_sha256", code_sha256.clone()),
+                ("normalized_code_sha256", normalized.clone()),
+            ]);
+            if let Value::Dict(fields) = &mut payload {
+                for field in [
+                    "address",
+                    "size",
+                    "normalized_code_sample",
+                    "relocation_count",
+                    "relocations",
+                    "source",
+                ] {
+                    fields.insert(field.to_owned(), subscript(row, field)?.clone());
+                }
+            }
+            let record = self.envelope(
+                "function",
+                "implementation",
+                &implementation,
+                Refs {
+                    library: true,
+                    build: Some(&self.build_id),
+                    legacy: Some(function_id),
+                },
+                payload,
+            );
+            implementations.push(self.sealer.seal(self.validators, record, &[], None)?);
+        }
+        self.function_rows = rows;
+
+        for (id, symbol) in &symbols {
+            let payload = Value::table([
+                ("scheme", Value::str("c-plain")),
+                ("canonical_name", Value::str(symbol.name.as_str())),
+                ("mangled", Value::str(symbol.name.as_str())),
+                ("linkage_scope", Value::str(symbol.linkage_scope)),
+                ("definition_refs", strings(&symbol.definition_refs)),
+                ("instance_refs", strings(&symbol.instance_refs)),
+            ]);
+            self.add("symbol", "symbol", id, LIBRARY_ONLY, payload, &[], None)?;
+        }
+        for (id, definition) in definitions {
+            let payload = Value::table([
+                ("qualified_name", Value::Str(definition.qualified_name)),
+                (
+                    "symbol_ref",
+                    Value::str(definition.symbol_refs.first().map_or("", String::as_str)),
+                ),
+                ("instance_refs", strings(&definition.instance_refs)),
+                ("params", definition.params),
+                ("return_type", definition.return_type),
+                ("scope", definition.scope),
+            ]);
+            self.add(
+                "function",
+                "definition",
+                &id,
+                LIBRARY_ONLY,
+                payload,
+                &[],
+                None,
+            )?;
+        }
+        for (id, instance) in &instances {
+            let payload = Value::table([
+                (
+                    "definition_ref",
+                    Value::str(instance.definition_ref.as_str()),
+                ),
+                (
+                    "symbol_ref",
+                    Value::str(instance.symbol_refs.first().map_or("", String::as_str)),
+                ),
+                ("instance_ref", Value::str(id.as_str())),
+            ]);
+            self.add("function", "instance", id, LIBRARY_ONLY, payload, &[], None)?;
+        }
+        self.records
+            .entry("function")
+            .or_default()
+            .extend(implementations);
+        Ok(ids)
+    }
+
+    /// Returns the v2 type of each v1 type id.
+    fn build_types(&mut self, functions: &FunctionIds) -> Result<BTreeMap<String, String>> {
+        let mut structural: BTreeMap<String, Structural> = BTreeMap::new();
+        let mut layouts = Vec::new();
+        let mut legacy_types = BTreeMap::new();
+        let rows = std::mem::take(&mut self.type_rows);
+        for (legacy_id, row) in sorted_by(&rows, "type_id")? {
+            let kind = subscript(row, "kind")?;
+            let prototype = *kind == Value::str("prototype");
+            let qualified_name = subscript(row, "qualified_name")?;
+            let structural_sha256 = subscript(row, "structural_sha256")?;
+            let declaration = Value::table([
+                (
+                    "kind",
+                    Value::str(if prototype { "prototype" } else { "type" }),
+                ),
+                ("language_kind", kind.clone()),
+                ("qualified_name", qualified_name.clone()),
+                ("structural_sha256", structural_sha256.clone()),
+            ]);
+            let type_id =
+                identity::typedef_id(LIBRARY, VERSION, "c", IDENTITY_RULESET, &declaration)?;
+            let associated = mapped(
+                &row.items_of("associated_function_ids")?,
+                &functions.instance,
+            );
+            let entry = match structural.entry(type_id.clone()) {
+                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+                std::collections::btree_map::Entry::Vacant(entry) => entry.insert(Structural {
+                    kind: kind.clone(),
+                    qualified_name: qualified_name.clone(),
+                    structural_sha256: structural_sha256.clone(),
+                    associated_instance_refs: BTreeSet::new(),
+                    source: row.get("source")?.clone(),
+                }),
+            };
+            entry
+                .associated_instance_refs
+                .extend(associated.into_iter().cloned());
+            let layout_id = identity::typelayout_id(
+                LIBRARY,
+                VERSION,
+                "c",
+                &type_id,
+                &self.build_id,
+                &target(),
+                LAYOUT_RULESET,
+            )?;
+            let mut payload = Value::table([
+                ("type_ref", Value::str(type_id.as_str())),
+                ("names", Value::List(vec![qualified_name.clone()])),
+                ("symbol_refs", Value::List(Vec::new())),
+                ("typelayout_refs", strings([&layout_id])),
+                ("layout", subscript(row, "layout")?.clone()),
+                ("layout_sha256", subscript(row, "layout_sha256")?.clone()),
+                ("structural_sha256", structural_sha256.clone()),
+                ("source", row.get("source")?.clone()),
+                ("objects", list_or_empty(row, "objects")?),
+            ]);
+            if let Value::Dict(fields) = &mut payload {
+                let mut set = |key: &str, value: Value| {
+                    fields.insert(key.to_owned(), value);
+                };
+                if prototype {
+                    set("parameters", list_or_empty(row, "parameters")?);
+                    set("return_type", row.get("return_type")?.clone());
+                    set(
+                        "return_type_canonical",
+                        row.get("return_type_canonical")?.clone(),
+                    );
+                    let variadic = row.entry("variadic")?.cloned();
+                    set("variadic", variadic.unwrap_or(Value::Bool(false)));
+                } else {
+                    set("fields", list_or_empty(row, "fields")?);
+                    set("enumerators", list_or_empty(row, "enumerators")?);
+                    set("underlying_type", row.get("underlying_type")?.clone());
+                    set(
+                        "underlying_type_canonical",
+                        row.get("underlying_type_canonical")?.clone(),
+                    );
+                }
+            }
+            self.legacy_aliases
+                .insert(legacy_id.to_owned(), layout_id.clone());
+            legacy_types.insert(legacy_id.to_owned(), type_id);
+            let record = self.envelope(
+                "type",
+                "layout",
+                &layout_id,
+                Refs {
+                    library: true,
+                    build: Some(&self.build_id),
+                    legacy: Some(legacy_id),
+                },
+                payload,
+            );
+            layouts.push(self.sealer.seal(self.validators, record, &[], None)?);
+        }
+        self.type_rows = rows;
+
+        for (type_id, info) in structural {
+            let payload = Value::table([
+                ("kind", info.kind),
+                ("qualified_name", info.qualified_name.clone()),
+                ("names", Value::List(vec![info.qualified_name])),
+                ("symbol_refs", Value::List(Vec::new())),
+                ("typelayout_refs", Value::List(Vec::new())),
+                ("structural_sha256", info.structural_sha256),
+                (
+                    "associated_instance_refs",
+                    strings(&info.associated_instance_refs),
+                ),
+                ("source", info.source),
+            ]);
+            self.add(
+                "type",
+                "structural",
+                &type_id,
+                LIBRARY_ONLY,
+                payload,
+                &[],
+                None,
+            )?;
+        }
+        self.records.entry("type").or_default().extend(layouts);
+        Ok(legacy_types)
+    }
+
+    fn build_semantic(
+        &mut self,
+        functions: &FunctionIds,
+        legacy_types: &BTreeMap<String, String>,
+    ) -> Result<()> {
+        const CITATION: [&str; 5] = ["source", "file", "line_start", "line_end", "sha256"];
+        let mut citations: BTreeMap<String, String> = BTreeMap::new();
+        let empty = Value::Dict(Map::new());
+        let rows = std::mem::take(&mut self.semantic_rows);
+        for (semantic_id, row) in sorted_by(&rows, "semantic_id")? {
+            let mut facts = Vec::new();
+            let mut cited = BTreeSet::new();
+            for fact in row.items_of("facts")? {
+                let mut copy: Map = fact
+                    .as_map()?
+                    .iter()
+                    .filter(|(key, _)| {
+                        !["verification", "analysis_use", "fact_sha256"].contains(&key.as_str())
+                    })
+                    .map(|(key, value)| (key.clone(), value.clone()))
+                    .collect();
+                copy.insert("id".to_owned(), subscript(&fact, "fact_id")?.clone());
+                // Each fact has its own claim, bound to the entity and the
+                // applicability of its record.
+                let applicability = base_applicability();
+                let claim = fact_claim_sha256(
+                    &Value::Dict(copy.clone()),
+                    &Value::str(semantic_id),
+                    &applicability,
+                )?;
+                let trust =
+                    Sealer::empty_trust(self.validators, &claim, "ai_assisted", &applicability)?;
+                copy.insert("trust".to_owned(), trust);
+                copy.insert("claim_sha256".to_owned(), Value::Str(claim));
+                facts.push(Value::Dict(copy));
+                for citation in fact.items_of("evidence")? {
+                    let mut payload = Map::new();
+                    for key in CITATION {
+                        payload.insert(key.to_owned(), citation.get(key)?.clone());
+                    }
+                    let payload = Value::Dict(payload);
+                    let key = canonical_json(&payload)?;
+                    let id = match citations.get(&key) {
+                        Some(id) => id.clone(),
+                        None => {
+                            let id = self.sealer.add_evidence("source-citation", &payload)?;
+                            citations.insert(key, id.clone());
+                            id
+                        }
+                    };
+                    cited.insert(id);
+                }
+            }
+            let references = row.entry("references")?.unwrap_or(&empty);
+            let function_ids = references.items_of("function_ids")?;
+            let prototype_ids = references.items_of("prototype_ids")?;
+            let payload = Value::table([
+                ("symbol", subscript(row, "symbol")?.clone()),
+                ("category", row.get("category")?.clone()),
+                ("facts", Value::List(facts)),
+                ("legacy_semantic_id", Value::str(semantic_id)),
+                ("resolution", references.get("resolution")?.clone()),
+                (
+                    "unresolved_reason",
+                    references.get("unresolved_reason")?.clone(),
+                ),
+                (
+                    "instance_refs",
+                    strings(mapped(&function_ids, &functions.instance)),
+                ),
+                (
+                    "symbol_refs",
+                    strings(mapped(&function_ids, &functions.symbol)),
+                ),
+                ("type_refs", strings(mapped(&prototype_ids, legacy_types))),
+            ]);
+            let cited: Vec<String> = cited.into_iter().collect();
+            self.add(
+                "semantic",
+                "record",
+                semantic_id,
+                LIBRARY_ONLY,
+                payload,
+                &cited,
+                None,
+            )?;
+        }
+        self.semantic_rows = rows;
+        Ok(())
+    }
+
+    fn build_library_compiler(&mut self) -> Result<()> {
+        let distinct = |rows: &[Value], key: &str| -> Result<BTreeSet<String>> {
+            rows.iter()
+                .map(|row| text_at(row, key).map(str::to_owned))
+                .collect()
+        };
+        let objects = distinct(&self.function_rows, "object")?;
+        let public_api = distinct(&self.semantic_rows, "symbol")?;
+        let library = Value::table([
+            ("name", Value::str(LIBRARY)),
+            ("version", Value::str(VERSION)),
+            ("license", Value::str("Zlib")),
+            ("upstream", subscript(&self.source, "repository")?.clone()),
+            ("source_commit", subscript(&self.source, "commit")?.clone()),
+            ("components", strings(&objects)),
+            ("public_api_symbols", strings(&public_api)),
+        ]);
+        let library_id = self.library_id.clone();
+        let none = Refs::default();
+        self.add("library", "package", &library_id, none, library, &[], None)?;
+
+        let compiler = Value::table([
+            ("family", Value::str("gcc")),
+            (
+                "descriptor",
+                Value::table([
+                    ("version", Value::str("13.3.0")),
+                    ("vendor", Value::str("gnu")),
+                    ("target", Value::str("x86_64-linux-gnu")),
+                    ("frontend", Value::str("gcc")),
+                ]),
+            ),
+        ]);
+        let compiler_id = self.compiler_id.clone();
+        self.add(
+            "compiler",
+            "compiler",
+            &compiler_id,
+            none,
+            compiler,
+            &[],
+            None,
+        )?;
+        let build = self.build_payload(&self.flags, None)?;
+        let build_id = self.build_id.clone();
+        self.add(
+            "compiler",
+            "build",
+            &build_id,
+            LIBRARY_ONLY,
+            build,
+            &[],
+            None,
+        )
+    }
+
+    /// The payload of a build record; a runtime fixture adds what it compiled.
+    fn build_payload(
+        &self,
+        flags: &Value,
+        fixture: Option<(&Value, &Value, &str)>,
+    ) -> Result<Value> {
+        let mut payload = Value::table([
+            ("compiler_ref", Value::str(self.compiler_id.as_str())),
+            ("flags", flags.clone()),
+            ("optimization", Value::str(self.variant.as_str())),
+            ("target", target()),
+            ("abi", Value::str("sysv")),
+            (
+                "source_archive_sha256",
+                subscript(&self.source, "archive_sha256")?.clone(),
+            ),
+            (
+                "toolchain_image",
+                subscript(&self.function_build, "toolchain_image")?.clone(),
+            ),
+            ("build_role", Value::str("library")),
+        ]);
+        if let (Some((fixture_flags, fixture, digest)), Value::Dict(fields)) =
+            (fixture, &mut payload)
+        {
+            fields.insert("fixture_flags".to_owned(), fixture_flags.clone());
+            fields.insert("fixture".to_owned(), fixture.clone());
+            fields.insert("fixture_sha256".to_owned(), Value::str(digest));
+            fields.insert("build_role".to_owned(), Value::str("runtime-fixture"));
+        }
+        Ok(payload)
+    }
+
+    fn build_runtime(&mut self) -> Result<()> {
+        let (raw_bytes, raw) = self.sources.json(&format!(
+            "fixtures/phase1/observations/zlib_compress_roundtrip.{}.raw.json",
+            self.variant
+        ))?;
+        let raw_sha = sha256_hex(&raw_bytes);
+        let fixture = subscript(&raw, "fixture")?;
+        let fixture_digest = sha256_hex(&read_bytes(&self.sources.root.join(fixture.as_str()?))?);
+        let environment_digest = jcs_sha256(&Value::table([
+            ("environment", subscript(&raw, "environment")?.clone()),
+            ("toolchain", subscript(&raw, "toolchain")?.clone()),
+        ]))?;
+        let zlib_flags = list_at(subscript(&raw, "zlib")?, "flags")?;
+        let fixture_flags = list_at(subscript(&raw, "fixture_compile")?, "flags")?;
+        let payload = self.build_payload(
+            &zlib_flags,
+            Some((&fixture_flags, fixture, &fixture_digest)),
+        )?;
+        // The build spec is the payload of the build record.
+        let build_id = identity::build_id(LIBRARY, VERSION, &payload)?;
+        self.add(
+            "compiler",
+            "build",
+            &build_id,
+            LIBRARY_ONLY,
+            payload,
+            &[],
+            None,
+        )?;
+
+        let scenario = subscript(&raw, "scenario")?;
+        let plan_id = identity::runtime_id(
+            LIBRARY,
+            VERSION,
+            scenario.as_str()?,
+            Plan {
+                contract_id: RUNTIME_CONTRACT,
+                build_ref: &build_id,
+                fixture_digest: &fixture_digest,
+                environment_digest: &environment_digest,
+                planned_attempt_index: 0,
+            },
+        )?;
+        let observation_id = identity::observation_id(LIBRARY, VERSION, &raw_sha)?;
+        let exit_code = subscript(&raw, "exit_code")?;
+        let stdout = subscript(&raw, "stdout")?;
+        let evidence = self.sealer.add_evidence(
+            "runtime-raw-observation",
+            &Value::table([
+                (
+                    "path",
+                    Value::str("fixtures/phase1/observations/zlib_compress_roundtrip.raw.json"),
+                ),
+                ("sha256", Value::str(raw_sha.as_str())),
+                ("scenario", scenario.clone()),
+                ("exit_code", exit_code.clone()),
+                ("stdout", stdout.clone()),
+            ]),
+        )?;
+        let evidence = [evidence];
+        let refs = Refs {
+            library: true,
+            build: Some(&build_id),
+            legacy: None,
+        };
+        let plan = Value::table([
+            ("scenario_id", scenario.clone()),
+            ("contract_id", Value::str(RUNTIME_CONTRACT)),
+            ("fixture_sha256", Value::str(fixture_digest.as_str())),
+            (
+                "environment_sha256",
+                Value::str(environment_digest.as_str()),
+            ),
+        ]);
+        self.add("runtime", "plan", &plan_id, refs, plan, &evidence, None)?;
+        if *exit_code != Value::Int(0) || stdout.as_str()?.trim_matches(is_space) != RUNTIME_STDOUT
+        {
+            return Err(invalid(
+                "captured runtime observation does not satisfy its contract",
+            ));
+        }
+        let observation = Value::table([
+            ("scenario_id", scenario.clone()),
+            ("contract_id", Value::str(RUNTIME_CONTRACT)),
+            ("observation_ordinal", Value::Int(1)),
+            ("raw_observation_sha256", Value::Str(raw_sha)),
+            (
+                "raw_observation_path",
+                Value::Str(format!(
+                    "fixtures/phase1/observations/zlib_compress_roundtrip.{}.raw.json",
+                    self.variant
+                )),
+            ),
+            ("plan_ref", Value::Str(plan_id)),
+            ("exit_code", exit_code.clone()),
+            ("stdout", stdout.clone()),
+            ("contract_result", Value::str("pass")),
+        ]);
+        self.add(
+            "runtime",
+            "observation",
+            &observation_id,
+            refs,
+            observation,
+            &evidence,
+            Some("measured"),
+        )
+    }
+
+    fn build_pattern(&mut self) -> Result<()> {
+        let path = "fixtures/phase1/pattern/pattern_fixture.raw.json";
+        let (bytes, raw) = self.sources.json(path)?;
+        let functions = subscript(&raw, "functions")?;
+        let positive = subscript(functions, "phase1_pattern_target")?;
+        let negative = subscript(functions, "phase1_pattern_negative")?;
+        let positive_hex = text_at(positive, "bytes_hex")?;
+        let negative_hex = text_at(negative, "bytes_hex")?;
+        let positive_bytes = hex_bytes(positive_hex)?;
+        hex_bytes(negative_hex)?;
+        let prefix: String = positive_bytes
+            .iter()
+            .take(4)
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        if !positive_hex.starts_with(&prefix) || negative_hex.contains(&prefix) {
+            return Err(invalid(
+                "pattern fixture evidence does not support positive/negative validation",
+            ));
+        }
+        let positive_sha = subscript(positive, "sha256")?;
+        let negative_sha = subscript(negative, "sha256")?;
+        let evidence = self.sealer.add_evidence(
+            "pattern-fixture",
+            &Value::table([
+                ("path", Value::str(path)),
+                ("sha256", Value::Str(sha256_hex(&bytes))),
+                ("fixture_sha256", subscript(&raw, "fixture_sha256")?.clone()),
+                ("positive_sha256", positive_sha.clone()),
+                ("negative_sha256", negative_sha.clone()),
+                ("compiler", subscript(&raw, "compiler")?.clone()),
+            ]),
+        )?;
+        let payload = Value::table([
+            ("pattern_kind", Value::str("function-start")),
+            ("pattern_name", Value::str("phase1-pattern-target-prefix")),
+            ("pattern_hex", Value::Str(prefix)),
+            ("positive_function", Value::str("phase1_pattern_target")),
+            ("negative_function", Value::str("phase1_pattern_negative")),
+            ("positive_bytes_sha256", positive_sha.clone()),
+            ("negative_bytes_sha256", negative_sha.clone()),
+            ("positive_match", Value::Bool(true)),
+            ("negative_match", Value::Bool(false)),
+            ("targets", Value::List(Vec::new())),
+        ]);
+        self.add(
+            "pattern",
+            "rule",
+            "pattern:c:function-start:phase1-pattern-target",
+            Refs::default(),
+            payload,
+            &[evidence],
+            None,
+        )?;
+        self.build_toolchain_pattern()
+    }
+
+    /// A metadata-tier rule: the `.comment` string of the pinned toolchain.
+    fn build_toolchain_pattern(&mut self) -> Result<()> {
+        let path = "fixtures/phase1/pattern/toolchain_comment.raw.json";
+        let (bytes, raw) = self.sources.json(path)?;
+        let positives = subscript(&raw, "positive")?.as_map()?;
+        let mut levels: Vec<&str> = positives.keys().map(String::as_str).collect();
+        levels.sort_unstable();
+        if levels != VARIANTS {
+            return Err(invalid(
+                "toolchain fixture must cover every pinned optimization level",
+            ));
+        }
+        let mut digests = BTreeSet::new();
+        let mut artifacts = Vec::new();
+        for variant in positives.values() {
+            let comment = hex_bytes(text_at(variant, "comment_hex")?)?;
+            let first = comment.split(|byte| *byte == 0).next().unwrap_or_default();
+            if first != COMMENT_NEEDLE.as_bytes()
+                || !subscript(variant, "comment_strings")?.contains(&Value::str(COMMENT_NEEDLE))?
+            {
+                return Err(invalid(
+                    "toolchain fixture does not carry the pinned .comment string",
+                ));
+            }
+        }
+        let negative = subscript(&raw, "negative")?;
+        if *subscript(negative, "comment_present")? != Value::Bool(false) {
+            return Err(invalid(
+                "toolchain fixture negative must lack a .comment section",
+            ));
+        }
+        for variant in positives.values() {
+            digests.insert(text_at(variant, "comment_sha256")?.to_owned());
+            artifacts.push(text_at(variant, "artifact")?.to_owned());
+        }
+        artifacts.sort_unstable();
+        let negative_artifact = subscript(negative, "artifact")?;
+        let evidence = self.sealer.add_evidence(
+            "pattern-fixture",
+            &Value::table([
+                ("path", Value::str(path)),
+                ("sha256", Value::Str(sha256_hex(&bytes))),
+                ("section", subscript(&raw, "section")?.clone()),
+                ("positive_comment_sha256", strings(&digests)),
+                ("negative_artifact", negative_artifact.clone()),
+                ("compiler", subscript(&raw, "compiler")?.clone()),
+            ]),
+        )?;
+        let payload = Value::table([
+            ("pattern_kind", Value::str("toolchain-metadata")),
+            ("pattern_name", Value::str("gcc-13.3.0-elf-comment")),
+            ("tier", Value::str("metadata")),
+            ("binary_format", Value::str("elf")),
+            ("section", Value::str(".comment")),
+            (
+                "match",
+                Value::table([
+                    ("kind", Value::str("substring")),
+                    ("text", Value::str(COMMENT_NEEDLE)),
+                ]),
+            ),
+            ("positive_artifacts", strings(&artifacts)),
+            ("negative_artifact", negative_artifact.clone()),
+            ("positive_match", Value::Bool(true)),
+            ("negative_match", Value::Bool(false)),
+            ("targets", strings([&self.compiler_id])),
+        ]);
+        self.add(
+            "pattern",
+            "rule",
+            "pattern:c:toolchain-metadata:gcc-13.3.0-elf-comment",
+            Refs::default(),
+            payload,
+            &[evidence],
+            None,
+        )
+    }
+
+    /// The rows of every domain, in the order of their tables.
+    fn domain_rows(&self) -> Result<Vec<DomainRows>> {
+        DOMAIN_TABLES
+            .into_iter()
+            .map(|(domain, kind, file)| {
+                let rows = if domain == "provenance" {
+                    self.sealer.provenance_rows()?
+                } else {
+                    let records = self.records.get(domain).map_or(&[][..], Vec::as_slice);
+                    by_entity(records.iter())?
+                };
+                Ok((domain, kind, file, rows))
+            })
+            .collect()
+    }
+
+    /// A checked FPK2 table of `rows`.
+    fn table(&self, kind: u16, rows: &[Value]) -> Result<Vec<u8>> {
+        let registry = &self.validators.registry;
+        let spec = registry
+            .get(&kind)
+            .ok_or_else(|| Error::missing(&Value::Int(i128::from(kind))))?;
+        let extractors = extractors_for_kind(i128::from(kind))?;
+        let packed = rows
+            .iter()
+            .map(|row| index_row(&extractors, canonical_json(row)?))
+            .collect::<Result<Vec<_>>>()?;
+        let table = pack_fpk2(kind, &packed, &spec.index_specs(), BLOCK_TARGET)?;
+        let reader = validate_fpk2_semantics(&table, kind, &extractors, registry)?;
+        if reader.info().record_count != rows.len() as u64 {
+            return Err(invalid(format!("row count mismatch for kind {kind}")));
+        }
+        Ok(table)
+    }
+
+    fn build(mut self, out_root: &Path) -> Result<Value> {
+        self.build_library_compiler()?;
+        let functions = self.build_symbols_and_functions()?;
+        let legacy_types = self.build_types(&functions)?;
+        self.build_semantic(&functions, &legacy_types)?;
+        self.build_runtime()?;
+        self.build_pattern()?;
+
+        let all_records = by_entity(self.records.values().flatten())?;
+        let known = KnownIds {
+            evidence: self.sealer.evidence_ids.clone(),
+            attestations: self.sealer.attestations.keys().cloned().collect(),
+            ..KnownIds::default()
+        };
+        validate_reference_closure(&all_records, &known)?;
+
+        // The aliases are kept in legacy id order.
+        let compatibility: Vec<Value> = self
+            .legacy_aliases
+            .iter()
+            .map(|(legacy_id, target_ref)| alias_row(legacy_id, target_ref, &self.dataset_id))
+            .collect();
+        validate_legacy_aliases(&compatibility, &all_records)?;
+
+        std::fs::create_dir_all(out_root).map_err(|error| Error::os(&error, out_root))?;
+        let mut domains = Map::new();
+        for (domain, kind, file, rows) in self.domain_rows()? {
+            let table = self.table(kind, &rows)?;
+            let entry = write_table(out_root, kind, file, &rows, &table)?;
+            domains.insert(domain.to_owned(), entry);
+        }
+        let table = self.table(COMPATIBILITY_KIND, &compatibility)?;
+        let compatibility = write_table(
+            out_root,
+            COMPATIBILITY_KIND,
+            COMPATIBILITY_FILE,
+            &compatibility,
+            &table,
+        )?;
+        let manifest = Value::table([
+            ("schema", Value::str("fission-kb/phase1-dataset/1")),
+            ("dataset_id", Value::str(self.dataset_id.as_str())),
+            (
+                "library",
+                Value::table([
+                    ("name", Value::str(LIBRARY)),
+                    ("version", Value::str(VERSION)),
+                    ("license", Value::str("Zlib")),
+                ]),
+            ),
+            ("target", target()),
+            (
+                "compiler",
+                Value::table([
+                    ("family", Value::str("gcc")),
+                    ("version", Value::str("13.3.0")),
+                ]),
+            ),
+            ("optimization", Value::str(self.variant.as_str())),
+            ("rulesets", rulesets()),
+            ("domains", Value::Dict(domains)),
+            ("compatibility", compatibility),
+        ]);
+        write_manifest(&out_root.join("dataset.json"), &manifest)?;
+        Ok(manifest)
+    }
+}
+
+/// The records by entity id.
+fn by_entity<'a>(records: impl Iterator<Item = &'a Value>) -> Result<Vec<Value>> {
+    let mut sorted = records
+        .map(|record| Ok((text_at(record, "entity_id")?, record)))
+        .collect::<Result<Vec<_>>>()?;
+    sorted.sort_by_key(|(id, _)| *id);
+    Ok(sorted
+        .into_iter()
+        .map(|(_, record)| record.clone())
+        .collect())
+}
+
+/// A row of the compatibility table: the v2 entity of a v1 id in a dataset.
+pub fn alias_row(legacy_id: &str, target_ref: &str, dataset_id: &str) -> Value {
+    let namespace = legacy_id.split(':').next().unwrap_or_default();
+    Value::table([
+        ("legacy_id", Value::str(legacy_id)),
+        ("target_ref", Value::str(target_ref)),
+        ("dataset_id", Value::str(dataset_id)),
+        ("namespace", Value::str(namespace)),
+    ])
+}
+
+/// The manifest entry of a table and its JSONL file.
+pub fn table_entry(
+    kind: u16,
+    file: &str,
+    record_count: usize,
+    jsonl_sha256: &str,
+    fpk_sha256: &str,
+) -> Value {
+    Value::table([
+        ("kind", Value::Int(i128::from(kind))),
+        ("format", Value::str("fpk2")),
+        ("container", Value::str(file)),
+        ("jsonl", Value::Str(format!("{file}.jsonl"))),
+        ("fpk", Value::Str(format!("{file}.fpk"))),
+        ("record_count", Value::Int(record_count as i128)),
+        ("jsonl_sha256", Value::str(jsonl_sha256)),
+        ("fpk_sha256", Value::str(fpk_sha256)),
+    ])
+}
+
+fn write_table(
+    out_root: &Path,
+    kind: u16,
+    file: &str,
+    rows: &[Value],
+    table: &[u8],
+) -> Result<Value> {
+    let mut jsonl = Vec::new();
+    for row in rows {
+        jsonl.extend_from_slice(canonical_json(row)?.as_bytes());
+        jsonl.push(b'\n');
+    }
+    for (extension, data) in [("jsonl", jsonl.as_slice()), ("fpk", table)] {
+        let path = out_root.join(format!("{file}.{extension}"));
+        std::fs::write(&path, data).map_err(|error| Error::os(&error, &path))?;
+    }
+    Ok(table_entry(
+        kind,
+        file,
+        rows.len(),
+        &sha256_hex(&jsonl),
+        &sha256_hex(table),
+    ))
+}
+
+/// Writes a manifest as the datasets hold it and returns its bytes.
+pub fn write_manifest(path: &Path, manifest: &Value) -> Result<Vec<u8>> {
+    let data = (crate::json::indented(manifest)? + "\n").into_bytes();
+    std::fs::write(path, &data).map_err(|error| Error::os(&error, path))?;
+    Ok(data)
+}
+
+/// Builds one optimization variant from the repository at `root` into
+/// `out_root` and returns its manifest.
+pub fn build_zlib(root: &Path, out_root: &Path, variant: &str) -> Result<Value> {
+    let validators = Validators::load(root)?;
+    Builder::new(&validators, root, variant)?.build(out_root)
+}
+
+/// What the command line reports about a built dataset.
+pub fn summary(manifest: &Value, out_root: &Path) -> Result<String> {
+    let counts = subscript(manifest, "domains")?
+        .as_map()?
+        .iter()
+        .map(|(name, info)| Ok(format!("{name}={}", subscript(info, "record_count")?)))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(format!(
+        "wrote {} to {}: {}",
+        subscript(manifest, "dataset_id")?,
+        out_root.display(),
+        counts.join(", ")
+    ))
+}

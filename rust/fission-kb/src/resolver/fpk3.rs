@@ -653,7 +653,7 @@ impl Fpk3Backend {
 /// The sample of `code` under a mask of ascending, disjoint `(start, len)`
 /// intervals (spec section 10.2): eight evenly spaced bytes among those
 /// outside the mask, or all of them and zeros if there are fewer.
-pub(crate) fn code_sample(code: &[u8], mask: &[(u32, u32)]) -> [u8; 8] {
+pub fn code_sample(code: &[u8], mask: &[(u32, u32)]) -> [u8; 8] {
     let masked: usize = mask.iter().map(|(_, len)| *len as usize).sum();
     let kept = code.len().saturating_sub(masked);
     let mut sample = [0; 8];

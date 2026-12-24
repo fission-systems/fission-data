@@ -70,12 +70,12 @@ The evaluate workflow runs it in its own `typedb-accuracy` job and uploads
 reference reader (`rust/fission-kb`): cold `KnowledgeResolver::open` time and
 its phase breakdown, peak RSS, live heap after open, on-disk bytes per domain
 (JSONL vs FPK2) and warm query latency. Synthetic generations at larger sizes
-come from `tools/build_scale_generation.py`, which writes to the gitignored
+come from `cargo xtask build-scale-generation`, which writes to the gitignored
 `target/fkb-scale/` directory. Method, commands and results are in
 [`docs/FKB_PERFORMANCE_BASELINE.md`](../docs/FKB_PERFORMANCE_BASELINE.md).
 
 ```sh
-python3 tools/build_scale_generation.py --impls 10000
+cargo xtask build-scale-generation --impls 10000
 python3 benchmarks/fkb_read_path.py \
   --dataset zlib=datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0 \
   --dataset 10k=target/fkb-scale/impls-10000-seed-1-block-4096

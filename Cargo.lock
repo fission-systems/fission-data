@@ -240,10 +240,12 @@ name = "fission-data"
 version = "0.1.0"
 dependencies = [
  "caseless",
+ "fission-kb",
  "flate2",
  "indexmap",
  "libz-sys",
  "regex",
+ "serde_json",
  "sha2",
  "tar",
  "tempfile",

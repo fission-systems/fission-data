@@ -36,7 +36,7 @@ writer loaded all of it. Two changes make these images possible:
   strings in memory, and record text in a scratch file. Its images are byte for
   byte those of the old writer, for zlib and for the 10k generation.
 - **The `scale_image` example feeds it copies of the zlib generation**, made by
-  the rules of `tools/build_scale_generation.py`. At 10k, all 41,968 records
+  the rules of `cargo xtask build-scale-generation`. At 10k, all 41,968 records
   equal the ones of that script, except that digests of whole records are
   derived instead of recomputed. The images have the same size.
 

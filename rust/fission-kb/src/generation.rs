@@ -84,7 +84,7 @@ fn canonical_lines(bytes: &[u8], label: &str) -> Result<Vec<Value>> {
 }
 
 impl GenerationReader {
-    /// Load and validate a generation directory produced by `tools/build_generation.py`.
+    /// Load and validate a generation directory produced by `cargo xtask build-generation`.
     pub fn load(directory: &Path) -> Result<Self> {
         let manifest_bytes = std::fs::read(directory.join("generation.json"))?;
         let manifest_sha256 = sha256_hex(&manifest_bytes);

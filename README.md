@@ -92,9 +92,9 @@ catalog/licenses.toml                        license records referenced by prove
 catalog/sources.toml                         pinned upstream sources and build toolchains
 licenses/                                    upstream license texts
 schemas/                                     public JSON Schemas for catalogs and records
-rust/fission-data/                           data tooling: catalog, dataset and policy validation
-xtask/                                       repository automation (`cargo xtask validate`)
-tools/                                       builders, catalog generator, source fetcher
+rust/fission-data/                           data tooling: validation, FKB v2 rules and builders
+xtask/                                       repository automation (`cargo xtask`)
+tools/                                       v1 dataset builders, catalog generator, source fetcher
 scripts/functiondb-build.sh                  builds FunctionDB in the pinned container
 scripts/typedb-build.sh                      builds TypeDB in the pinned container
 tests/                                       builder tests
@@ -107,9 +107,9 @@ Each `.fpk` carries a SHA-256 of its payload in its header;
 
 ## Validate
 
-Validation needs the Rust toolchain pinned in `rust-toolchain.toml`. The
-builders and their tests need Python 3.11+ (standard library only; no
-third-party packages).
+Validation and the FKB v2 builders need the Rust toolchain pinned in
+`rust-toolchain.toml`. The v1 dataset builders and their tests need Python 3.11+
+(standard library only; no third-party packages).
 
 ```sh
 cargo xtask validate                   # catalogs, native datasets, FPK digests, schemas
@@ -120,8 +120,10 @@ python3 tools/schema_check.py          # catalog TOML vs public JSON Schemas
 python3 -m unittest discover -s tests -v
 ```
 
-The unit tests also cover the FKB v2 datasets under `datasets/fkb/`. The Rust
-reader is checked against the same committed tables:
+The Rust tests also cover the FKB v2 datasets under `datasets/fkb/`, which
+`cargo xtask build-zlib` and `cargo xtask build-generation` rebuild (see
+[`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)). The Rust reader is checked
+against the same committed tables:
 
 ```sh
 cd rust/fission-kb

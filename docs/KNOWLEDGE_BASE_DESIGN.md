@@ -1107,7 +1107,7 @@ container formats and named indexes:
 | 20 | FunctionDB | existing | symbol | `primary`, `code_sha256`, `normalized_code_sha256`, `size`, `symbol`, `build_ref`, `instance_ref` | FPK1 v1 tables stay valid; v2 uses FPK2 |
 | 21 | TypeDB | existing | `type_id` | `primary` (structural `typedef`/`typeinst`), `typelayout` by type/build, `name`, `symbol` | structural and layout records separated |
 | 22 | SemanticDB | existing | semantic record/fact keys | `entity`, `fact`, `predicate`, trust scope | fact-level trust filtering |
-| 23 | SymbolDB | proposed | n/a | `primary`, `mangled`, `definition`, `instance`, scope | assign after Fission kind audit |
+| 23 | SymbolDB | proposed | n/a | `primary`, `mangled`, `definition`, `instance`, scope | reserved for FKB ([audit](FPK_KINDS.md)) |
 | 24 | LibraryDB | proposed | n/a | `primary`, `name_version`, `component` | |
 | 25 | CompilerDB | proposed | n/a | `primary`, `compiler`, `build`, `library` | |
 | 26 | ProvenanceDB | proposed | n/a | `evidence`, `attestation`, `claim_target` | runtime archive carries trust material needed by consumers |
@@ -1115,9 +1115,10 @@ container formats and named indexes:
 | 28 | PatternDB | proposed | n/a | `primary`, `kind`, `target` | candidate retrieval only |
 | 29 | Compatibility aliases | proposed | n/a | `legacy_id` -> v2 entity (dataset-scoped) | separate table, not embedded in manifest |
 
-Kinds 23–29 are provisional until the Fission repository-wide kind namespace
-audit is completed and recorded; the audit result is frozen in the registry
-before any table ships. Kind numbers are never reused or reassigned. The
+The Fission repository-wide kind namespace audit is recorded in
+[`FPK_KINDS.md`](FPK_KINDS.md): kinds 23–29 are unused outside FKB and reserved
+for it. The registry still marks them `proposed`, which has to change before
+any table ships. Kind numbers are never reused or reassigned. The
 registry records kind, domain, allowed container format versions, schema
 version, named indexes with key type/order/encoding, supported compression,
 whether the table is required in the runtime archive and the consumer minimum

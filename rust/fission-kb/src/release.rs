@@ -11,8 +11,9 @@
 //! manifest, then `SHA256SUMS` and the attestation.
 //!
 //! Parsing is strict: the canonical JSON profile (no duplicate keys, no
-//! floating-point numbers), a known schema, exactly the fields of that schema,
-//! and checked values. A new field needs a new schema version.
+//! floating-point numbers), a known schema, exactly the fields of that schema
+//! written in its shapes, and checked values. A new field needs a new schema
+//! version.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -223,7 +224,7 @@ pub fn validate_member_path(path: &str) -> Result<()> {
 }
 
 /// Parse a manifest whose `schema` field must be `schema`.
-fn parse_document<T: DeserializeOwned>(bytes: &[u8], schema: &str) -> Result<T> {
+fn parse_document<T: DeserializeOwned + Serialize>(bytes: &[u8], schema: &str) -> Result<T> {
     let value = parse_strict_json(bytes)?;
     // The schema comes first: a later version may have fields that this one
     // does not know.
@@ -237,7 +238,21 @@ fn parse_document<T: DeserializeOwned>(bytes: &[u8], schema: &str) -> Result<T> 
             },
         });
     }
-    serde_json::from_value(value).map_err(|error| ManifestError::Shape(error.to_string()))
+    from_exact_value(&value).map_err(ManifestError::Shape)
+}
+
+/// Read a `T` from `value`, which has to be written the way `T` is serialized.
+/// serde also reads a struct from a list of its fields and a unit variant from
+/// an object; neither is accepted.
+pub(crate) fn from_exact_value<T: DeserializeOwned + Serialize>(
+    value: &Value,
+) -> std::result::Result<T, String> {
+    let document = T::deserialize(value).map_err(|error| error.to_string())?;
+    let written = serde_json::to_value(&document).map_err(|error| error.to_string())?;
+    if written != *value {
+        return Err("a value does not have the shape that the schema defines".to_owned());
+    }
+    Ok(document)
 }
 
 fn canonical<T: Serialize>(document: &T) -> Result<String> {

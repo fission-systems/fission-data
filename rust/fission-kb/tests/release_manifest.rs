@@ -315,6 +315,68 @@ fn unknown_and_missing_fields_are_refused() {
     }
 }
 
+/// The values of `keys` of the object at `pointer`, in that order.
+fn as_list(document: &Value, pointer: &str, keys: &[&str]) -> Value {
+    let object = document.pointer(pointer).unwrap();
+    keys.iter().map(|key| object[*key].clone()).collect()
+}
+
+/// serde also reads a struct from a list of its fields and a unit variant from
+/// an object. The schemas define neither, and a document written that way would
+/// have the `manifest_sha256` of the proper one.
+#[test]
+fn a_value_written_in_another_shape_is_refused() {
+    let golden = manifest_value();
+    let list = |pointer, keys| (pointer, as_list(&golden, pointer, keys));
+    for (pointer, other) in [
+        list(
+            "/image",
+            &[
+                "path",
+                "bytes",
+                "file_sha256",
+                "root_sha256",
+                "format_version",
+            ],
+        ),
+        list("/generation", &["id", "manifest_sha256"]),
+        list("/artifacts/0", &["path", "media_type", "bytes", "sha256"]),
+        list("/domains/function", &["record_count"]),
+        list("/build_inputs/0", &["kind", "name", "sha256"]),
+        list("/compatibility_aliases", &["record_count", "sha256"]),
+        ("/build_inputs/0/kind", json!({"source": null})),
+        ("/coverage/function/c", json!({"supported": null})),
+    ] {
+        let error =
+            manifest_with(|value| *value.pointer_mut(pointer).unwrap() = other).unwrap_err();
+        assert!(
+            matches!(error, ManifestError::Shape(_)),
+            "{pointer}: {error}"
+        );
+    }
+
+    let golden = distribution_value();
+    for (pointer, keys) in [
+        (
+            "/targets/linux-x86_64",
+            &["runtime", "metadata", "manifest_sha256", "root_sha256"][..],
+        ),
+        (
+            "/targets/linux-x86_64/runtime",
+            &["name", "bytes", "sha256"][..],
+        ),
+    ] {
+        let error = distribution_with(|value| {
+            *value.pointer_mut(pointer).unwrap() = as_list(&golden, pointer, keys);
+        })
+        .unwrap_err();
+        assert!(
+            matches!(error, ManifestError::Shape(_)),
+            "{pointer}: {error}"
+        );
+    }
+}
+
 #[test]
 fn malformed_values_are_refused_with_the_field_that_holds_them() {
     for (pointer, bad, field) in [

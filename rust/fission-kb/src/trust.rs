@@ -27,7 +27,7 @@ const POLICIES: &[&str] = &[
 ];
 pub const PROJECTION_SCHEMA: &str = "fission-kb/shared-entity-projection/1";
 
-fn policy_rank(policy: &str) -> u8 {
+pub(crate) fn policy_rank(policy: &str) -> u8 {
     match policy {
         "blocked" => 0,
         "display_only" => 1,

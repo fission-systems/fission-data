@@ -38,6 +38,19 @@ missing rather than one that is older or newer than everything known.
 Removing a held-out line, or building data with it, makes results measured on it
 no longer a measure of generalization.
 
+## What a dataset may name
+
+`validate` reads the source catalog, the manifest of every dataset and its
+compiler records, in whatever file the manifest names for them. It rejects:
+
+- a compiler family and version that is held out or not pinned;
+- a target that the pin does not cover. A GCC is built for one target, and a
+  compiler inside another toolchain, such as the GCC of mingw-w64, counts only
+  for the targets of that toolchain, so it has to be named with one of them: a
+  compiler record states it in its descriptor, a manifest in `compiler.target`;
+- an image or a compiler package that is not that of the pin;
+- a build that names a compiler no record describes.
+
 ## Toolchains that cannot be pinned
 
 MSVC is distributed through the Visual Studio installer, whose bootstrapper

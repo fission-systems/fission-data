@@ -70,6 +70,21 @@ impl Toolchain {
     pub fn platform(&self, name: &str) -> Option<&Platform> {
         self.platforms.iter().find(|entry| entry.platform == name)
     }
+
+    /// Whether this is the pin of the compiler `family` `version` for
+    /// `target`. A GCC is built for one target, and a compiler that a
+    /// toolchain only contains is pinned for the targets of that toolchain,
+    /// so both have to be named for one of them.
+    fn pins_compiler(&self, family: &str, version: &str, target: Option<&str>) -> bool {
+        let builds_for = |target: &str| self.platforms.iter().any(|entry| entry.target == target);
+        if self.family == family && self.version == version {
+            return family != "gcc" || target.is_none_or(builds_for);
+        }
+        self.compiler
+            .as_ref()
+            .is_some_and(|(inner, release)| inner == family && release == version)
+            && target.is_some_and(builds_for)
+    }
 }
 
 /// A version line that no dataset may be built with.
@@ -94,15 +109,28 @@ pub struct Pins {
     pub unpinnable: Vec<Unpinnable>,
 }
 
+/// The package that a compiler record says its compiler came from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Package {
+    pub image: Option<String>,
+    /// The SHA-256 of each archive.
+    pub archives: Vec<String>,
+}
+
 /// A toolchain that a dataset names.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Use {
     /// Where it is named.
     pub location: String,
     /// The compiler family and version.
     pub compiler: Option<(String, String)>,
+    /// The target triple the compiler is said to compile for.
+    pub target: Option<String>,
     /// The container image the compiler ran in.
     pub image: Option<String>,
+    pub package: Package,
+    /// A compiler that a build names and that no record describes.
+    pub undescribed: Option<String>,
 }
 
 fn text(table: &Value, key: &str) -> Result<String> {
@@ -252,6 +280,22 @@ impl Pins {
         })
     }
 
+    /// The image of one platform that a toolchain runs in, named by the digest
+    /// of that platform's manifest.
+    #[must_use]
+    pub fn manifest_image(&self, toolchain: &Toolchain, platform: &str) -> Option<String> {
+        let container = match &toolchain.environment {
+            Some(environment) => self.toolchain(environment).ok()?,
+            None => toolchain,
+        };
+        let manifest = container.platform(platform)?.manifest.as_deref()?;
+        let (name, _) = container.image.as_deref()?.split_once('@')?;
+        let repository = name
+            .rsplit_once(':')
+            .map_or(name, |(repository, _)| repository);
+        Some(format!("{repository}@{manifest}"))
+    }
+
     /// The held-out line that `family` `version` belongs to, if it does.
     #[must_use]
     pub fn held_out_line(&self, family: &str, version: &str) -> Option<&HeldOut> {
@@ -380,6 +424,11 @@ impl Pins {
     #[must_use]
     pub fn check_use(&self, used: &Use) -> Option<String> {
         let location = &used.location;
+        if let Some(compiler) = &used.undescribed {
+            return Some(format!(
+                "{location}: names compiler {compiler}, which no compiler record describes"
+            ));
+        }
         let Some((family, version)) = &used.compiler else {
             let image = used.image.as_ref()?;
             let pinned = self
@@ -394,25 +443,55 @@ impl Pins {
                 held.version
             ));
         }
+        let target = used.target.as_deref();
         let pinned: Vec<&Toolchain> = self
             .toolchains
             .iter()
-            .filter(|toolchain| {
-                toolchain
-                    .compilers()
-                    .any(|compiler| compiler == (family.as_str(), version.as_str()))
-            })
+            .filter(|toolchain| toolchain.pins_compiler(family, version, target))
             .collect();
         if pinned.is_empty() {
+            let for_target = target.map_or_else(String::new, |target| format!(" for {target}"));
             return Some(format!(
-                "{location}: {family} {version} is not a pinned toolchain"
+                "{location}: {family} {version} is not a pinned toolchain{for_target}"
             ));
         }
-        let image = used.image.as_deref()?;
-        (!pinned
+        let not_the_image = |image: &str| {
+            format!("{location}: {image} is not the pinned image of {family} {version}")
+        };
+        if let Some(image) = used.image.as_deref() {
+            if !pinned
+                .iter()
+                .any(|toolchain| self.image_of(toolchain) == Some(image))
+            {
+                return Some(not_the_image(image));
+            }
+        }
+        // A package names its image by index or by the manifest of a platform.
+        if let Some(image) = used.package.image.as_deref() {
+            if !pinned.iter().any(|toolchain| {
+                self.image_of(toolchain) == Some(image)
+                    || toolchain.platforms.iter().any(|entry| {
+                        self.manifest_image(toolchain, &entry.platform).as_deref() == Some(image)
+                    })
+            }) {
+                return Some(not_the_image(image));
+            }
+        }
+        used.package
+            .archives
             .iter()
-            .any(|toolchain| self.image_of(toolchain) == Some(image)))
-        .then(|| format!("{location}: {image} is not the pinned image of {family} {version}"))
+            .find(|sha256| {
+                !pinned.iter().any(|toolchain| {
+                    toolchain
+                        .platforms
+                        .iter()
+                        .flat_map(|entry| &entry.archives)
+                        .any(|archive| archive.sha256 == **sha256)
+                })
+            })
+            .map(|sha256| {
+                format!("{location}: {sha256} is not a pinned archive of {family} {version}")
+            })
     }
 }
 
@@ -421,8 +500,8 @@ fn source_uses(root: &Path, uses: &mut Vec<Use>) -> Result<()> {
     if let Some(image) = optional(sources.at("toolchain")?, "function_toolchain_image")? {
         uses.push(Use {
             location: format!("{SOURCES}: toolchain.function_toolchain_image"),
-            compiler: None,
             image: Some(image),
+            ..Use::default()
         });
     }
     for table in ["function_build", "type_build"] {
@@ -431,6 +510,7 @@ fn source_uses(root: &Path, uses: &mut Vec<Use>) -> Result<()> {
                 location: format!("{SOURCES}: {}", text(&build, "id")?),
                 compiler: Some((text(&build, "compiler")?, text(&build, "compiler_version")?)),
                 image: Some(text(&build, "toolchain_image")?),
+                ..Use::default()
             });
         }
     }
@@ -458,53 +538,120 @@ fn files(directory: &Path, names: &[&str]) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
-fn manifest_uses(path: &Path, shown: &str, uses: &mut Vec<Use>) -> Result<()> {
+/// The compiler that a manifest names, and the file of its compiler records.
+fn manifest_uses(path: &Path, shown: &str, uses: &mut Vec<Use>) -> Result<Option<PathBuf>> {
     let manifest = load_json(path)?;
     if let Some(compiler) = manifest.entry("compiler")? {
         uses.push(Use {
             location: shown.to_owned(),
             compiler: Some((text(compiler, "family")?, text(compiler, "version")?)),
-            image: None,
+            target: optional(compiler, "target")?,
+            ..Use::default()
         });
     }
-    Ok(())
+    let records = match manifest.entry("domains")? {
+        Some(domains) => match domains.entry("compiler")? {
+            Some(domain) => optional(domain, "jsonl")?,
+            None => None,
+        },
+        None => None,
+    };
+    Ok(records
+        .and_then(|name| Some(path.parent()?.join(name)))
+        .filter(|records| records.is_file()))
 }
 
-/// The compilers that the records name, and the images that builds ran in.
-fn record_uses(path: &Path, shown: &str, uses: &mut Vec<Use>) -> Result<()> {
+/// What a compiler record says of its compiler.
+#[derive(Debug, Clone)]
+struct Described {
+    compiler: (String, String),
+    target: Option<String>,
+    package: Package,
+}
+
+fn described(record: &Value) -> Result<Described> {
+    let payload = record.at("payload")?;
+    let descriptor = payload.at("descriptor")?;
+    let mut package = Package::default();
+    if let Some(found) = descriptor.entry("package")? {
+        package.image = optional(found, "image")?;
+        for archive in tables(found, "archives")? {
+            package.archives.push(archive.as_str()?.to_owned());
+        }
+    }
+    Ok(Described {
+        compiler: (text(payload, "family")?, text(descriptor, "version")?),
+        target: optional(descriptor, "target")?,
+        package,
+    })
+}
+
+fn records(path: &Path) -> Result<Vec<Value>> {
     let content = read_text(path)?;
-    let records = split_lines(&content)
+    split_lines(&content)
         .into_iter()
         .filter(|line| !line.is_empty())
         .map(crate::json::parse)
-        .collect::<Result<Vec<_>>>()?;
-    let mut compilers = BTreeMap::new();
-    for record in &records {
-        if record.at("record_kind")?.as_str()? == "compiler" {
-            let payload = record.at("payload")?;
-            let compiler = (
-                text(payload, "family")?,
-                text(payload.at("descriptor")?, "version")?,
-            );
-            compilers.insert(text(record, "entity_id")?, compiler);
+        .collect()
+}
+
+/// The compilers that the records of `paths` name, and the images that builds
+/// ran in. A build may name a compiler that another file describes.
+fn record_uses(root: &Path, paths: &BTreeSet<PathBuf>, uses: &mut Vec<Use>) -> Result<()> {
+    let mut files = Vec::new();
+    let mut everywhere = BTreeMap::new();
+    for path in paths {
+        let records = records(path)?;
+        let mut here = BTreeMap::new();
+        for record in &records {
+            if record.at("record_kind")?.as_str()? == "compiler" {
+                let id = text(record, "entity_id")?;
+                let compiler = described(record)?;
+                everywhere.insert(id.clone(), compiler.clone());
+                here.insert(id, compiler);
+            }
         }
+        files.push((relative_to(path, root)?, records, here));
     }
-    for record in &records {
-        let id = text(record, "entity_id")?;
-        let payload = record.at("payload")?;
-        let (compiler, image) = match record.at("record_kind")?.as_str()? {
-            "compiler" => (compilers.get(&id).cloned(), None),
-            "build" => (
-                compilers.get(&text(payload, "compiler_ref")?).cloned(),
-                optional(payload, "toolchain_image")?,
-            ),
-            _ => continue,
-        };
-        uses.push(Use {
-            location: format!("{shown}: {id}"),
-            compiler,
-            image,
-        });
+    for (shown, records, here) in &files {
+        for record in records {
+            let id = text(record, "entity_id")?;
+            let location = format!("{shown}: {id}");
+            match record.at("record_kind")?.as_str()? {
+                // Its own description, not that of another record of its id.
+                "compiler" => {
+                    let own = described(record)?;
+                    uses.push(Use {
+                        location,
+                        compiler: Some(own.compiler),
+                        target: own.target,
+                        package: own.package,
+                        ..Use::default()
+                    });
+                }
+                "build" => {
+                    let payload = record.at("payload")?;
+                    let reference = text(payload, "compiler_ref")?;
+                    let image = optional(payload, "toolchain_image")?;
+                    match here.get(&reference).or_else(|| everywhere.get(&reference)) {
+                        Some(found) => uses.push(Use {
+                            location,
+                            compiler: Some(found.compiler.clone()),
+                            target: found.target.clone(),
+                            image,
+                            ..Use::default()
+                        }),
+                        None => uses.push(Use {
+                            location,
+                            image,
+                            undescribed: Some(reference),
+                            ..Use::default()
+                        }),
+                    }
+                }
+                _ => {}
+            }
+        }
     }
     Ok(())
 }
@@ -514,13 +661,15 @@ fn record_uses(path: &Path, shown: &str, uses: &mut Vec<Use>) -> Result<()> {
 pub fn dataset_uses(root: &Path) -> Result<Vec<Use>> {
     let mut uses = Vec::new();
     source_uses(root, &mut uses)?;
+    let mut compiler_files = BTreeSet::new();
     for path in files(&root.join(DATASETS), &["compilers.jsonl", "dataset.json"])? {
-        let shown = relative_to(&path, root)?;
         if path.file_name().is_some_and(|name| name == "dataset.json") {
-            manifest_uses(&path, &shown, &mut uses)?;
+            let shown = relative_to(&path, root)?;
+            compiler_files.extend(manifest_uses(&path, &shown, &mut uses)?);
         } else {
-            record_uses(&path, &shown, &mut uses)?;
+            compiler_files.insert(path);
         }
     }
+    record_uses(root, &compiler_files, &mut uses)?;
     Ok(uses)
 }

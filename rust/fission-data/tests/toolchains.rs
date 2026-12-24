@@ -217,6 +217,147 @@ fn a_dataset_built_with_an_unpinned_version_is_rejected() {
     rejected(&repo, &["gcc 13.2.0 is not a pinned toolchain"]);
 }
 
+/// A dataset of its own, beside the committed ones.
+const EXTRA: &str = "datasets/fkb/extra/1.0.0";
+
+/// A compiler record that claims a compiler for a target.
+fn compiler_record(id: &str, version: &str, target: &str, package: &str) -> String {
+    format!(
+        "{{\"entity_id\":\"{id}\",\"payload\":{{\"descriptor\":{{{package}\
+         \"target\":\"{target}\",\"version\":\"{version}\"}},\"family\":\"gcc\"}},\
+         \"record_kind\":\"compiler\"}}\n"
+    )
+}
+
+fn package(image: &str, archives: &str) -> String {
+    format!("\"package\":{{\"archives\":[{archives}],\"image\":\"{image}\"}},")
+}
+
+/// mingw-w64 pins GCC 14.2.0 as a cross compiler for Windows; that does not
+/// pin a native GCC 14.2.0.
+#[test]
+fn a_compiler_inside_a_toolchain_is_pinned_for_its_targets_only() {
+    let repo = Repo::copy();
+    repo.write(
+        &format!("{EXTRA}/dataset.json"),
+        "{\"compiler\":{\"family\":\"gcc\",\"version\":\"14.2.0\"}}\n",
+    );
+    rejected(&repo, &["gcc 14.2.0 is not a pinned toolchain"]);
+
+    let repo = Repo::copy();
+    repo.write(
+        &format!("{EXTRA}/compilers.jsonl"),
+        compiler_record("compiler:gcc:a", "14.2.0", "x86_64-linux-gnu", ""),
+    );
+    rejected(
+        &repo,
+        &["gcc 14.2.0 is not a pinned toolchain for x86_64-linux-gnu"],
+    );
+
+    let repo = Repo::copy();
+    repo.write(
+        &format!("{EXTRA}/compilers.jsonl"),
+        compiler_record("compiler:gcc:a", "14.2.0", "x86_64-w64-mingw32", ""),
+    );
+    repo.write(
+        &format!("{EXTRA}/dataset.json"),
+        "{\"compiler\":{\"family\":\"gcc\",\"target\":\"x86_64-w64-mingw32\",\
+         \"version\":\"14.2.0\"}}\n",
+    );
+    assert_clean(&validate(repo.root(), &Options::default()));
+}
+
+/// A GCC is built for one target, so the pin of a native one does not cover a
+/// cross compiler of the same version.
+#[test]
+fn a_gcc_for_another_target_is_not_the_pinned_one() {
+    let repo = Repo::copy();
+    repo.write(
+        &format!("{EXTRA}/compilers.jsonl"),
+        compiler_record("compiler:gcc:a", "13.3.0", "x86_64-w64-mingw32", ""),
+    );
+    rejected(
+        &repo,
+        &["gcc 13.3.0 is not a pinned toolchain for x86_64-w64-mingw32"],
+    );
+}
+
+#[test]
+fn a_build_that_names_no_compiler_record_is_rejected() {
+    let repo = Repo::copy();
+    repo.write(
+        &format!("{EXTRA}/compilers.jsonl"),
+        "{\"entity_id\":\"build:x\",\"payload\":{\"compiler_ref\":\"compiler:gcc:none\"},\
+         \"record_kind\":\"build\"}\n",
+    );
+    rejected(
+        &repo,
+        &["build:x: names compiler compiler:gcc:none, which no compiler record describes"],
+    );
+}
+
+/// The manifest names the file of each domain, so the compiler records need
+/// not be in a file of the usual name.
+#[test]
+fn compiler_records_are_checked_whatever_their_file_is_called() {
+    let repo = Repo::copy();
+    repo.write(
+        &format!("{EXTRA}/dataset.json"),
+        "{\"domains\":{\"compiler\":{\"jsonl\":\"toolchain-records.jsonl\"}}}\n",
+    );
+    repo.write(
+        &format!("{EXTRA}/toolchain-records.jsonl"),
+        compiler_record("compiler:gcc:a", "12.2.0", "x86_64-linux-gnu", ""),
+    );
+    rejected(
+        &repo,
+        &["toolchain-records.jsonl: compiler:gcc:a: built with gcc 12.2.0, which is held out"],
+    );
+}
+
+/// Two records may claim one id; each is checked for what it says itself.
+#[test]
+fn every_compiler_record_is_checked_even_when_ids_repeat() {
+    let repo = Repo::copy();
+    let target = "x86_64-linux-gnu";
+    repo.write(
+        &format!("{EXTRA}/compilers.jsonl"),
+        compiler_record("compiler:gcc:a", "12.2.0", target, "")
+            + &compiler_record("compiler:gcc:a", "13.3.0", target, ""),
+    );
+    rejected(
+        &repo,
+        &["built with gcc 12.2.0, which is held out (gcc 12)"],
+    );
+}
+
+#[test]
+fn a_compiler_package_that_is_not_pinned_is_rejected() {
+    let other = format!("docker.io/library/debian@sha256:{}", "0".repeat(64));
+    let archive = format!("\"{}\"", "0".repeat(64));
+    for (image, archives, expected) in [
+        (other.as_str(), "", "is not the pinned image of gcc 13.3.0"),
+        (
+            "docker.io/library/gcc@sha256:\
+             50e85821c43ea2fd683bf5ae41f5d6981c41bab0641e7640962759291ceb7f78",
+            archive.as_str(),
+            "is not a pinned archive of gcc 13.3.0",
+        ),
+    ] {
+        let repo = Repo::copy();
+        repo.write(
+            &format!("{EXTRA}/compilers.jsonl"),
+            compiler_record(
+                "compiler:gcc:a",
+                "13.3.0",
+                "x86_64-linux-gnu",
+                &package(image, archives),
+            ),
+        );
+        rejected(&repo, &[expected]);
+    }
+}
+
 #[test]
 fn a_dataset_built_in_an_unpinned_image_is_rejected() {
     let repo = Repo::copy();

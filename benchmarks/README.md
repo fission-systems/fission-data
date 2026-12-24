@@ -68,7 +68,7 @@ The evaluate workflow runs it in its own `typedb-accuracy` job and uploads
 
 ```sh
 cargo xtask bench                                     # measure, write target/fkb-bench/report.json
-cargo xtask bench --baseline BASELINE               # ... and compare
+cargo xtask bench --baseline benchmarks/fkb-read-path-baseline.json
 cargo xtask bench --compare-only REPORT --baseline BASELINE
 ```
 
@@ -127,6 +127,12 @@ which can also be run by hand. The harness runs on macOS and Linux.
   more memory fails). Otherwise they are printed and do not fail.
 - A baseline whose input data differs, or that has a metric the new report
   lacks, fails: take a new baseline.
+
+[`fkb-read-path-baseline.json`](fkb-read-path-baseline.json) was taken with the
+default settings on a **loaded shared machine** (Apple M4 Pro, 14 CPUs,
+1-minute load average 20 at the start). Its times and memory are **indicative
+only** and are never checked; its sizes and input digests are. Take a baseline
+on an idle machine before relying on times.
 
 ## Other knowledge base measurements
 

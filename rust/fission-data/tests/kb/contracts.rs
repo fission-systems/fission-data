@@ -196,3 +196,29 @@ fn the_documents_describe_the_formats() {
     assert!(canonicalization.contains(CANONICAL_PROFILE));
     assert!(canonicalization.contains("tests/golden/fkb_canonical_vectors.json"));
 }
+
+/// The published schemas accept the golden release and distribution manifests
+/// that `fission-kb` parses, and refuse what it refuses by shape.
+#[test]
+fn the_release_manifest_schemas() {
+    for (golden, schema) in [
+        ("release_manifest.json", "release-manifest.schema.json"),
+        (
+            "distribution_manifest.json",
+            "distribution-manifest.schema.json",
+        ),
+    ] {
+        let schema = value(&document(&format!("schemas/{schema}")));
+        let manifest = value(&document(&format!("tests/golden/{golden}")));
+        let errors = |instance: &Value| validate(instance, &schema, "$").unwrap();
+        assert_eq!(errors(&manifest), Vec::<String>::new(), "{golden}");
+        for field in ["schema", "version", "tag", "knowledge_breaking_changes"] {
+            assert!(
+                !errors(&without(&manifest, field)).is_empty(),
+                "{golden} without {field}"
+            );
+        }
+        let own_digest = with(&manifest, "manifest_sha256", Value::str("0".repeat(64)));
+        assert!(!errors(&own_digest).is_empty(), "{golden} with its digest");
+    }
+}

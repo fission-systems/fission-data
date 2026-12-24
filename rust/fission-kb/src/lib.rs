@@ -11,6 +11,7 @@ pub mod identity;
 #[cfg(feature = "writer")]
 pub mod names;
 pub mod provenance;
+pub mod release;
 pub mod resolver;
 #[doc(hidden)]
 pub mod synthetic;

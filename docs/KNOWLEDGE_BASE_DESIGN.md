@@ -1175,7 +1175,7 @@ with one FPK3 image, `signatures/generation.fpk3`, next to `fission-kb.json`,
 
 Fission has no resource installer to extend: its main branch removed
 `resources.lock`, the install scripts and the FID engine (Fission ADR 0040,
-2026-12-24). The installer of releases up to `v1.2.0` accepts only
+2026-12-24). The installer of releases `v0.7.0` to `v1.2.0` accepts only
 `signatures/*`, `SHA256SUMS.*` and `NOTICE` in gzip tar archives, and those
 releases read neither native datasets nor FKB. The following are therefore
 blocking prerequisites for FKB 1.0.0, not optional follow-ups; who implements
@@ -1338,7 +1338,7 @@ manifest-bound ablation masks against the full manifest verification path.
 ## 10. Legacy FID migration
 
 Context: the Ghidra-derived FID corpus was removed from this repository's main
-branch; `fid-1` remains published, and Fission releases up to `v1.2.0` pin it in
+branch; `fid-1` remains published, and Fission `v0.7.0` to `v1.2.0` pin it in
 their `resources.lock`. The FKB target is a native, reproducible knowledge
 product that removes the default FID dependency without breaking existing
 installations.

@@ -19,6 +19,12 @@ produced by `fission-data`:
   PatternDB metadata-tier toolchain rules against a binary section
   (`detect_toolchain`), LibraryDB/SymbolDB membership of a symbol
   (`library_membership`) and RuntimeDB observations (`runtime_observations`);
+- toolchain and library detection from facts the caller has read from a binary
+  (`src/detection.rs`, `detect_binary`,
+  [`docs/DETECTION_RULES.md`](../../docs/DETECTION_RULES.md)): a rule file
+  format, a matcher that bounds untrusted input, and candidates with their
+  evidence from PatternDB `binary-detection` records. No rules or records are
+  committed yet;
 - Target Context validation/matching and fail-closed trust
   projection/policy resolution with shared Python/Rust golden vectors
   (`src/target.rs`, `src/trust.rs`, `tests/golden/fkb_trust_vectors.json`);

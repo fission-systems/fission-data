@@ -209,9 +209,13 @@ Generation/ownership rules (must be a DAG at the release gate):
 - PatternDB references evidence, fixtures and positive/negative entities; its
   matches may target FunctionDB/SymbolDB/TypeDB/LibraryDB entities and
   CompilerDB `compiler` descriptors but never create a canonical identity.
-  Toolchain-detection patterns target a compiler descriptor (family and
-  version line), never a CompilerDB `build`: a detection nominates which
-  toolchain produced an unknown binary, not which pinned build did.
+  Toolchain-detection patterns target one compiler descriptor per family,
+  which names no version, and never a CompilerDB `build`: a detection nominates
+  which toolchain produced an unknown binary, not which pinned build did.
+  Library-detection patterns likewise target one LibraryDB package per library,
+  with the fixed version `any`. A version, when the binary states one, is read
+  from the binary and belongs to the answer, not to an identity
+  ([`DETECTION_RULES.md`](DETECTION_RULES.md)).
 - RuntimeDB references FunctionDB implementations, CompilerDB builds,
   LibraryDB variants and fixtures; it does not reference SemanticDB claims as
   proof of an observation (evidence links go through ProvenanceDB).

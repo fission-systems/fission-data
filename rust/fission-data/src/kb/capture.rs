@@ -1,104 +1,47 @@
-//! The Phase 1 fixtures of the knowledge base (`fixtures/phase1/`), captured
-//! from pinned zlib in the toolchain container: what a program linked against
-//! it printed at each optimization level, the bytes of the two pattern
-//! functions and the `.comment` section of the linked programs. The FKB zlib
-//! builder ([`zlib`](super::zlib)) reads these files.
+//! Captures the fixtures of the zlib slice in the pinned toolchain: what the
+//! fixture linked with each build of the library printed, how it exited and in
+//! which environment, the bytes of the pattern functions and the `.comment`
+//! sections of the linked fixtures. The zlib builder reads these files.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::compile;
+use crate::compile::{self, BUILD_DIRECTORY};
 use crate::container::{Invocation, Mount, Toolchain};
+use crate::elf::Object;
 use crate::error::{Error, Result};
 use crate::fpk::sha256_hex;
 use crate::json::indented;
-use crate::kb::zlib::VARIANTS;
+use crate::kb::zlib::{self, VARIANTS};
 use crate::text::{decode, join, load_toml, read_bytes, split_lines};
 use crate::value::Value;
 
-/// Where the capture builds in the container. The observations record the
-/// paths of the programs it runs.
-const WORK: &str = "/tmp/phase1";
-const ARCHIVE: &str = "/inputs/source.tar.gz";
-/// The directory of the fixtures below the repository root.
-const FIXTURES: &str = "fixtures/phase1";
-const MOUNTED_FIXTURES: &str = "/work/fixtures/phase1";
+/// The program that is linked with each build of the library.
+pub const FIXTURE_SOURCE: &str = "fixtures/phase1/zlib_fixture.c";
+/// The functions whose bytes the function-start pattern is checked against.
+pub const PATTERN_SOURCE: &str = "fixtures/phase1/pattern_fixture.c";
+pub const PATTERN_PATH: &str = "fixtures/phase1/pattern/pattern_fixture.raw.json";
+pub const COMMENT_PATH: &str = "fixtures/phase1/pattern/toolchain_comment.raw.json";
+/// The source of `catalog/sources.toml` that the captures are made from.
 const SOURCE: &str = "zlib-1.3.1";
-const VERSION: &str = "1.3.1";
-const SCENARIO: &str = "zlib-compress-roundtrip";
-const PATTERN_FUNCTIONS: [&str; 2] = ["phase1_pattern_target", "phase1_pattern_negative"];
+const SOURCES: &str = "/fixtures";
+/// The symbol type of a function.
+const STT_FUNC: u8 = 2;
+/// Runs `$1` and keeps what it wrote and how it exited apart.
+const RUN: &str = "\"$1\" >stdout 2>stderr; printf %s \"$?\" >status";
 
-fn strings<'a>(items: impl IntoIterator<Item = &'a str>) -> Value {
-    Value::List(items.into_iter().map(Value::str).collect())
+/// Where the observed run of the fixture of `variant` is committed.
+pub fn observation_path(variant: &str) -> String {
+    format!("fixtures/phase1/observations/zlib_compress_roundtrip.{variant}.raw.json")
 }
 
-fn write(out_root: &Path, name: &str, value: &Value, report: &mut dyn FnMut(&str)) -> Result<()> {
-    let relative = format!("{FIXTURES}/{name}");
-    let path = join(out_root, &relative);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|error| Error::os(&error, parent))?;
-    }
-    std::fs::write(&path, indented(value)? + "\n").map_err(|error| Error::os(&error, &path))?;
-    report(&format!("wrote {relative}"));
-    Ok(())
-}
-
-/// The bytes of each pattern function in an `objdump -d` listing.
-fn pattern_bytes(listing: &str) -> Vec<(&'static str, Vec<u8>)> {
-    let mut found: Vec<(&'static str, Vec<u8>)> = Vec::new();
-    let mut current = None;
-    for line in split_lines(listing) {
-        if line.ends_with(">:") {
-            if let Some((_, rest)) = line.split_once('<') {
-                let name = rest.split('>').next().unwrap_or(rest);
-                current = PATTERN_FUNCTIONS
-                    .iter()
-                    .find(|wanted| **wanted == name)
-                    .map(|wanted| {
-                        found.push((wanted, Vec::new()));
-                        found.len() - 1
-                    });
-                continue;
-            }
-        }
-        // The second column of an instruction line holds its bytes.
-        let column = line.split('\t').nth(1);
-        if let (Some(index), Some(column)) = (current, column) {
-            let digits: String = column.split_whitespace().collect();
-            if let Some(bytes) = hex_bytes(&digits) {
-                found[index].1.extend(bytes);
-            }
-        }
-    }
-    found
-}
-
-fn hex_bytes(digits: &str) -> Option<Vec<u8>> {
-    if digits.len() % 2 != 0 || !digits.bytes().all(|digit| digit.is_ascii_hexdigit()) {
-        return None;
-    }
-    (0..digits.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&digits[at..at + 2], 16).ok())
-        .collect()
-}
-
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// Builds pinned zlib and the two fixtures in the toolchain and writes the
-/// five fixture files below `out_root`, reporting one line for each.
-pub fn capture_phase1(
-    root: &Path,
-    inputs: &Path,
-    out_root: &Path,
-    tools: &dyn Toolchain,
-    report: &mut dyn FnMut(&str),
-) -> Result<()> {
+/// Checks that the pinned source archive is in `inputs`. A command calls this
+/// first, so that without the archive it stops before it reads anything else
+/// or runs a container.
+pub fn require_archive(root: &Path, inputs: &Path) -> Result<()> {
     let sources = load_toml(&root.join("catalog/sources.toml"))?;
     let source = sources
-        .at("source")?
-        .items()?
+        .items_of("source")?
         .into_iter()
         .find(|source| {
             source
@@ -106,89 +49,288 @@ pub fn capture_phase1(
                 .is_ok_and(|id| id.as_str().ok() == Some(SOURCE))
         })
         .ok_or_else(|| Error::value(format!("no source {SOURCE} in catalog/sources.toml")))?;
-    let (archive, data) = compile::pinned_archive(inputs, &source)?;
-    let archive = std::path::absolute(&archive).map_err(|error| Error::os(&error, &archive))?;
-    let tree = source.at("archive_root")?.as_str()?;
-    compile::check_members(&data, tree)?;
+    compile::pinned_archive(inputs, &source).map(drop)
+}
 
-    let fixtures = join(root, FIXTURES);
-    let fixtures = std::path::absolute(&fixtures).map_err(|error| Error::os(&error, &fixtures))?;
-    let fixture_digest =
-        |name: &str| Ok::<_, Error>(sha256_hex(&read_bytes(&join(&fixtures, name))?));
+/// Writes a captured file below `base`, or with `check` only compares it with
+/// the one there. Returns whether `base` holds `content` afterwards.
+pub fn keep(
+    base: &Path,
+    relative: &str,
+    content: &str,
+    check: bool,
+    report: &mut dyn FnMut(&str),
+) -> Result<bool> {
+    let path = join(base, relative);
+    if check {
+        let same = std::fs::read_to_string(&path).ok().as_deref() == Some(content);
+        if !same {
+            report(&format!("differs: {relative}"));
+        }
+        return Ok(same);
+    }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| Error::os(&error, parent))?;
+    }
+    std::fs::write(&path, content).map_err(|error| Error::os(&error, &path))?;
+    report(&format!("wrote {relative}"));
+    Ok(true)
+}
 
-    let work = tempfile::tempdir().map_err(|error| Error::os(&error, &std::env::temp_dir()))?;
-    let work = work.path();
-    let unpacked = work.join("src");
-    std::fs::create_dir(&unpacked).map_err(|error| Error::os(&error, &unpacked))?;
-    let mounts = [
-        Mount {
-            host: work,
-            container: WORK,
-            read_only: false,
-        },
-        Mount {
-            host: &archive,
-            container: ARCHIVE,
-            read_only: true,
-        },
-        Mount {
-            host: &fixtures,
-            container: MOUNTED_FIXTURES,
-            read_only: true,
-        },
-    ];
-    let run = |cwd: &str, env: &[(&str, &str)], command: &[&str]| {
+/// What one run of a program showed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Run {
+    pub exit_code: i64,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+/// Runs `program` in the container directory `directory`, which is `host` on
+/// this machine.
+pub fn run_program(
+    tools: &dyn Toolchain,
+    host: &Path,
+    directory: &str,
+    program: &str,
+) -> Result<Run> {
+    let mounts = [Mount {
+        host,
+        container: directory,
+        read_only: false,
+    }];
+    tools.run(&Invocation {
+        mounts: &mounts,
+        cwd: directory,
+        env: &[],
+        command: &["sh", "-c", RUN, "sh", program],
+    })?;
+    let written =
+        |name: &str| -> Result<String> { Ok(decode(&read_bytes(&host.join(name))?)?.to_owned()) };
+    let status = written("status")?;
+    Ok(Run {
+        exit_code: status
+            .parse()
+            .map_err(|_| Error::value(format!("{program}: no exit status: {status:?}")))?,
+        stdout: written("stdout")?,
+        stderr: written("stderr")?,
+    })
+}
+
+/// The first line that a command of the toolchain prints.
+fn first_line(
+    tools: &dyn Toolchain,
+    mounts: &[Mount<'_>],
+    cwd: &str,
+    command: &[&str],
+) -> Result<String> {
+    let output = tools.run(&Invocation {
+        mounts,
+        cwd,
+        env: &[],
+        command,
+    })?;
+    match split_lines(&output).first() {
+        Some(line) if !line.is_empty() => Ok((*line).to_owned()),
+        _ => Err(Error::value(format!(
+            "{}: printed nothing",
+            command.join(" ")
+        ))),
+    }
+}
+
+/// The environment that programs of the toolchain run in, as the container
+/// reports it.
+pub fn environment(tools: &dyn Toolchain, mounts: &[Mount<'_>], cwd: &str) -> Result<Value> {
+    let ask = |command: &[&str]| first_line(tools, mounts, cwd, command);
+    let os = ask(&["uname", "-s"])?.to_lowercase();
+    let architecture = ask(&["uname", "-m"])?;
+    let bits = ask(&["getconf", "LONG_BIT"])?;
+    let libc = ask(&["getconf", "GNU_LIBC_VERSION"])?;
+    let target = ask(&["gcc", "-dumpmachine"])?;
+    // The records of the slice apply to the System V ABI of this target only.
+    if (os.as_str(), architecture.as_str(), bits.as_str()) != ("linux", "x86_64", "64")
+        || target != "x86_64-linux-gnu"
+    {
+        return Err(Error::value(format!(
+            "the captures need x86_64-linux-gnu; the toolchain targets {target} and runs on \
+             {os} {architecture} with {bits}-bit long"
+        )));
+    }
+    Ok(Value::table([
+        ("abi", Value::str("sysv")),
+        ("architecture", Value::Str(architecture)),
+        ("libc", Value::Str(libc)),
+        ("os", Value::Str(os)),
+        ("pointer_bits", Value::Int(64)),
+    ]))
+}
+
+fn sort_keys(value: &mut Value) {
+    match value {
+        Value::Dict(fields) => {
+            fields.sort_keys();
+            fields.values_mut().for_each(sort_keys);
+        }
+        Value::List(items) => items.iter_mut().for_each(sort_keys),
+        _ => {}
+    }
+}
+
+/// A capture file: indented JSON with sorted keys and a final newline.
+fn document(mut value: Value) -> Result<String> {
+    sort_keys(&mut value);
+    Ok(indented(&value)? + "\n")
+}
+
+fn hex(data: &[u8]) -> String {
+    data.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn flags(flags: &[&str]) -> Value {
+    Value::List(flags.iter().map(|flag| Value::str(*flag)).collect())
+}
+
+/// The bytes of each function of `.text`, from its symbol up to the next one,
+/// with the padding between them.
+fn functions_with_padding(data: &[u8], name: &str) -> Result<Vec<(String, Vec<u8>)>> {
+    let object = Object::parse(data, name)?;
+    let (index, text) = object
+        .section(".text")
+        .ok_or_else(|| Error::value(format!("{name}: no .text section")))?;
+    let text = object.contents(text);
+    let mut symbols: Vec<_> = object
+        .symbols()?
+        .into_iter()
+        .filter(|symbol| symbol.kind == STT_FUNC && usize::from(symbol.section) == index)
+        .collect();
+    symbols.sort_by_key(|symbol| symbol.value);
+    let ends: Vec<u64> = symbols
+        .iter()
+        .skip(1)
+        .map(|symbol| symbol.value)
+        .chain([text.len() as u64])
+        .collect();
+    symbols
+        .into_iter()
+        .zip(ends)
+        .map(|(symbol, end)| {
+            let bytes = usize::try_from(symbol.value)
+                .ok()
+                .zip(usize::try_from(end).ok())
+                .and_then(|(start, end)| text.get(start..end))
+                .ok_or_else(|| Error::value(format!("{name}:{} is outside .text", symbol.name)))?;
+            Ok((symbol.name, bytes.to_vec()))
+        })
+        .collect()
+}
+
+/// The `.comment` section of a linked program.
+fn comment_section(data: &[u8], name: &str) -> Result<Option<Vec<u8>>> {
+    let object = Object::parse(data, name)?;
+    Ok(object
+        .section(".comment")
+        .map(|(_, section)| object.contents(section).to_vec())
+        .filter(|contents| !contents.is_empty()))
+}
+
+/// The toolchain as the captures name it.
+struct Compiler {
+    version: String,
+    target: String,
+}
+
+fn pattern_capture(
+    tools: &dyn Toolchain,
+    mounts: &[Mount<'_>],
+    host: &Path,
+    compiler: &Compiler,
+    source_sha256: &str,
+) -> Result<(Value, Vec<u8>)> {
+    let object = format!("{BUILD_DIRECTORY}/pattern_fixture.o");
+    let source = format!("{SOURCES}/pattern_fixture.c");
+    tools.run(&Invocation {
+        mounts,
+        cwd: BUILD_DIRECTORY,
+        env: &[],
+        command: &["gcc", "-O2", "-fno-ident", "-c", &source, "-o", &object],
+    })?;
+    let data = read_bytes(&host.join("pattern_fixture.o"))?;
+    let functions = functions_with_padding(&data, "pattern_fixture.o")?
+        .into_iter()
+        .map(|(name, bytes)| {
+            let entry = Value::table([
+                ("bytes_hex", Value::Str(hex(&bytes))),
+                ("sha256", Value::Str(sha256_hex(&bytes))),
+            ]);
+            (name, entry)
+        })
+        .collect();
+    let capture = Value::table([
+        ("architecture", Value::str("x86_64")),
+        (
+            "compiler",
+            Value::table([
+                ("family", Value::str("gcc")),
+                ("flags", flags(&["-O2", "-fno-ident"])),
+                ("version", Value::str(&compiler.version)),
+            ]),
+        ),
+        ("fixture", Value::str(PATTERN_SOURCE)),
+        ("fixture_sha256", Value::str(source_sha256)),
+        ("functions", Value::Dict(functions)),
+    ]);
+    Ok((capture, data))
+}
+
+/// Builds each variant of the library, runs the fixture linked with it and
+/// reads what the committed captures hold. Returns every captured file by its
+/// path in the repository; nothing is written below `root`.
+pub fn capture(
+    root: &Path,
+    inputs: &Path,
+    tools: &dyn Toolchain,
+) -> Result<BTreeMap<String, String>> {
+    let work = tempfile::tempdir().map_err(|error| Error::os(&error, Path::new("tempdir")))?;
+    let sources = std::path::absolute(root.join("fixtures/phase1"))
+        .map_err(|error| Error::os(&error, root))?;
+    let fixture_sha256 = sha256_hex(&read_bytes(&root.join(FIXTURE_SOURCE))?);
+    let pattern_sha256 = sha256_hex(&read_bytes(&root.join(PATTERN_SOURCE))?);
+
+    let mut files = BTreeMap::new();
+    let mut comments = Vec::new();
+    let mut version = None;
+    for variant in VARIANTS {
+        let (source, build) = zlib::pinned_build(root, variant)?;
+        if build.at("toolchain_image")?.as_str()? != tools.image() {
+            return Err(Error::value(format!(
+                "{} is not built in {}",
+                build.at("id")?.as_str()?,
+                tools.image()
+            )));
+        }
+        let directory = work.path().join(variant);
+        let compiled = compile::compile(&build, &source, inputs, &directory, tools)?;
+        let mounts = [
+            Mount {
+                host: &directory,
+                container: BUILD_DIRECTORY,
+                read_only: false,
+            },
+            Mount {
+                host: &sources,
+                container: SOURCES,
+                read_only: true,
+            },
+        ];
+        let name = format!("zlib_fixture-{variant}");
+        let program = format!("{BUILD_DIRECTORY}/{name}");
+        let fixture = format!("{SOURCES}/zlib_fixture.c");
+        let level = format!("-{variant}");
         tools.run(&Invocation {
             mounts: &mounts,
-            cwd,
-            env,
-            command,
-        })
-    };
-
-    let source_directory = format!("{WORK}/src/{tree}");
-    let into = format!("{WORK}/src");
-    run(
-        WORK,
-        &[],
-        &["tar", "-xzf", ARCHIVE, "--no-same-owner", "-C", &into],
-    )?;
-    let gcc = run(&source_directory, &[], &["gcc", "--version"])?;
-    let gcc = split_lines(&gcc).first().copied().unwrap_or("").to_owned();
-
-    let pattern_source = format!("{MOUNTED_FIXTURES}/pattern_fixture.c");
-    let pattern_object = format!("{WORK}/pattern_fixture.o");
-    run(
-        &source_directory,
-        &[],
-        &[
-            "gcc",
-            "-O2",
-            "-fno-ident",
-            "-c",
-            &pattern_source,
-            "-o",
-            &pattern_object,
-        ],
-    )?;
-
-    let mut observations = Vec::new();
-    for variant in VARIANTS {
-        let directory = format!("{WORK}/build-{variant}");
-        run(WORK, &[], &["cp", "-R", &source_directory, &directory])?;
-        let env = [("CC", "gcc"), ("AR", "ar"), ("RANLIB", "ranlib")];
-        run(&directory, &env, &["./configure", "--static"])?;
-        // As the script did: a tree that cannot be cleaned is still built.
-        let _ = run(&directory, &env, &["make", "-s", "-j1", "clean"]);
-        let level = format!("-{variant}");
-        let cflags = format!("CFLAGS={level} -fno-ident");
-        run(&directory, &env, &["make", "-s", "-j1", "libz.a", &cflags])?;
-        let program = format!("{WORK}/zlib_fixture-{variant}");
-        let fixture = format!("{MOUNTED_FIXTURES}/zlib_fixture.c");
-        run(
-            &directory,
-            &[],
-            &[
+            cwd: &compiled.source_directory,
+            env: &[],
+            command: &[
                 "gcc",
                 &level,
                 "-fno-ident",
@@ -198,182 +340,108 @@ pub fn capture_phase1(
                 "-o",
                 &program,
             ],
-        )?;
-        // Standard output goes to a file, so what the command returns is
-        // standard error.
-        let output = format!("stdout-{variant}.txt");
-        let target = format!("{WORK}/{output}");
-        let stderr = run(
-            &directory,
-            &[],
-            &["sh", "-c", "\"$1\" > \"$2\"", "sh", &program, &target],
-        )?;
-        let stdout = read_bytes(&work.join(&output))?;
-        observations.push((variant, program, decode(&stdout)?.to_owned(), stderr));
-    }
+        })?;
 
-    let listing = run(WORK, &[], &["objdump", "-d", &pattern_object])?;
-    let comment = |file: &str| -> Result<Vec<u8>> {
-        let extracted = work.join("comment.bin");
-        if extracted.exists() {
-            std::fs::remove_file(&extracted).map_err(|error| Error::os(&error, &extracted))?;
-        }
-        let input = format!("{WORK}/{file}");
-        let output = format!("{WORK}/comment.bin");
-        run(
-            WORK,
-            &[],
-            &[
-                "objcopy",
-                "-O",
-                "binary",
-                "--only-section=.comment",
-                "--set-section-flags",
-                ".comment=alloc",
-                &input,
-                &output,
-            ],
-        )?;
-        if extracted.exists() {
-            read_bytes(&extracted)
-        } else {
-            Ok(Vec::new())
-        }
-    };
-    let mut linked = Vec::new();
-    for variant in VARIANTS {
-        let artifact = format!("zlib_fixture-{variant}");
-        let section = comment(&artifact)?;
-        if section.is_empty() {
-            return Err(Error::value(format!("{artifact} has no .comment section")));
-        }
-        let texts = section
-            .split(|&byte| byte == 0)
-            .filter(|text| !text.is_empty())
-            .map(|text| decode(text).map(Value::str))
-            .collect::<Result<Vec<_>>>()?;
-        linked.push((
-            variant.to_owned(),
-            Value::table([
-                ("artifact", Value::Str(artifact)),
-                ("comment_hex", Value::Str(hex(&section))),
-                ("comment_sha256", Value::Str(sha256_hex(&section))),
-                ("comment_strings", Value::List(texts)),
-            ]),
-        ));
-    }
-    if !comment("pattern_fixture.o")?.is_empty() {
-        return Err(Error::value(
-            "pattern_fixture.o unexpectedly carries a .comment section",
-        ));
-    }
+        let compiler = Compiler {
+            version: first_line(tools, &mounts, BUILD_DIRECTORY, &["gcc", "--version"])?,
+            target: first_line(tools, &mounts, BUILD_DIRECTORY, &["gcc", "-dumpmachine"])?,
+        };
+        let environment = environment(tools, &mounts, BUILD_DIRECTORY)?;
+        let run = run_program(tools, &directory, BUILD_DIRECTORY, &program)?;
+        let executable = read_bytes(&directory.join(&name))?;
 
-    let zlib_digest = fixture_digest("zlib_fixture.c")?;
-    for (variant, program, stdout, stderr) in observations {
-        let flags = [format!("-{variant}"), "-fno-ident".to_owned()];
-        let flags = || strings(flags.iter().map(String::as_str));
         let observation = Value::table([
-            ("scenario", Value::str(SCENARIO)),
-            ("fixture", Value::str(format!("{FIXTURES}/zlib_fixture.c"))),
-            ("fixture_sha256", Value::str(&zlib_digest)),
-            ("command", Value::List(vec![Value::Str(program)])),
             ("argv", Value::List(Vec::new())),
-            // A program that fails stops the capture.
-            ("exit_code", Value::Int(0)),
-            ("stdout", Value::Str(stdout)),
-            ("stderr", Value::Str(stderr)),
+            ("command", Value::List(vec![Value::str(&program)])),
+            ("environment", environment),
+            ("executable_sha256", Value::Str(sha256_hex(&executable))),
+            ("exit_code", Value::Int(i128::from(run.exit_code))),
+            ("fixture", Value::str(FIXTURE_SOURCE)),
+            (
+                "fixture_compile",
+                Value::table([
+                    ("compiler", Value::str("gcc")),
+                    ("flags", flags(&[&level, "-fno-ident"])),
+                ]),
+            ),
+            ("fixture_sha256", Value::str(&fixture_sha256)),
+            ("image", Value::str(tools.image())),
+            ("platform", Value::str(tools.platform())),
+            ("scenario", Value::str("zlib-compress-roundtrip")),
+            ("stderr", Value::Str(run.stderr)),
+            ("stdout", Value::Str(run.stdout)),
             (
                 "toolchain",
                 Value::table([
                     ("family", Value::str("gcc")),
-                    ("version", Value::str(&gcc)),
-                    ("target", Value::str("x86_64-linux-gnu")),
-                ]),
-            ),
-            (
-                "environment",
-                Value::table([
-                    ("os", Value::str("linux")),
-                    ("architecture", Value::str("x86_64")),
-                    ("abi", Value::str("sysv")),
-                    ("pointer_bits", Value::Int(64)),
+                    ("target", Value::str(&compiler.target)),
+                    ("version", Value::str(&compiler.version)),
                 ]),
             ),
             (
                 "zlib",
                 Value::table([
-                    ("version", Value::str(VERSION)),
+                    ("flags", Value::List(build.at("flags")?.items()?)),
                     ("optimization", Value::str(variant)),
-                    ("flags", flags()),
+                    ("version", build.at("library_version")?.clone()),
                 ]),
             ),
-            (
-                "fixture_compile",
-                Value::table([("compiler", Value::str("gcc")), ("flags", flags())]),
-            ),
         ]);
-        let name = format!("observations/zlib_compress_roundtrip.{variant}.raw.json");
-        write(out_root, &name, &observation, report)?;
-    }
+        files.insert(observation_path(variant), document(observation)?);
 
-    let functions = pattern_bytes(&listing)
-        .into_iter()
-        .map(|(name, bytes)| {
-            let entry = Value::table([
-                ("bytes_hex", Value::Str(hex(&bytes))),
-                ("sha256", Value::Str(sha256_hex(&bytes))),
-            ]);
-            (name.to_owned(), entry)
-        })
-        .collect();
-    let pattern = Value::table([
-        (
-            "fixture",
-            Value::str(format!("{FIXTURES}/pattern_fixture.c")),
-        ),
-        (
-            "fixture_sha256",
-            Value::Str(fixture_digest("pattern_fixture.c")?),
-        ),
-        (
-            "compiler",
+        let comment = comment_section(&executable, &name)?
+            .ok_or_else(|| Error::value(format!("{name} has no .comment section")))?;
+        let strings = comment
+            .split(|byte| *byte == 0)
+            .filter(|part| !part.is_empty())
+            .map(|part| Ok(Value::str(decode(part)?)))
+            .collect::<Result<Vec<_>>>()?;
+        comments.push((
+            variant.to_owned(),
             Value::table([
-                ("family", Value::str("gcc")),
-                ("version", Value::str(&gcc)),
-                ("flags", strings(["-O2", "-fno-ident"])),
+                ("artifact", Value::Str(name)),
+                ("comment_hex", Value::Str(hex(&comment))),
+                ("comment_sha256", Value::Str(sha256_hex(&comment))),
+                ("comment_strings", Value::List(strings)),
             ]),
-        ),
-        ("architecture", Value::str("x86_64")),
-        ("functions", Value::Dict(functions)),
-    ]);
-    write(
-        out_root,
-        "pattern/pattern_fixture.raw.json",
-        &pattern,
-        report,
-    )?;
+        ));
+
+        if version.is_none() {
+            let (pattern, object) =
+                pattern_capture(tools, &mounts, &directory, &compiler, &pattern_sha256)?;
+            if comment_section(&object, "pattern_fixture.o")?.is_some() {
+                return Err(Error::value(
+                    "pattern_fixture.o unexpectedly carries a .comment section",
+                ));
+            }
+            files.insert(PATTERN_PATH.to_owned(), document(pattern)?);
+            version = Some(compiler.version);
+        }
+    }
 
     let toolchain = Value::table([
         (
             "compiler",
-            Value::table([("family", Value::str("gcc")), ("version", Value::str(&gcc))]),
+            Value::table([
+                ("family", Value::str("gcc")),
+                (
+                    "version",
+                    version.map_or_else(|| Value::str(""), Value::Str),
+                ),
+            ]),
         ),
         ("image", Value::str("pinned function_toolchain_image")),
-        ("section", Value::str(".comment")),
-        ("positive", Value::Dict(linked.into_iter().collect())),
         (
             "negative",
             Value::table([
                 ("artifact", Value::str("pattern_fixture.o")),
-                ("flags", strings(["-O2", "-fno-ident"])),
                 ("comment_present", Value::Bool(false)),
+                ("flags", flags(&["-O2", "-fno-ident"])),
             ]),
         ),
+        ("positive", Value::Dict(comments.into_iter().collect())),
+        ("section", Value::str(".comment")),
     ]);
-    write(
-        out_root,
-        "pattern/toolchain_comment.raw.json",
-        &toolchain,
-        report,
-    )
+    files.insert(COMMENT_PATH.to_owned(), document(toolchain)?);
+    Ok(files)
 }

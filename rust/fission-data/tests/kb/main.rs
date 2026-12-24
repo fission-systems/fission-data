@@ -4,6 +4,7 @@
 mod common;
 mod contracts;
 mod envelope;
+mod evidence;
 mod fpk2;
 mod generation;
 mod identity;

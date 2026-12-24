@@ -33,14 +33,22 @@ pub fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
-/// The files of `datasets/` that name the toolchain of a dataset.
-fn copy_toolchain_declarations(from: &Path, to: &Path) {
+/// The files of `datasets/` that name the toolchain of a dataset or files of
+/// the repository.
+fn copy_declarations(from: &Path, to: &Path) {
+    const NAMES: [&str; 5] = [
+        "dataset.json",
+        "compilers.jsonl",
+        "patterns.jsonl",
+        "provenance.jsonl",
+        "runtime.jsonl",
+    ];
     for entry in fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
         let name = entry.file_name();
         if entry.file_type().unwrap().is_dir() {
-            copy_toolchain_declarations(&entry.path(), &to.join(&name));
-        } else if name == "dataset.json" || name == "compilers.jsonl" {
+            copy_declarations(&entry.path(), &to.join(&name));
+        } else if NAMES.iter().any(|wanted| name == *wanted) {
             fs::create_dir_all(to).unwrap();
             fs::copy(entry.path(), to.join(&name)).unwrap();
         }
@@ -70,6 +78,7 @@ impl Repo {
             "databases",
             "source",
             "docs/reviews",
+            "fixtures/phase1",
         ] {
             copy_tree(&source.join(directory), &repo.path(directory));
         }
@@ -77,7 +86,7 @@ impl Repo {
             fs::copy(source.join(file), repo.path(file)).unwrap();
         }
         copy_tree(&source.join("toolchains"), &repo.path("toolchains"));
-        copy_toolchain_declarations(&source.join("datasets"), &repo.path("datasets"));
+        copy_declarations(&source.join("datasets"), &repo.path("datasets"));
         // The CompilerDB dataset is rebuilt from its observations.
         for directory in ["fixtures/compilerdb", "datasets/fkb/compilerdb"] {
             if source.join(directory).exists() {

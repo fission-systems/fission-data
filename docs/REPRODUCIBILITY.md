@@ -33,6 +33,7 @@ cargo xtask build-typedb --inputs upstream/inputs
 cargo xtask semantics build
 cargo xtask generate-catalog
 git diff --exit-code
+cargo xtask capture-fixtures --inputs upstream/inputs --check
 cargo xtask validate --release --inputs upstream/inputs
 ```
 
@@ -64,6 +65,16 @@ same compile stage, runs `readelf` from the pinned image on every object and
 reads the dumps itself. It takes the FunctionDB ids from
 `<dir>/databases/functions`, so FunctionDB is built first. The reproducibility
 workflow rebuilds both databases and fails if `git diff` shows any change.
+
+## Zlib fixture captures
+
+`cargo xtask capture-fixtures --inputs upstream/inputs` builds the zlib library
+of each optimization level as FunctionDB does, runs the runtime fixture linked
+with it in the pinned container and compiles the pattern fixture. It writes the
+captures under `fixtures/phase1/`, which the FKB builders read. With `--check`
+it writes nothing and fails if a capture differs; the reproducibility workflow
+runs that. A runtime capture holds the measured exit status, standard output,
+standard error, executable digest and environment of the run.
 
 ## CompilerDB
 

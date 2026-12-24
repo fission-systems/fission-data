@@ -9,6 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use crate::error::{Error, Result};
+use crate::kb::artifacts::require_files;
+use crate::kb::capture::{observation_path, COMMENT_PATH, PATTERN_PATH};
 use crate::kb::common::{
     canonical_json, invalid, jcs_sha256, sha256_hex, strings, subscript, text_at,
 };
@@ -423,6 +425,16 @@ impl Inputs {
             semantic_build,
         })
     }
+}
+
+/// The pinned source and the function build of one variant of this slice.
+pub(crate) fn pinned_build(root: &Path, variant: &str) -> Result<(Value, Value)> {
+    let sources = Sources {
+        root: root.to_path_buf(),
+        catalog: load_toml(&root.join("catalog/sources.toml"))?,
+    };
+    let inputs = Inputs::select(&sources, variant)?;
+    Ok((inputs.source, inputs.function_build))
 }
 
 /// A domain, its table kind, its file name and its rows.
@@ -1334,11 +1346,51 @@ impl<'a> Builder<'a> {
         Ok(payload)
     }
 
+    /// Refuses an observation of another toolchain, library build or source
+    /// file than the ones the records describe.
+    fn check_observation(&self, path: &str, raw: &Value) -> Result<()> {
+        require_files(&self.sources.root, raw)?;
+        let toolchain = subscript(&self.sources.catalog, "toolchain")?;
+        let zlib = subscript(raw, "zlib")?;
+        for (name, found, wanted) in [
+            (
+                "image",
+                subscript(raw, "image")?,
+                subscript(&self.function_build, "toolchain_image")?,
+            ),
+            (
+                "platform",
+                subscript(raw, "platform")?,
+                subscript(toolchain, "function_toolchain_platform")?,
+            ),
+            (
+                "zlib version",
+                subscript(zlib, "version")?,
+                &Value::str(VERSION),
+            ),
+            (
+                "zlib optimization",
+                subscript(zlib, "optimization")?,
+                &Value::str(self.variant.as_str()),
+            ),
+            ("zlib flags", subscript(zlib, "flags")?, &self.flags),
+        ] {
+            if found != wanted {
+                return Err(invalid(format!(
+                    "{path} is not a capture of {}: its {name} is {}, not {}",
+                    text_at(&self.function_build, "id")?,
+                    found.repr(),
+                    wanted.repr()
+                )));
+            }
+        }
+        Ok(())
+    }
+
     fn build_runtime(&mut self) -> Result<()> {
-        let (raw_bytes, raw) = self.sources.json(&format!(
-            "fixtures/phase1/observations/zlib_compress_roundtrip.{}.raw.json",
-            self.variant
-        ))?;
+        let path = observation_path(&self.variant);
+        let (raw_bytes, raw) = self.sources.json(&path)?;
+        self.check_observation(&path, &raw)?;
         let raw_sha = sha256_hex(&raw_bytes);
         let fixture = subscript(&raw, "fixture")?;
         let fixture_digest = sha256_hex(&read_bytes(&self.sources.root.join(fixture.as_str()?))?);
@@ -1380,17 +1432,20 @@ impl<'a> Builder<'a> {
         let observation_id = identity::observation_id(LIBRARY, VERSION, &raw_sha)?;
         let exit_code = subscript(&raw, "exit_code")?;
         let stdout = subscript(&raw, "stdout")?;
+        let stderr = subscript(&raw, "stderr")?;
         let evidence = self.sealer.add_evidence(
             "runtime-raw-observation",
             &Value::table([
-                (
-                    "path",
-                    Value::str("fixtures/phase1/observations/zlib_compress_roundtrip.raw.json"),
-                ),
+                ("path", Value::str(path.as_str())),
                 ("sha256", Value::str(raw_sha.as_str())),
                 ("scenario", scenario.clone()),
                 ("exit_code", exit_code.clone()),
                 ("stdout", stdout.clone()),
+                ("stderr", stderr.clone()),
+                ("environment", subscript(&raw, "environment")?.clone()),
+                ("toolchain", subscript(&raw, "toolchain")?.clone()),
+                ("image", subscript(&raw, "image")?.clone()),
+                ("platform", subscript(&raw, "platform")?.clone()),
             ]),
         )?;
         let evidence = [evidence];
@@ -1420,16 +1475,11 @@ impl<'a> Builder<'a> {
             ("contract_id", Value::str(RUNTIME_CONTRACT)),
             ("observation_ordinal", Value::Int(1)),
             ("raw_observation_sha256", Value::Str(raw_sha)),
-            (
-                "raw_observation_path",
-                Value::Str(format!(
-                    "fixtures/phase1/observations/zlib_compress_roundtrip.{}.raw.json",
-                    self.variant
-                )),
-            ),
+            ("raw_observation_path", Value::Str(path)),
             ("plan_ref", Value::Str(plan_id)),
             ("exit_code", exit_code.clone()),
             ("stdout", stdout.clone()),
+            ("stderr", stderr.clone()),
             ("contract_result", Value::str("pass")),
         ]);
         self.add(
@@ -1444,8 +1494,9 @@ impl<'a> Builder<'a> {
     }
 
     fn build_pattern(&mut self) -> Result<()> {
-        let path = "fixtures/phase1/pattern/pattern_fixture.raw.json";
+        let path = PATTERN_PATH;
         let (bytes, raw) = self.sources.json(path)?;
+        require_files(&self.sources.root, &raw)?;
         let functions = subscript(&raw, "functions")?;
         let positive = subscript(functions, "phase1_pattern_target")?;
         let negative = subscript(functions, "phase1_pattern_negative")?;
@@ -1470,6 +1521,7 @@ impl<'a> Builder<'a> {
             &Value::table([
                 ("path", Value::str(path)),
                 ("sha256", Value::Str(sha256_hex(&bytes))),
+                ("fixture", subscript(&raw, "fixture")?.clone()),
                 ("fixture_sha256", subscript(&raw, "fixture_sha256")?.clone()),
                 ("positive_sha256", positive_sha.clone()),
                 ("negative_sha256", negative_sha.clone()),
@@ -1502,7 +1554,7 @@ impl<'a> Builder<'a> {
 
     /// A metadata-tier rule: the `.comment` string of the pinned toolchain.
     fn build_toolchain_pattern(&mut self) -> Result<()> {
-        let path = "fixtures/phase1/pattern/toolchain_comment.raw.json";
+        let path = COMMENT_PATH;
         let (bytes, raw) = self.sources.json(path)?;
         let positives = subscript(&raw, "positive")?.as_map()?;
         let mut levels: Vec<&str> = positives.keys().map(String::as_str).collect();
@@ -1601,6 +1653,10 @@ impl<'a> Builder<'a> {
         self.build_semantic(&functions, &legacy_types)?;
         self.build_runtime()?;
         self.build_pattern()?;
+
+        for row in self.records.values().flatten().chain(&self.sealer.evidence) {
+            require_files(&self.sources.root, row)?;
+        }
 
         let all_records = by_entity(self.records.values().flatten())?;
         let known = KnownIds {

@@ -56,6 +56,8 @@ jobs:
           cargo xtask generate-catalog
           git diff --exit-code -- databases/semantics catalog/semantics.toml docs/reviews
           test -z "$(git status --porcelain -- databases/semantics docs/reviews)"
+      - name: Recapture the zlib fixtures and compare
+        run: cargo xtask capture-fixtures --inputs upstream/inputs --check
       - name: Validate catalog, policy, citations and tests
         run: |
           set -euo pipefail

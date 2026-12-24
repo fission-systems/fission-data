@@ -32,6 +32,8 @@ pub struct Elf<'a> {
     pub text_section: bool,
     pub class: u8,
     pub data: u8,
+    /// The contents of a `.comment` section; none is written without them.
+    pub comment: &'a [u8],
 }
 
 impl Default for Elf<'_> {
@@ -45,6 +47,7 @@ impl Default for Elf<'_> {
             text_section: true,
             class: 2,
             data: 1,
+            comment: b"",
         }
     }
 }
@@ -72,6 +75,9 @@ impl Elf<'_> {
         names.retain(|name| {
             (self.symtab || *name != ".symtab") && (self.text_section || *name != ".text")
         });
+        if !self.comment.is_empty() {
+            names.push(".comment");
+        }
         let index_of: HashMap<&str, u32> = names.iter().copied().zip(1..).collect();
 
         let mut strtab = vec![0];
@@ -123,6 +129,7 @@ impl Elf<'_> {
                 ".symtab" => (&symtab, SHT_SYMTAB, 0, 8),
                 ".rela.text" => (&rela, SHT_RELA, 0x40, 8),
                 ".shstrtab" => (&shstrtab, SHT_STRTAB, 0, 1),
+                ".comment" => (self.comment, SHT_PROGBITS, 0, 1),
                 _ => (b"", SHT_STRTAB, 0, 1),
             };
             pad(&mut body, alignment);

@@ -4,20 +4,10 @@
 use fission_data::kb::generation::build_generation;
 use fission_data::kb::zlib::{build_zlib, VARIANTS};
 
-use crate::common::{copy_tree, Repo};
-use crate::support::{assert_same_files, rejects, repository_root, version_root, GENERATION_ID};
+use crate::common::Repo;
+use crate::support::{assert_same_files, rejects, version_root, GENERATION_ID};
 
 const CATALOG: &str = "catalog/sources.toml";
-
-/// A copy of everything the builder reads.
-fn inputs() -> Repo {
-    let repo = Repo::copy();
-    copy_tree(
-        &repository_root().join("fixtures/phase1"),
-        &repo.path("fixtures/phase1"),
-    );
-    repo
-}
 
 /// A `[[function_build]]` or `[[type_build]]` that differs from the zlib ones
 /// in the keys given, with its rows below `databases/other`.
@@ -99,7 +89,7 @@ fn add_other_libraries(repo: &Repo) {
 
 #[test]
 fn the_inputs_of_another_library_or_build_change_nothing() {
-    let repo = inputs();
+    let repo = Repo::copy();
     add_other_libraries(&repo);
     let out = tempfile::tempdir().unwrap();
     for variant in VARIANTS {
@@ -112,7 +102,7 @@ fn the_inputs_of_another_library_or_build_change_nothing() {
 
 /// The result of building the O2 variant from inputs that `change` edited.
 fn build_after(change: impl FnOnce(&Repo)) -> fission_data::error::Result<()> {
-    let repo = inputs();
+    let repo = Repo::copy();
     add_other_libraries(&repo);
     change(&repo);
     let out = tempfile::tempdir().unwrap();

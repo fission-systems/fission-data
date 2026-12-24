@@ -63,7 +63,7 @@ resource root or an FKB image. The FPK file paths under `signatures/` in the
 The Ghidra-derived FID corpus (`signatures/fid/`, `source/fid/`,
 `catalog/manifest.toml`) was removed from the main branch; the `fid-1`
 release keeps it available. Fission has since removed its FID engine, so only
-its releases up to `v1.2.0` use that archive. See README "Legacy FID".
+its releases `v0.7.0` to `v1.2.0` use that archive. See README "Legacy FID".
 
 ## Target knowledge databases
 

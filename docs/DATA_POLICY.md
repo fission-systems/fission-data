@@ -28,10 +28,11 @@ The release workflow runs `cargo xtask validate --release` and fails if any
 shipped dataset lacks verified provenance or a resolved license, or if the full
 text of a used license is missing from `NOTICE`. The `functiondb-*` bundle holds
 only `signatures/*`, `SHA256SUMS.*` and `NOTICE`, so `NOTICE` carries the full
-Apache-2.0 and Zlib texts and remains the license-bearing archive member. Native FunctionDB and TypeDB datasets are built from the pinned zlib
-1.3.1 source archive in the digest-pinned `gcc:13.3.0` container, with full
-build flags and outputs recorded in `catalog/sources.toml`,
-`catalog/functions.toml` and `catalog/types.toml`.
+Apache-2.0 and Zlib texts and remains the license-bearing archive member.
+Native FunctionDB and TypeDB datasets are built from the pinned zlib 1.3.1
+source archive in the digest-pinned `gcc:13.3.0` container, with full build
+flags and outputs recorded in `catalog/sources.toml`, `catalog/functions.toml`
+and `catalog/types.toml`.
 `NOASSERTION` remains defined for future unresolved datasets.
 
 ## Maintenance status

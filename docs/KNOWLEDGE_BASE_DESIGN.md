@@ -7,9 +7,9 @@ packaging and the `fkb-*` release (Phases 5–6) are not implemented. See
 [`STATUS.md`](STATUS.md) for the status of each area.
 
 Two later changes matter for the runtime and release parts of this document:
-FKB has a single-file runtime image, [FPK3](FPK3_SPEC.md), shipped per target
-([ADR 0002](adr/0002-fpk3-distribution.md)), and Fission removed its resource
-installer and its FID engine.
+FKB has a single-file runtime image, [FPK3](FPK3_SPEC.md), to be shipped per
+target ([ADR 0002](adr/0002-fpk3-distribution.md)), and Fission removed its
+resource installer and its FID engine.
 
 This document combines the earlier nine-database integration design with the
 multi-language Knowledge Base proposal. It defines the target architecture for

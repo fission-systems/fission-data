@@ -5,10 +5,12 @@
 //! format can express each row of the design's evidence table; which markers
 //! are real is for fixtures built from real binaries to decide.
 
+use std::time::{Duration, Instant};
+
 use fission_kb::detection::{
     BinaryFacts, BinaryFormat, Evidence, LinkerVersion, RuleMatch, RuleSet, RuleTarget, Section,
     MAX_EVIDENCE_TEXT, MAX_REQUIRED_VERSIONS, MAX_RULES, MAX_RULE_FILE_BYTES, MAX_SECTIONS,
-    MAX_SECTION_BYTES, MAX_VERSION_NAME,
+    MAX_SECTION_BYTES, MAX_TEXT, MAX_VERSION_NAME,
 };
 use fission_kb::error::Error;
 
@@ -482,6 +484,51 @@ fn evidence_is_bounded_and_holds_the_matched_text() {
         .collect();
     let found = matches(&elf(&[(".comment", many.as_bytes())]));
     assert_eq!(found[0].evidence.len(), 4);
+}
+
+#[test]
+fn overlapping_occurrences_are_all_tried() {
+    let rules = RuleSet::from_json(&rule_file(&rule(
+        "elf",
+        r#"{"section_string": {"section": ".comment", "contains": "xx",
+                              "followed_by": {"hex_digits": 1}}},
+           {"section_string": {"section": ".comment", "contains": "abab"}}"#,
+        r#", "version": {"in_string_after": "abab"}"#,
+    )))
+    .unwrap();
+    // Only the second occurrence of each text is followed by what it needs.
+    let found = rules
+        .matches(&elf(&[(".comment", b"xxx0\0ababab1.2\0")]))
+        .unwrap();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].version.as_deref(), Some("1.2"));
+}
+
+#[test]
+fn a_repetitive_text_does_not_multiply_the_cost_of_a_scan() {
+    // Every position of the section starts an occurrence, and none is followed
+    // by what is wanted. Searching again from each position would cost the
+    // length of the text each time: many seconds here, not milliseconds.
+    let text = "a".repeat(MAX_TEXT);
+    let run = vec![b'a'; 16 << 20];
+    let hex = string_condition(&format!(
+        r#""section": ".comment", "contains": "{text}",
+           "followed_by": {{"hex_digits": 1, "then": "!"}}"#
+    ));
+    let version = rule(
+        "elf",
+        STRING,
+        &format!(r#", "version": {{"in_string_after": "{text}"}}"#),
+    )
+    .replace(r#""contains": "x""#, r#""contains": "a""#);
+    for (rule, held) in [(hex, false), (version, true)] {
+        let rules = RuleSet::from_json(&rule_file(&rule)).unwrap();
+        let start = Instant::now();
+        let found = rules.matches(&elf(&[(".comment", &run)])).unwrap();
+        let took = start.elapsed();
+        assert_eq!(!found.is_empty(), held, "{found:?}");
+        assert!(took < Duration::from_secs(5), "{took:?}");
+    }
 }
 
 fn rejected(facts: &BinaryFacts<'_>, wanted: &str) {

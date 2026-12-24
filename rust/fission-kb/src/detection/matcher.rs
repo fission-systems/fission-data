@@ -226,15 +226,48 @@ fn position(run: &str, wanted: &SectionString) -> Option<usize> {
     })
 }
 
-/// Every position of the non-empty ASCII `text` in the ASCII `run`, including
-/// overlapping ones.
+/// Every position of the non-empty ASCII `text` in `run`, including
+/// overlapping ones, in time linear in both. Most runs need the first one
+/// only, or have none; the others are read once more for all of theirs.
 fn occurrences<'a>(run: &'a str, text: &'a str) -> impl Iterator<Item = usize> + 'a {
-    let mut from = 0;
-    std::iter::from_fn(move || {
-        let at = from + run.get(from..)?.find(text)?;
-        from = at + 1;
-        Some(at)
-    })
+    let first = run.find(text);
+    first
+        .into_iter()
+        .chain(first.into_iter().flat_map(move |first| {
+            let from = first + 1;
+            overlapping(&run.as_bytes()[from..], text.as_bytes()).map(move |at| from + at)
+        }))
+}
+
+/// Knuth-Morris-Pratt: every position of the non-empty `needle` in `haystack`.
+/// Searching anew after each position would cost the length of the needle for
+/// every one of them.
+fn overlapping<'a>(haystack: &'a [u8], needle: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
+    // For each prefix of the needle, the length of its longest proper prefix
+    // that is also its suffix: what is still matched when it cannot grow.
+    let mut border = vec![0; needle.len()];
+    let mut length = 0;
+    for index in 1..needle.len() {
+        while length > 0 && needle[index] != needle[length] {
+            length = border[length - 1];
+        }
+        length += usize::from(needle[index] == needle[length]);
+        border[index] = length;
+    }
+    let mut matched = 0;
+    haystack
+        .iter()
+        .enumerate()
+        .filter_map(move |(index, byte)| {
+            while matched > 0 && *byte != needle[matched] {
+                matched = border[matched - 1];
+            }
+            matched += usize::from(*byte == needle[matched]);
+            (matched == needle.len()).then(|| {
+                matched = border[matched - 1];
+                index + 1 - needle.len()
+            })
+        })
 }
 
 /// The first dotted number that directly follows `after` in `text`.
@@ -351,4 +384,33 @@ fn excerpt(run: &str, at: usize) -> &str {
         .saturating_sub(EVIDENCE_LEAD)
         .min(run.len() - MAX_EVIDENCE_TEXT);
     &run[start..start + MAX_EVIDENCE_TEXT]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::occurrences;
+
+    /// Every string over `a` and `b` of up to `longest` bytes.
+    fn strings(longest: u32) -> impl Iterator<Item = String> {
+        (0..=longest).flat_map(|length| {
+            (0..1_u32 << length).map(move |bits| {
+                (0..length)
+                    .map(|at| if bits >> at & 1 == 0 { 'a' } else { 'b' })
+                    .collect()
+            })
+        })
+    }
+
+    #[test]
+    fn occurrences_are_those_of_a_check_at_every_position() {
+        for text in strings(5).filter(|text| !text.is_empty()) {
+            for run in strings(10) {
+                let wanted: Vec<usize> = (0..run.len())
+                    .filter(|at| run[*at..].starts_with(&text))
+                    .collect();
+                let found: Vec<usize> = occurrences(&run, &text).collect();
+                assert_eq!(found, wanted, "{text:?} in {run:?}");
+            }
+        }
+    }
 }

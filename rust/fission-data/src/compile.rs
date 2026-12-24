@@ -94,13 +94,23 @@ fn check_members(data: &[u8], root: &str) -> Result<()> {
     let below = format!("{root}/");
     let mut archive = tar::Archive::new(flate2::read::MultiGzDecoder::new(data));
     for entry in archive.entries().map_err(broken)? {
-        let entry = entry.map_err(broken)?;
+        let mut entry = entry.map_err(broken)?;
         let kind = entry.header().entry_type();
         if kind.is_pax_global_extensions() {
             continue;
         }
+        let pax_path = entry
+            .pax_extensions()
+            .map_err(broken)?
+            .is_some_and(|mut records| {
+                records.any(|record| record.is_ok_and(|record| record.key_bytes() == b"path"))
+            });
         let mut name = String::from_utf8_lossy(&entry.path_bytes()).into_owned();
-        if kind.is_dir() || name.ends_with('/') {
+        // `tarfile` drops trailing slashes from a PAX path and from the name
+        // of a directory, which an old header without a type marks by ending
+        // in one.
+        let untyped = entry.header().as_old().linkflag[0] == 0;
+        if pax_path || kind.is_dir() || (untyped && name.ends_with('/')) {
             name.truncate(name.trim_end_matches('/').len());
         }
         if name.starts_with('/') || name.split('/').any(|part| part == "..") {

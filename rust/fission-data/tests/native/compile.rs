@@ -134,6 +134,55 @@ fn unsafe_members_are_rejected_before_anything_runs() {
     }
 }
 
+/// `tarfile` drops trailing slashes from the name of a directory, which an
+/// old header without a type marks by ending in one, and from a PAX path. A
+/// message shows every other name as it is.
+#[test]
+fn a_member_name_keeps_the_trailing_slash_that_python_keeps() {
+    for (entry, message) in [
+        (
+            Entry::Symlink("pkg-1.0/link/", "x"),
+            "archive link not allowed: 'pkg-1.0/link/'",
+        ),
+        (Entry::File("/", b""), "unsafe archive member '/'"),
+        (
+            Entry::File("other/", b""),
+            "archive member 'other/' is outside 'pkg-1.0'",
+        ),
+        (
+            Entry::Directory("other//"),
+            "archive member 'other' is outside 'pkg-1.0'",
+        ),
+    ] {
+        assert_eq!(failure(&[entry]).0, message);
+    }
+
+    let outside = "archive member 'other' is outside 'pkg-1.0'";
+    let mut old = tar::Header::new_old();
+    old.as_old_mut().name[..6].copy_from_slice(b"other/");
+    let mut extended = tar::Header::new_ustar();
+    extended.set_entry_type(tar::EntryType::XHeader);
+    extended.set_path("pax").unwrap();
+    let mut named = tar::Header::new_ustar();
+    named.set_path("pkg-1.0/short").unwrap();
+    let pax: &[u8] = b"15 path=other/\n";
+    for members in [vec![(old, &b""[..])], vec![(extended, pax), (named, b"")]] {
+        let mut builder = tar::Builder::new(flate2::write::GzEncoder::new(
+            Vec::new(),
+            flate2::Compression::default(),
+        ));
+        for (mut header, content) in members {
+            header.set_size(content.len() as u64);
+            header.set_cksum();
+            builder.append(&header, content).unwrap();
+        }
+        let data = builder.into_inner().unwrap().finish().unwrap();
+        let work = tempfile::tempdir().unwrap();
+        let error = compile_archive(&data, &two_objects(), work.path()).unwrap_err();
+        assert_eq!(error.to_string(), outside);
+    }
+}
+
 #[test]
 fn a_file_that_is_not_an_archive_is_rejected() {
     let tools = two_objects();

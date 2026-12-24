@@ -90,6 +90,6 @@ at offset 4 in FPK1 and at offset 8 in FPK2.
 ## Not done yet
 
 - The registry still marks kinds 23–29 `proposed`, and
-  `rust/fission-data/tests/kb/contracts.rs` asserts that value. Both change
-  together.
+  `rust/fission-data/tests/kb/contracts.rs` asserts that value for kind 29. The
+  test changes together with the registry.
 - Fission has no list of its own kind numbers and no check against this one.

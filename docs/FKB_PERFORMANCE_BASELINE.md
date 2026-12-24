@@ -78,7 +78,8 @@ size-bucket occupancy grows exactly linearly with the replica count
 
 ### 2.2 Measurements
 
-`benchmarks/fkb_read_path.py` builds `rust/fission-kb/benches/read_path.rs`
+`benchmarks/fkb_read_path.py` (since replaced by `cargo xtask bench`, see
+[section 2.4](#24-reproduce)) built `rust/fission-kb/benches/read_path.rs`
 (`harness = false`, bench profile = release) once and runs it per dataset:
 
 - **Memory/time modes**, each in a fresh process, 3 runs (median time, max
@@ -144,13 +145,14 @@ cargo xtask build-scale-generation --impls 10000 --validate
 cargo xtask build-scale-generation --impls 30000
 cargo xtask build-scale-generation --impls 59917
 
-# Full baseline (memory/time modes, phases, queries) -> JSON report
-python3 benchmarks/fkb_read_path.py \
-  --dataset zlib=datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0 \
-  --dataset 10k=target/fkb-scale/impls-10000-seed-1-block-4096 \
-  --dataset 30k=target/fkb-scale/impls-30000-seed-1-block-4096 \
-  --dataset 60k=target/fkb-scale/impls-59917-seed-1-block-4096 \
-  --memory-runs 3 --phase-repeats 3 --query-budget-ms 1000 \
+# Full baseline (memory/time modes, phases, queries) -> JSON report.
+# The numbers below were taken with benchmarks/fkb_read_path.py, which this
+# command replaces.
+cargo xtask bench --diagnostics --samples 3 \
+  --generation zlib=datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0 \
+  --generation 10k=target/fkb-scale/impls-10000-seed-1-block-4096 \
+  --generation 30k=target/fkb-scale/impls-30000-seed-1-block-4096 \
+  --generation 60k=target/fkb-scale/impls-59917-seed-1-block-4096 \
   --report target/fkb-scale/read-path-report.json
 
 # Single measurements
@@ -447,5 +449,5 @@ re-decompression above and partly from memory pressure and machine load at
   allocation counts are available without an allocator hook.
 - An idle machine: all runs shared the CPU with unrelated workloads (load
   average 20–100), and the 30k/60k runs were under memory pressure.
-- Linux. On Linux `fkb_read_path.py` uses `/usr/bin/time -v` for peak RSS;
+- Linux. On Linux `fkb_read_path.py` used `/usr/bin/time -v` for peak RSS;
   the live heap (`heap`) and peak footprint values are macOS-only.

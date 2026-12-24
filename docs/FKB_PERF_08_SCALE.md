@@ -233,15 +233,13 @@ million-function image:
 (cd rust/fission-kb && cargo build --release --features writer --example scale_image)
 target/release/examples/scale_image --replicas 239 \
   --out 100k.fpk3 --probes 100k.json          # --relocations scattered
-(cd rust/fission-kb && cargo bench --bench read_path --no-run)  # prints its path
-python3 benchmarks/fpk3_scale.py --bench BENCH_BINARY \
-  --image 100k=100k.fpk3:100k.json --clone > scale.json
+cargo xtask bench --image 100k=100k.fpk3:100k.json --report scale.json
 ```
 
 - The images above use 24, 144, 239 and 2,387 replicas.
-- `--clone` makes the uncached copy of each cold run as an APFS clone. At 10k
-  and 100k this gave the same disk reads as a full copy, and times within the
-  noise. Leave it out on other file systems.
+- The figures above were taken with `benchmarks/fpk3_scale.py`, which
+  `cargo xtask bench` has replaced. `bench` always makes a full copy for a cold
+  run (the script could make an APFS clone) and does not count page faults.
 - One image and one cache size: `read_path image-queries IMAGE PROBES
   --page-cache-mib 512`.
 

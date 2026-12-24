@@ -100,12 +100,12 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test --locked --all-features
 ```
 
-`benches/read_path.rs` is a read-path baseline binary (`harness = false`).
+`benches/read_path.rs` is a read-path benchmark binary (`harness = false`).
 Plain `cargo bench` runs a short phase and query benchmark on the committed
-zlib generation; `benchmarks/fkb_read_path.py` drives the full per-process
-memory and latency measurements described in
-`docs/FKB_PERFORMANCE_BASELINE.md`. The `open-fpk3` and `open-fpk3-bytes`
-modes, and `queries --fpk3 IMAGE` or `--fpk3-bytes IMAGE` (with
-`--page-cache-mib N`), measure the FPK3 reader. `cold-probes` and `cold` serve
-`benchmarks/fpk3_cold_start.py`, which measures queries from a cold start.
-`image-queries` needs no generation and serves `benchmarks/fpk3_scale.py`.
+zlib generation. `cargo xtask bench` runs one process per measurement with it
+and writes a report; see
+[`benchmarks/README.md`](../../benchmarks/README.md). The `open-fpk3` and
+`open-fpk3-bytes` modes, and `queries --fpk3 IMAGE` or `--fpk3-bytes IMAGE`
+(with `--page-cache-mib N`), measure the FPK3 reader. `cold-probes` and `cold`
+measure the first queries of a fresh process, and `image-queries` needs no
+generation.

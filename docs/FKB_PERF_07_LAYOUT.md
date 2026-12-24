@@ -143,6 +143,7 @@ difference on these scenarios.
 
 As in the [cold-start document](FKB_PERF_06_COLD_START.md#reproducing).
 `fpk3 build --payload-block-target N` sets the block size.
-`fpk3_cold_start.py` now flushes the drive's write queue on macOS before it
+`fpk3_cold_start.py`, since replaced by `cargo xtask bench`, was changed to
+flush the drive's write queue on macOS before it
 measures. Without that, first reads of a new copy waited for its writes and
 some cold runs looked 40 to 60 ms slower than they were.

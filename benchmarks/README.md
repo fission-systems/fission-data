@@ -64,45 +64,75 @@ offsets pass for each of O0/O2/Os; two `.c`-private structs are skipped.
 The evaluate workflow runs it in its own `typedb-accuracy` job and uploads
 `typedb-accuracy-report` with `if: always()` so the report survives failures.
 
-## FKB read-path baseline (FKB-PERF-00)
-
-`fkb_read_path.py` measures the current FPK2/generation read path of the Rust
-reference reader (`rust/fission-kb`): cold `KnowledgeResolver::open` time and
-its phase breakdown, peak RSS, live heap after open, on-disk bytes per domain
-(JSONL vs FPK2) and warm query latency. Synthetic generations at larger sizes
-come from `cargo xtask build-scale-generation`, which writes to the gitignored
-`target/fkb-scale/` directory. Method, commands and results are in
-[`docs/FKB_PERFORMANCE_BASELINE.md`](../docs/FKB_PERFORMANCE_BASELINE.md).
+## Knowledge base read path (`cargo xtask bench`)
 
 ```sh
-cargo xtask build-scale-generation --impls 10000
-python3 benchmarks/fkb_read_path.py \
-  --dataset zlib=datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0 \
-  --dataset 10k=target/fkb-scale/impls-10000-seed-1-block-4096
+cargo xtask bench                                     # measure, write target/fkb-bench/report.json
+cargo xtask bench --baseline BASELINE               # ... and compare
+cargo xtask bench --compare-only REPORT --baseline BASELINE
 ```
 
-The bench binary also measures the FPK3 reader (FKB-PERF-05) directly; see
-[`docs/FKB_PERF_06_QUERIES.md`](../docs/FKB_PERF_06_QUERIES.md). Build an image
-with the `fpk3` binary (`writer` feature), then run, from `rust/fission-kb`:
+One run measures the committed zlib generation and a synthetic generation of
+at least 2,000 function implementations (`--scale-impls`), each both as a
+generation directory (`fpk2`: JSONL and FPK2 shards) and as the FPK3 image
+built from it (`fpk3`):
+
+- **Cold start:** `KnowledgeResolver` opened once in each of `--samples` fresh
+  processes, with the files in the operating system's cache and with a fresh
+  copy that is not (`F_NOCACHE` on macOS, `POSIX_FADV_DONTNEED` on Linux;
+  `--no-uncached` skips these). The drive's own cache is not flushed.
+- **Memory:** resident set size after the open and its peak, from the same
+  processes.
+- **Latency:** p50, p95 and p99 of every `KnowledgeResolver` query, with
+  inputs that hit and inputs that miss. A hit set that misses or a miss set
+  that hits fails the run, so a matching regression cannot make the reader look
+  faster. Byte-level hits need code bytes, which only synthetic generations
+  have; queries without inputs are listed under `not_measured`.
+- **First queries:** for FPK3, what a process that just opened the image needs
+  for its first lookups, scenario by scenario, with page verifications and
+  disk reads. With `--no-uncached` the image is in the operating system's
+  cache.
+- **Size:** raw and gzip bytes, by table and file for a generation and by
+  segment for an image.
+
+The report records the machine, the toolchain, the commit and the load
+averages. Inputs are identified by digest and by repository-relative path or
+file name only; no other local path is recorded.
+
+Other inputs replace the two default ones:
 
 ```sh
-cargo bench --bench read_path -- open-fpk3 IMAGE
-cargo bench --bench read_path -- queries GENERATION_DIR --fpk3 IMAGE \
-  --page-cache-mib 256
+cargo xtask build-scale-generation --impls 59917
+cargo xtask bench --generation 60k=target/fkb-scale/impls-59917-seed-1-block-4096
+
+cargo run --release -p fission-kb --features writer --example scale_image -- \
+  --replicas 2387 --out target/1m.fpk3 --probes target/1m.json
+cargo xtask bench --image 1m=target/1m.fpk3:target/1m.json
 ```
 
-Each `open-fpk3` run measures one open in a fresh process, so repeat the
-command for a median. `open-fpk3-bytes` and `--fpk3-bytes` read the whole
-image into memory instead of reading pages on demand.
+`--diagnostics` adds the parts of opening a generation: the time of each phase,
+each component load on its own and, on macOS, the live heap.
 
-`fpk3_cold_start.py` measures queries in a fresh process with the image not
-in the operating system's cache; see
-[`docs/FKB_PERF_06_COLD_START.md`](../docs/FKB_PERF_06_COLD_START.md).
+The measurements are modes of the reader's bench binary,
+[`rust/fission-kb/benches/read_path.rs`](../rust/fission-kb/benches/read_path.rs),
+which can also be run by hand. The harness runs on macOS and Linux.
 
-`fpk3_scale.py` measures images of growing size, written by the `scale_image`
-example of `rust/fission-kb`, and `relocation_masks.py` measures how many
-relocation masks the functions of real static libraries have; see
-[`docs/FKB_PERF_08_SCALE.md`](../docs/FKB_PERF_08_SCALE.md). The second also counts
+### Comparing with a baseline
+
+`--baseline` fails the command on a regression:
+
+- **Sizes** are always checked (by default more than 1% larger fails).
+- **Times and memory** are checked only if both reports are of the same kind of
+  machine and neither was taken on a loaded one (by default 50% slower or 20%
+  more memory fails). Otherwise they are printed and do not fail.
+- A baseline whose input data differs, or that has a metric the new report
+  lacks, fails: take a new baseline.
+
+## Other knowledge base measurements
+
+`relocation_masks.py` measures how many relocation masks the functions of real
+static libraries have; see
+[`docs/FKB_PERF_08_SCALE.md`](../docs/FKB_PERF_08_SCALE.md). It also counts
 the hashes of a lookup with and without code samples; see
 [`docs/FKB_PERF_08_SAMPLES.md`](../docs/FKB_PERF_08_SAMPLES.md).
 

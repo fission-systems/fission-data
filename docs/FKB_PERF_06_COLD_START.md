@@ -124,17 +124,15 @@ from fewer reads, but that has not been measured.
 
 ## Reproducing
 
-From the repository root, with an image built by the `fpk3` binary:
+The figures above were taken with `benchmarks/fpk3_cold_start.py`, which
+`cargo xtask bench` has replaced. From the repository root, the same scenarios
+on a generation and on the image built from it
+([`benchmarks/README.md`](../benchmarks/README.md)):
 
 ```sh
-cd rust/fission-kb
-cargo bench --no-run --bench read_path   # prints the path of BENCH
-BENCH cold-probes GENERATION_DIR > PROBES
-cd ../..
-python3 benchmarks/fpk3_cold_start.py --bench BENCH --image IMAGE \
-  --probes PROBES --disk cold
+cargo xtask bench --generation NAME=GENERATION_DIR
 ```
 
-The script copies the image so that the operating system has not cached it:
+It copies the image so that the operating system has not cached it:
 `F_NOCACHE` on macOS, `POSIX_FADV_DONTNEED` on Linux. It needs no root access
 and does not flush the drive's own cache. Only the macOS path has been run.

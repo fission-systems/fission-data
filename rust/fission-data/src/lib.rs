@@ -30,6 +30,7 @@ pub mod semantic_build;
 pub mod semantic_commands;
 pub mod sources;
 pub mod text;
+pub mod toolchains;
 pub mod typedb;
 mod validate;
 pub mod value;

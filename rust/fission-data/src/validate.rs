@@ -32,6 +32,7 @@ use crate::text::{
     decode, is_space, join, list, load_json, load_toml, read_bytes, read_text, relative_to,
     split_lines,
 };
+use crate::toolchains::{self, Pins};
 use crate::typedb::compute_hashes;
 use crate::value::{distinct, is_sorted_unique, repr_list, repr_tuple, sorted, Key, Map, Value};
 
@@ -1605,10 +1606,30 @@ impl Validator<'_> {
         self.release_license_texts(provenance, licenses, datasets)
     }
 
+    /// The toolchain pins, and that every dataset uses them and no held-out
+    /// version.
+    fn toolchains(&mut self) -> Result<()> {
+        if self.catalog(toolchains::PINS)?.is_none() {
+            return Ok(());
+        }
+        let pins = Pins::load(self.root)?;
+        for error in pins.check() {
+            self.error(format!("{}: {error}", toolchains::PINS));
+        }
+        self.enter("toolchains of the datasets");
+        for used in toolchains::dataset_uses(self.root)? {
+            if let Some(error) = pins.check_use(&used) {
+                self.error(error);
+            }
+        }
+        Ok(())
+    }
+
     fn repository(&mut self, options: &Options) -> Result<()> {
         let licenses = self.licenses()?;
         let provenance = self.provenance(&licenses)?;
         self.sources(&provenance)?;
+        self.toolchains()?;
         // The catalog builders look provenance records up by name.
         let named = by_name(&provenance);
         let functions = self.functions(&provenance, &named)?;
@@ -1688,6 +1709,12 @@ fn summary(root: &Path, options: &Options) -> Result<Vec<String>> {
             datasets.length()?
         ));
     }
+    let pins = Pins::load(root)?;
+    lines.push(format!(
+        "ok: {} toolchain pins, {} held-out version lines; datasets use pinned toolchains only",
+        pins.toolchains.len(),
+        pins.held_out.len()
+    ));
     if options.release {
         lines.push("ok: all datasets cleared for redistribution".to_owned());
     }

@@ -90,6 +90,7 @@ catalog/semantics.toml                       generated SemanticDB dataset invent
 catalog/provenance.toml                      upstream, status and provenance per dataset family
 catalog/licenses.toml                        license records referenced by provenance
 catalog/sources.toml                         pinned upstream sources and build toolchains
+toolchains/                                  pinned compiler toolchains and held-out versions
 licenses/                                    upstream license texts
 schemas/                                     public JSON Schemas for catalogs and records
 rust/fission-data/                           data tooling: validation, FKB v2 rules and builders
@@ -112,7 +113,7 @@ Validation and the FKB v2 builders need the Rust toolchain pinned in
 (standard library only; no third-party packages).
 
 ```sh
-cargo xtask validate                   # catalogs, native datasets, FPK digests, schemas
+cargo xtask validate                   # catalogs, native datasets, FPK digests, schemas, toolchain pins
 cargo xtask validate --release         # also enforces policy and license texts in NOTICE
 cargo xtask validate --inputs upstream/inputs        # also checks SemanticDB citations
 cargo test --locked --all-features     # reader, validator and their tests

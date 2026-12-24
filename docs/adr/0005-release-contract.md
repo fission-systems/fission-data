@@ -32,8 +32,8 @@ resource installer. The facts today:
   takes the expected image root digest from `FISSION_FKB_IMAGE_ROOT`. No
   Fission release contains that consumer: `v1.2.0` predates it.
 
-So the installer that design sections 8 and 9 extend does not exist any more,
-and somebody has to own installation again.
+So the installer that the design built on does not exist any more, and somebody
+has to own installation again.
 
 ## Decision
 
@@ -70,10 +70,19 @@ and alias indexes, shard manifests, JSONL and FPK2 tables, including the kind
 texts.
 
 **Maintainer choice: legacy FPK1 tables.** Default: the FKB archives carry no
-`signatures/functions`, `types` or `semantics` tree; those tables stay in
-`functiondb-1`, unchanged. Alternative: ship them in every runtime archive, as
-design section 10 point 2 describes. Its reason, an old installer that reads
-both, is gone, and an old installer rejects `fission-kb.json` anyway.
+`signatures/functions`, `types` or `semantics` tree. `functiondb-1`, with the
+FunctionDB and TypeDB tables, stays published unchanged; the SemanticDB FPK1
+table has never been released and stays in the repository. Alternative: ship the
+trees in every runtime archive, as design section 10 point 2 describes. Its
+reason, an old installation that reads both, is gone: the old installer rejects
+an archive with `fission-kb.json`.
+
+**Maintainer choice: version source.** Default: the release version is written
+in one place in this repository, and the tag, the asset names,
+`fission-kb.json` and the distribution manifest are generated from it. It is
+separate from the crate versions. Alternative: use the version of the
+`fission-kb` crate. That is one number less, but it ties the public API of the
+reader to the releases of the data.
 
 **Maintainer choice: compression.** Default: `tar.zst` only; the installer
 decodes zstd itself, so no system tool is needed. Alternative: also publish
@@ -133,7 +142,7 @@ the release artifacts in this repository.
 
 | Alternative | Result |
 |---|---|
-| Fission implements all of it, as design sections 8 and 9 say | Works, but the manifest rules are implemented twice |
+| Fission implements all of it, as the design first assumed | Works, but the manifest rules are implemented twice |
 | No installer; users set the two environment variables | Cannot meet completion gates 6 to 8 |
 | Embed the image in the binary | Only at today's size. ADR 0002 projects 3.0 GB for x86-64 at the size of the FID databases |
 
@@ -160,10 +169,26 @@ functions `Deep` took 66 s and 6.8 GB of memory
 
 The consumer picks, in this order: the path in `FISSION_FKB_GENERATION`, the
 active installed generation for the target of the analysed binary, nothing. It
-opens an installed image with the recorded root, which is the only way to reach
-`ReleaseAuthenticated`. An image or directory named by the user without a root
-is `Deep`-validated at best `StructurallyValid`; naming it is the opt-in that
-FPK3 specification section 8.4 requires.
+opens an installed image with the recorded root. An image named by the user
+without a root is `Deep`-validated and is at best `StructurallyValid`; naming it
+is the opt-in that FPK3 specification section 8.4 requires.
+
+**Trust anchor.** The reader reports `ReleaseAuthenticated` for whatever
+expected root it is given. That state means something only if the consumer
+takes the root from a release it has pinned. A root that the user sets in
+`FISSION_FKB_IMAGE_ROOT` is the user's statement, not a release. **Maintainer
+choice.** Default: `resources status` and provenance output say where the root
+came from, an installed release or the user. Alternative: the reader gets a
+separate state for a root that does not come from an installed release.
+
+**Ablation masks.** Design section 9 lets an ablation leave out the tables of
+masked domains. A single image has no tables to leave out. The installation
+therefore stays complete and is verified completely, and the resolver applies
+the mask: it is bound to `manifest_sha256`, names domains and packs, and
+queries that reach them report `unavailable_domain` or `unavailable_pack`.
+Masks are not implemented. **Maintainer choice.** The alternative is to publish
+masked images, which have other root digests and so are not the release that is
+evaluated.
 
 ### 5. What the 1.0.0 gate binds
 
@@ -210,8 +235,9 @@ No other gate changes.
 
 ## Consequences
 
-- On acceptance, design sections 8, 9, 10, 12 and 13 are amended to match. Until
-  then they remain as written.
+- Design sections 7 to 10 and 12 to 14 no longer assume the removed installer
+  and `resources.lock`. Where they point here, their requirements stay as they
+  are until this ADR is accepted.
 - Fission needs: the lock file, the two commands, discovery of the installed
   generation and a newer `fission-kb` revision.
 - `fission-kb` gains optional dependencies for tar and zstd.

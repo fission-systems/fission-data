@@ -429,41 +429,38 @@ impl<'a> Entity<'a> {
         }
     }
 
-    /// For a query that does not know the language: the languages of the first
-    /// applicability that covers its targets, or `None` if none does.
+    /// For a query that does not know the language: the languages of every
+    /// applicability that covers its targets; empty if none does.
     pub(super) fn languages_for_targets(
         &self,
         query: &Query<'_>,
-    ) -> Result<Option<BTreeSet<String>>> {
+    ) -> Result<BTreeSet<BTreeSet<String>>> {
+        let mut found = BTreeSet::new();
         match self {
             Self::Record(entity) => {
                 if let Some(scopes) = entity.get("applicability_scopes").and_then(Value::as_array) {
                     for scope in scopes {
-                        let scope = Applicability::from_value(scope)?;
-                        if let Some(languages) = scope.languages_if_targets(query) {
-                            return Ok(Some(languages));
-                        }
+                        found.extend(Applicability::from_value(scope)?.languages_if_targets(query));
                     }
-                    return Ok(None);
-                }
-                match entity.get("applicability") {
-                    Some(applicability) => {
-                        Ok(Applicability::from_value(applicability)?.languages_if_targets(query))
-                    }
-                    None => Ok(None),
+                } else if let Some(applicability) = entity.get("applicability") {
+                    found.extend(
+                        Applicability::from_value(applicability)?.languages_if_targets(query),
+                    );
                 }
             }
             Self::Row(row) => {
                 if let Some(scopes) = row.applicability_scopes()? {
-                    return Ok(scopes
-                        .iter()
-                        .find_map(|scope| scope.languages_if_targets(query)));
+                    found.extend(
+                        scopes
+                            .iter()
+                            .filter_map(|scope| scope.languages_if_targets(query)),
+                    );
+                } else if let Some(applicability) = row.applicability()? {
+                    found.extend(applicability.languages_if_targets(query));
                 }
-                Ok(row
-                    .applicability()?
-                    .and_then(|applicability| applicability.languages_if_targets(query)))
             }
         }
+        Ok(found)
     }
 
     /// The trust decision for the consumer context as given.

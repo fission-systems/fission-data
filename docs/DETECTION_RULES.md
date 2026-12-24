@@ -103,7 +103,7 @@ sections that a rule looks at count towards the byte limits.
 ## Records and candidates
 
 In a generation or image a rule is a PatternDB `rule` record with
-`pattern_kind` `binary-detection`, whose `targets` name the CompilerDB
+`pattern_kind` `binary-detection`, whose `targets` name exactly one CompilerDB
 `compiler` descriptor or LibraryDB `package`. `Rule::record_payload` writes the
 payload. `detect_toolchain` does not read these records.
 
@@ -111,7 +111,8 @@ payload. `detect_toolchain` does not read these records.
 (toolchain or library), name, version if read, rule id, the evidence (which
 fact, which string, at most four strings for each condition and 256 bytes of
 each), trust and provenance. The list may be empty, and a candidate is never an
-identity. Trust is decided for the fixed target and the record's own
-languages, since the caller does not know the language of a binary. A record
-of this kind that applies to the target but does not parse, or does not point
-at a compiler or library record, makes the query fail for every binary.
+identity. Trust is decided for the fixed target and, since the caller does not
+know the language of a binary, for each language the record applies to; the
+weakest of these decisions is reported. A record of this kind that applies to
+the target but does not parse, or does not point at one compiler or library
+record, makes the query fail for every binary.

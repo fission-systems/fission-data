@@ -373,3 +373,65 @@ fn an_image_in_memory_answers_like_its_generation() {
         assert_eq!(from_image, from_generation, "{name}");
     }
 }
+
+#[test]
+fn a_rule_record_names_exactly_one_target() {
+    let compiler = entity_id(&zlib_generation(), "compiler:gcc:");
+    for (name, targets) in [
+        ("no-target", json!([])),
+        ("repeated-target", json!([compiler, compiler])),
+        ("two-targets", json!([compiler, ZLIB])),
+    ] {
+        let mut payload = gcc_payload();
+        payload["targets"] = targets;
+        let edited = Edited::new(name, |record| record["payload"] = payload);
+        match edited.resolver().detect_binary(&elf_facts()) {
+            Err(Error::Detection(message)) => {
+                assert!(message.contains(RECORD), "{message}");
+                assert!(message.contains("exactly one target"), "{message}");
+            }
+            other => panic!("{name}: {other:?}"),
+        }
+    }
+}
+
+/// Give the record one applicability scope and one trust scope per language:
+/// its committed trust for `c`, and an unresolved conflict for `rust`.
+fn conflict_for_rust(record: &mut Value, rust_first: bool) {
+    let targets = json!([linux_target()]);
+    let mut applicability = [
+        json!({"languages": ["c"], "targets": targets}),
+        json!({"languages": ["rust"], "targets": targets}),
+    ];
+    let mut conflicting = record["trust"]["scopes"][0].clone();
+    conflicting["scope_id"] = json!(jcs_sha256(&applicability[1]).unwrap());
+    conflicting["languages"] = json!(["rust"]);
+    conflicting["verification"] = json!("conflicting");
+    conflicting["consumer_policy"] = json!("blocked");
+    record["trust"]["scopes"]
+        .as_array_mut()
+        .unwrap()
+        .push(conflicting);
+    if rust_first {
+        applicability.reverse();
+    }
+    record["applicability"] = json!({"languages": ["c", "rust"], "targets": targets});
+    record["applicability_scopes"] = json!(applicability);
+}
+
+#[test]
+fn a_binary_of_unknown_language_gets_the_weakest_trust_of_the_record() {
+    for (name, rust_first) in [("conflict-second", false), ("conflict-first", true)] {
+        let payload = gcc_payload();
+        let edited = Edited::new(name, |record| {
+            record["payload"] = payload;
+            conflict_for_rust(record, rust_first);
+        });
+        let candidates = edited.resolver().detect_binary(&elf_facts()).unwrap();
+        assert_eq!(candidates.len(), 1, "{name}: {candidates:?}");
+        assert_eq!(candidates[0].trust.consumer_policy, "blocked", "{name}");
+        assert_eq!(candidates[0].trust.verification, "conflicting", "{name}");
+        assert_eq!(candidates[0].provenance.trust, candidates[0].trust);
+        assert!(!candidates[0].is_analysis_usable(), "{name}");
+    }
+}

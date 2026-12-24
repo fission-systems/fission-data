@@ -373,14 +373,17 @@ struct RecordDocument {
 pub(crate) struct RecordRule {
     pub(crate) id: String,
     pub(crate) conditions: Conditions,
-    /// Entity ids of the compiler or library records.
-    pub(crate) targets: Vec<String>,
+    /// Entity id of the compiler or library record.
+    pub(crate) target: String,
 }
 
 impl RecordRule {
     /// Read and check a record payload, or say what is wrong with it.
     pub(crate) fn from_payload(payload: &Value) -> std::result::Result<Self, String> {
         let document = RecordDocument::deserialize(payload).map_err(|error| error.to_string())?;
+        // A rule has one target, as in a rule file.
+        let [target] = <[String; 1]>::try_from(document.targets)
+            .map_err(|targets| format!("must name exactly one target, not {}", targets.len()))?;
         let rule = Self {
             id: document.pattern_name,
             conditions: Conditions {
@@ -389,7 +392,7 @@ impl RecordRule {
                 excludes: document.excludes,
                 version: document.version,
             },
-            targets: document.targets,
+            target,
         };
         check_identifier("rule id", &rule.id)?;
         rule.conditions.check()?;

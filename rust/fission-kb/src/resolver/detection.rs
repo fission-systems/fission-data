@@ -11,15 +11,19 @@ use crate::detection::{
     check_limits, evaluate, BinaryFacts, DetectionCandidate, DetectionKind, RecordRule,
 };
 use crate::error::{Error, Result};
+use crate::provenance::KnowledgeProvenance;
 use crate::target::ConsumerContext;
+use crate::trust::{policy_rank, TrustDecision};
 
-/// A detection record that applies to the target, with its targets resolved.
+/// A detection record that applies to the target, with its target resolved.
 struct Applicable<'a> {
     entity: Entity<'a>,
-    languages: BTreeSet<String>,
+    /// The languages of each applicability that covers the target.
+    languages: BTreeSet<BTreeSet<String>>,
     rule: RecordRule,
-    /// The kind and name of each compiler or library record it points at.
-    targets: Vec<(DetectionKind, String)>,
+    /// The kind and name of the compiler or library record it points at.
+    kind: DetectionKind,
+    name: String,
 }
 
 impl KnowledgeResolver {
@@ -52,26 +56,18 @@ impl KnowledgeResolver {
             let Some(found) = evaluate(&record.rule.conditions, facts) else {
                 continue;
             };
-            // The caller does not know the language of a binary, so trust is
-            // decided for the languages of the record.
-            let record_context = ConsumerContext {
-                languages: record.languages.clone(),
-                ..context.clone()
+            let Some((trust, provenance)) = self.weakest_trust(record, &context)? else {
+                continue;
             };
-            let record_query = Query::new(&record_context)?;
-            for (kind, name) in &record.targets {
-                let (trust, provenance) =
-                    self.trust_and_provenance(&record.entity, &record_query)?;
-                detected.push(DetectionCandidate {
-                    kind: *kind,
-                    name: name.clone(),
-                    version: found.version.clone(),
-                    rule_id: record.rule.id.clone(),
-                    evidence: found.evidence.clone(),
-                    trust,
-                    provenance,
-                });
-            }
+            detected.push(DetectionCandidate {
+                kind: record.kind,
+                name: record.name.clone(),
+                version: found.version,
+                rule_id: record.rule.id.clone(),
+                evidence: found.evidence,
+                trust,
+                provenance,
+            });
         }
         detected.sort_by(|left, right| {
             (
@@ -90,6 +86,32 @@ impl KnowledgeResolver {
         Ok(detected)
     }
 
+    /// The caller does not know the language of a binary, so the decision is
+    /// the weakest of those for each language the record applies to: a
+    /// conflict recorded for one of them is not hidden by another.
+    fn weakest_trust(
+        &self,
+        record: &Applicable<'_>,
+        context: &ConsumerContext,
+    ) -> Result<Option<(TrustDecision, KnowledgeProvenance)>> {
+        let mut weakest: Option<(TrustDecision, KnowledgeProvenance)> = None;
+        for languages in &record.languages {
+            let context = ConsumerContext {
+                languages: languages.clone(),
+                ..context.clone()
+            };
+            let (trust, provenance) =
+                self.trust_and_provenance(&record.entity, &Query::new(&context)?)?;
+            let weaker = weakest.as_ref().is_none_or(|(kept, _)| {
+                policy_rank(&trust.consumer_policy) < policy_rank(&kept.consumer_policy)
+            });
+            if weaker {
+                weakest = Some((trust, provenance));
+            }
+        }
+        Ok(weakest)
+    }
+
     /// Every detection record that applies to the targets of `query`, all of
     /// them checked, so that a broken one fails whatever the binary is.
     fn detection_records(&self, query: &Query<'_>) -> Result<Vec<Applicable<'_>>> {
@@ -99,31 +121,30 @@ impl KnowledgeResolver {
             let Some(entity) = self.backend.candidate(&candidates, index)? else {
                 continue;
             };
-            let Some(languages) = entity.languages_for_targets(query)? else {
+            let languages = entity.languages_for_targets(query)?;
+            if languages.is_empty() {
                 continue;
-            };
+            }
             let payload = entity.payload()?.unwrap_or(Cow::Owned(Value::Null));
             let rule = match RecordRule::from_payload(&payload) {
                 Ok(rule) => rule,
                 Err(message) => return Err(broken(&entity, &message)?),
             };
-            let mut targets = Vec::with_capacity(rule.targets.len());
-            for target_ref in &rule.targets {
-                let Some(target) = self.backend.entity(target_ref)? else {
-                    let message = format!("target {target_ref} does not exist");
-                    return Err(broken(&entity, &message)?);
-                };
-                let Some(described) = described(&target)? else {
-                    let message = format!("target {target_ref} is no compiler or library");
-                    return Err(broken(&entity, &message)?);
-                };
-                targets.push(described);
-            }
+            let target_ref = &rule.target;
+            let Some(target) = self.backend.entity(target_ref)? else {
+                let message = format!("target {target_ref} does not exist");
+                return Err(broken(&entity, &message)?);
+            };
+            let Some((kind, name)) = described(&target)? else {
+                let message = format!("target {target_ref} is no compiler or library");
+                return Err(broken(&entity, &message)?);
+            };
             records.push(Applicable {
                 entity,
                 languages,
                 rule,
-                targets,
+                kind,
+                name,
             });
         }
         Ok(records)

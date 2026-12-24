@@ -1,10 +1,11 @@
 //! Read-path baseline benchmark for FPK2 shards and logical generations.
 //!
 //! A plain `harness = false` binary so that each measurement can run in its
-//! own process: peak RSS is measured from outside (for example with
-//! `/usr/bin/time -l`), and retained RSS is sampled from inside with
-//! `ps -o rss=` and, on macOS, live heap bytes with `heap <pid>` (no
-//! allocator hooks; the crate forbids `unsafe`).
+//! own process. Retained RSS is sampled from inside, from `/proc` on Linux
+//! and with `ps -o rss=` on macOS, where live heap bytes also come from
+//! `heap <pid>` (no allocator hooks; the crate forbids `unsafe`). Peak RSS is
+//! read from `/proc` on Linux and from outside on macOS, for example with
+//! `/usr/bin/time -l`.
 //!
 //! The driver is `cargo xtask bench`; direct use:
 //!
@@ -93,8 +94,24 @@ fn open_fpk3(
     Ok(KnowledgeResolver::from_fpk3(reader))
 }
 
-/// Resident set size of this process in KiB, sampled with `ps`.
+/// A `kB` value of `/proc/self/status`, on Linux.
+fn status_kib(field: &str) -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix(field))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
+/// Resident set size of this process in KiB: `VmRSS` on Linux, where `ps` may
+/// not be installed, and sampled with `ps` elsewhere.
 fn rss_kib() -> Option<u64> {
+    if let Some(kib) = status_kib("VmRSS:") {
+        return Some(kib);
+    }
     let output = Command::new("ps")
         .args(["-o", "rss=", "-p", &std::process::id().to_string()])
         .output()
@@ -1655,22 +1672,10 @@ fn run() -> BenchResult<Value> {
     }
 }
 
-/// Peak resident set size of this process in KiB, on Linux. Elsewhere it is
-/// read from outside, for example with `/usr/bin/time -l` on macOS.
-fn peak_rss_kib() -> Option<u64> {
-    let status = std::fs::read_to_string("/proc/self/status").ok()?;
-    status
-        .lines()
-        .find_map(|line| line.strip_prefix("VmHWM:"))?
-        .split_whitespace()
-        .next()?
-        .parse()
-        .ok()
-}
-
 fn main() {
+    // Peak resident set size, on Linux. Elsewhere it is read from outside.
     match run().map(|mut report| {
-        report["peak_rss_kib"] = json!(peak_rss_kib());
+        report["peak_rss_kib"] = json!(status_kib("VmHWM:"));
         report
     }) {
         Ok(report) => println!("{report}"),

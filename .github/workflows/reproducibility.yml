@@ -45,6 +45,12 @@ jobs:
           python3 tools/generate_catalog.py
           git diff --exit-code -- databases/functions catalog/functions.toml
           test -z "$(git status --porcelain -- databases/functions)"
+      - name: Rebuild native FunctionDB with the Rust builder and compare
+        run: |
+          set -euo pipefail
+          cargo xtask build-functiondb --inputs upstream/inputs \
+            --out-root "$RUNNER_TEMP/functiondb-rust"
+          diff -r "$RUNNER_TEMP/functiondb-rust/databases/functions" databases/functions
       - name: Compile twice in the toolchain and verify identical objects
         run: |
           set -euo pipefail

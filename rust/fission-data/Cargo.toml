@@ -23,6 +23,8 @@ regex = "1"
 serde_json = "1.0"
 sha2.workspace = true
 tar = { version = "0.4", default-features = false }
+# Fresh build directories for the native datasets.
+tempfile = "3"
 # TOML 1.0 only: later releases also parse TOML 1.1, which the Python
 # builders that still read these files reject.
 toml_edit = { version = "0.22", default-features = false, features = ["parse"] }
@@ -31,9 +33,6 @@ unicode-general-category = "=0.6.0"
 # Inflate with zlib's own error messages. Not used through flate2, so that no
 # flate2 backend feature is switched on for other workspace members.
 zlib-rs = "0.6"
-
-[dev-dependencies]
-tempfile = "3"
 
 [lints]
 workspace = true

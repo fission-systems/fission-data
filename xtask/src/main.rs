@@ -8,7 +8,7 @@ use clap::{Parser, Subcommand};
 use fission_data::container::Docker;
 use fission_data::error::Result;
 use fission_data::kb::{generation, scale, zlib};
-use fission_data::{compile, validate, Options};
+use fission_data::{compile, functiondb, validate, Options};
 
 #[derive(Parser)]
 #[command(name = "xtask", bin_name = "cargo xtask", about)]
@@ -30,6 +30,22 @@ enum Command {
     /// Compile the pinned libraries in the toolchain container and print the
     /// digest of every object.
     CompileNative(CompileNativeArgs),
+    /// Build the FunctionDB datasets: compile in the toolchain container and
+    /// extract from the objects.
+    BuildFunctiondb(BuildFunctiondbArgs),
+}
+
+#[derive(clap::Args)]
+struct BuildFunctiondbArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Pinned upstream inputs (tools/fetch_sources.py --dest).
+    #[arg(long, value_name = "DIR")]
+    inputs: PathBuf,
+    /// Base directory of the generated files [default: the repository root].
+    #[arg(long, value_name = "DIR")]
+    out_root: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -203,6 +219,27 @@ fn run_compile_native(args: CompileNativeArgs) -> Result<()> {
     Ok(())
 }
 
+fn run_build_functiondb(args: BuildFunctiondbArgs) -> Result<()> {
+    let root = repository(args.root);
+    let out_root = args
+        .out_root
+        .as_deref()
+        .map_or_else(|| root.clone(), resolve);
+    let plan = compile::plan(&root)?;
+    let tools = Docker {
+        image: plan.image.clone(),
+        platform: plan.platform.clone(),
+    };
+    functiondb::build(
+        &root,
+        &plan,
+        &resolve(&args.inputs),
+        &out_root,
+        &tools,
+        &mut |line| println!("{line}"),
+    )
+}
+
 /// Reports the failure of a builder.
 fn exit(result: Result<()>) -> ExitCode {
     match result {
@@ -248,5 +285,6 @@ fn main() -> ExitCode {
         Command::BuildGeneration(args) => exit(run_build_generation(args)),
         Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),
         Command::CompileNative(args) => exit(run_compile_native(args)),
+        Command::BuildFunctiondb(args) => exit(run_build_functiondb(args)),
     }
 }

@@ -147,7 +147,8 @@ cargo xtask build-scale-generation --impls 59917
 
 # Full baseline (memory/time modes, phases, queries) -> JSON report.
 # The numbers below were taken with benchmarks/fkb_read_path.py, which this
-# command replaces.
+# command replaces. The index build time and the size buckets are under
+# `query_run`, the component loads under `diagnostics`.
 cargo xtask bench --diagnostics --samples 3 \
   --generation zlib=datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0 \
   --generation 10k=target/fkb-scale/impls-10000-seed-1-block-4096 \

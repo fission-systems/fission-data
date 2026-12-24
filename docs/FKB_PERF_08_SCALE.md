@@ -239,7 +239,9 @@ cargo xtask bench --image 100k=100k.fpk3:100k.json --report scale.json
 - The images above use 24, 144, 239 and 2,387 replicas.
 - The figures above were taken with `benchmarks/fpk3_scale.py`, which
   `cargo xtask bench` has replaced. `bench` always makes a full copy for a cold
-  run (the script could make an APFS clone) and does not count page faults.
+  run (the script could make an APFS clone), does not count page faults, and
+  measures query latencies in one process where the script took the median of
+  three.
 - One image and one cache size: `read_path image-queries IMAGE PROBES
   --page-cache-mib 512`.
 

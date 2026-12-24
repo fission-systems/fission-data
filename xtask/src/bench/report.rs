@@ -1,7 +1,7 @@
 //! The JSON report of `cargo xtask bench`.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -85,6 +85,9 @@ pub struct Size {
     pub gzip_bytes: u64,
     pub parts: BTreeMap<String, Part>,
     pub ratios: BTreeMap<String, f64>,
+    /// Records of every table of a generation, summed over its shards.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub records: BTreeMap<String, u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -101,9 +104,26 @@ pub struct Backend {
     pub queries: BTreeMap<String, Query>,
     /// Query kinds without inputs in this dataset.
     pub not_measured: Vec<String>,
-    /// Queries of a process that just opened the image, by scenario.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub first_queries: BTreeMap<String, BTreeMap<String, f64>>,
+    /// What the process that ran the queries reported about itself and the
+    /// data: index build time, size buckets, hashes per miss, memory and
+    /// reads. For a generation that process also holds the JSONL resolver the
+    /// inputs are sampled from.
+    pub query_run: BTreeMap<String, Value>,
+    /// Queries of a process that just opened the image; FPK3 only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_queries: Option<FirstQueries>,
+}
+
+/// Medians of every number a scenario reports, by scenario.
+pub type Scenarios = BTreeMap<String, BTreeMap<String, f64>>;
+
+/// Each scenario in fresh processes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FirstQueries {
+    /// The image is in the operating system's cache.
+    pub cached: Scenarios,
+    /// Each process reads a fresh copy that is not in the cache.
+    pub uncached: Option<Scenarios>,
 }
 
 /// `KnowledgeResolver` opened once in each of several fresh processes.
@@ -121,6 +141,9 @@ pub struct Opens {
     /// Resident set size right after the open.
     pub rss_bytes: Stat,
     pub peak_rss_bytes: Stat,
+    /// Peak memory footprint, which only macOS reports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak_footprint_bytes: Option<Stat>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -140,20 +163,25 @@ pub struct Query {
     pub first_p50_us: f64,
     pub first_p95_us: f64,
     pub first_p99_us: f64,
+    pub first_max_us: f64,
     pub p50_us: f64,
     pub p95_us: f64,
     pub p99_us: f64,
     pub max_us: f64,
+    pub mean_us: f64,
     pub throughput_per_s: f64,
 }
 
 /// Where a dataset came from, without local paths: relative to the repository,
 /// or only the file name for an input outside it. Both paths are absolute.
+/// A path that goes up with `..` counts as outside.
 #[must_use]
 pub fn location(root: &Path, path: &Path) -> String {
     let shown = path
         .strip_prefix(root)
         .ok()
+        // Below the root only if nothing climbs out of it again.
+        .filter(|below| !below.components().any(|part| part == Component::ParentDir))
         .or_else(|| path.file_name().map(Path::new))
         .unwrap_or_else(|| Path::new(""));
     shown
@@ -179,6 +207,18 @@ mod tests {
         );
         assert_eq!(
             location(root, Path::new("/home/someone/images/big.fpk3")),
+            "big.fpk3"
+        );
+    }
+
+    #[test]
+    fn a_location_that_climbs_out_of_the_repository_is_a_bare_name() {
+        let root = Path::new("/work/repository");
+        assert_eq!(
+            location(
+                root,
+                Path::new("/work/repository/../../home/someone/images/big.fpk3")
+            ),
             "big.fpk3"
         );
     }

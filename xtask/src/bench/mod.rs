@@ -22,10 +22,12 @@ use serde_json::{json, Map, Value};
 
 use self::compare::{compare, Tolerance};
 use self::measure::{
-    cold_start, number, parse_queries, stat, ProcessWorker, Queries, Worker, QUERY_NAMES,
+    cold_start, first_queries, number, parse_queries, query_run, stat, ProcessWorker, Queries,
+    Worker, QUERY_NAMES,
 };
 use self::report::{
-    location, Backend, ColdStart, Dataset, Input, LoadAverage, Report, Settings, SCHEMA,
+    location, Backend, ColdStart, Dataset, FirstQueries, Input, LoadAverage, Report, Settings,
+    SCHEMA,
 };
 
 /// Fresh-process query sequences of an image that was just opened.
@@ -298,50 +300,31 @@ impl Run<'_> {
         Ok((answer, queries))
     }
 
-    /// Medians of each scenario of a process that opens the image and queries.
+    /// Every scenario of a process that opens the image and queries, with the
+    /// image cached and not.
     fn first_queries(
         &self,
         label: &str,
         image: &Path,
         probes: &Path,
-    ) -> Result<BTreeMap<String, BTreeMap<String, f64>>, String> {
-        let mut scenarios = BTreeMap::new();
-        let mut copy = self.image_copy(label, image);
-        for scenario in SCENARIOS {
-            let mut runs: BTreeMap<String, Vec<f64>> = BTreeMap::new();
-            for _ in 0..self.args.samples {
-                let target = if self.uncached() {
-                    copy()?
-                } else {
-                    image.to_path_buf()
-                };
-                let answer = self
-                    .tools
-                    .reader
-                    .run(&arguments(&[&"cold", &target, &probes, &scenario]))?;
-                let mut add = |name: String, value: f64| runs.entry(name).or_default().push(value);
-                for key in ["open_ms", "total_ms", "page_verifications", "disk_reads"] {
-                    add(key.to_owned(), number(&answer, key)?);
-                }
-                add("rss_bytes".to_owned(), number(&answer, "rss_kib")? * 1024.0);
-                add(
-                    "peak_rss_bytes".to_owned(),
-                    number(&answer, "peak_rss_bytes")?,
-                );
-                for (done, elapsed) in answer["elapsed_ms_after"].as_object().into_iter().flatten()
-                {
-                    if let Some(elapsed) = elapsed.as_f64() {
-                        add(format!("elapsed_ms_after_{done}"), elapsed);
-                    }
-                }
-            }
-            let medians = runs
-                .into_iter()
-                .map(|(name, values)| Ok((name, stat(&values)?.median)))
-                .collect::<Result<BTreeMap<_, _>, String>>()?;
-            scenarios.insert(scenario.to_owned(), medians);
-        }
-        Ok(scenarios)
+    ) -> Result<FirstQueries, String> {
+        let measure = |target: &mut dyn FnMut() -> Result<PathBuf, String>| {
+            first_queries(
+                &self.tools.reader,
+                &SCENARIOS,
+                target,
+                probes,
+                self.args.samples,
+            )
+        };
+        // Cached as it is: the image was read in full to measure its size.
+        let cached = measure(&mut || Ok(image.to_path_buf()))?;
+        let uncached = if self.uncached() {
+            Some(measure(&mut self.image_copy(label, image))?)
+        } else {
+            None
+        };
+        Ok(FirstQueries { cached, uncached })
     }
 
     /// Time phases and component loads of opening a generation.
@@ -423,7 +406,7 @@ impl Run<'_> {
             self.queries(arguments(&[&"queries", &directory]))?;
         let fpk3_opens =
             self.cold_starts("open-fpk3", &image, &mut self.image_copy(label, &image))?;
-        let (_, (fpk3_queries, fpk3_missing)) =
+        let (fpk3_answer, (fpk3_queries, fpk3_missing)) =
             self.queries(arguments(&[&"queries", &directory, &"--fpk3", &image]))?;
 
         Ok(Dataset {
@@ -445,7 +428,8 @@ impl Run<'_> {
                         cold_start: fpk2_opens,
                         queries: fpk2_queries,
                         not_measured: fpk2_missing,
-                        first_queries: BTreeMap::new(),
+                        query_run: query_run(&answer),
+                        first_queries: None,
                     },
                 ),
                 (
@@ -454,7 +438,8 @@ impl Run<'_> {
                         cold_start: fpk3_opens,
                         queries: fpk3_queries,
                         not_measured: fpk3_missing,
-                        first_queries: self.first_queries(label, &image, &probes)?,
+                        query_run: query_run(&fpk3_answer),
+                        first_queries: Some(self.first_queries(label, &image, &probes)?),
                     },
                 ),
             ]),
@@ -471,7 +456,7 @@ impl Run<'_> {
         let deep = validate_deep(&bytes, &Limits::default()).map_err(|error| error.to_string())?;
         let size = disk::image_size(&bytes, &deep)?;
         let opens = self.cold_starts("open-fpk3", image, &mut self.image_copy(label, image))?;
-        let (_, (queries, not_measured)) =
+        let (answer, (queries, not_measured)) =
             self.queries(arguments(&[&"image-queries", &image, &probes]))?;
         Ok(Dataset {
             input: Input {
@@ -488,7 +473,8 @@ impl Run<'_> {
                     cold_start: opens,
                     queries,
                     not_measured,
-                    first_queries: self.first_queries(label, image, probes)?,
+                    query_run: query_run(&answer),
+                    first_queries: Some(self.first_queries(label, image, probes)?),
                 },
             )]),
             diagnostics: None,

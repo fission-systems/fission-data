@@ -3,12 +3,12 @@
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
 
-use crate::bench::report::{Opens, Query, Stat};
+use crate::bench::report::{Opens, Query, Scenarios, Stat};
 
 /// Every query kind of `KnowledgeResolver`, each with a hit and a miss.
 pub const QUERY_NAMES: [&str; 19] = [
@@ -82,6 +82,7 @@ impl Worker for ProcessWorker {
         let mut report: Value = serde_json::from_str(line)
             .map_err(|error| format!("read_path {mode} printed no JSON: {error}"))?;
         let peak = if cfg!(target_os = "macos") {
+            report["peak_footprint_bytes"] = peak_footprint_of_time(&stderr).into();
             peak_rss_of_time(&stderr)
         } else {
             report["peak_rss_kib"].as_u64().map(|kib| kib * 1024)
@@ -91,16 +92,24 @@ impl Worker for ProcessWorker {
     }
 }
 
+/// The number before `label` in the output of macOS `/usr/bin/time -l`.
+fn of_time(stderr: &str, label: &str) -> Option<u64> {
+    stderr
+        .lines()
+        .find_map(|line| line.trim().strip_suffix(label)?.trim().parse().ok())
+}
+
 /// Peak resident set size from the output of macOS `/usr/bin/time -l`.
 #[must_use]
 pub fn peak_rss_of_time(stderr: &str) -> Option<u64> {
-    stderr.lines().find_map(|line| {
-        line.trim()
-            .strip_suffix("maximum resident set size")?
-            .trim()
-            .parse()
-            .ok()
-    })
+    of_time(stderr, "maximum resident set size")
+}
+
+/// Peak memory footprint from the same output; it counts compressed pages at
+/// their compressed size.
+#[must_use]
+pub fn peak_footprint_of_time(stderr: &str) -> Option<u64> {
+    of_time(stderr, "peak memory footprint")
 }
 
 /// The minimum, median and maximum of the samples.
@@ -140,18 +149,90 @@ pub fn cold_start(
     samples: u32,
 ) -> Result<Opens, String> {
     let (mut open_ms, mut rss, mut peak) = (Vec::new(), Vec::new(), Vec::new());
+    let mut footprint = Vec::new();
     for _ in 0..samples {
         let target = target()?;
         let report = worker.run(&[mode.into(), target.into_os_string()])?;
         open_ms.push(number(&report, "elapsed_ms")?);
         rss.push(number(&report, "rss_after_kib")? * 1024.0);
         peak.push(number(&report, "peak_rss_bytes")?);
+        footprint.extend(report["peak_footprint_bytes"].as_f64());
     }
     Ok(Opens {
         open_ms: stat(&open_ms)?,
         rss_bytes: stat(&rss)?,
         peak_rss_bytes: stat(&peak)?,
+        peak_footprint_bytes: (!footprint.is_empty())
+            .then(|| stat(&footprint))
+            .transpose()?,
     })
+}
+
+/// Runs each of `scenarios` of the `cold` mode in `samples` fresh processes and
+/// takes the median of every number. `image` is called before each process and
+/// gives the image to open.
+pub fn first_queries(
+    worker: &dyn Worker,
+    scenarios: &[&str],
+    image: &mut dyn FnMut() -> Result<PathBuf, String>,
+    probes: &Path,
+    samples: u32,
+) -> Result<Scenarios, String> {
+    let mut all = Scenarios::new();
+    for &scenario in scenarios {
+        let mut runs: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+        for _ in 0..samples {
+            let target = image()?;
+            let answer = worker.run(&[
+                "cold".into(),
+                target.into_os_string(),
+                probes.into(),
+                scenario.into(),
+            ])?;
+            let mut add = |name: String, value: f64| runs.entry(name).or_default().push(value);
+            for key in ["open_ms", "total_ms", "page_verifications", "disk_reads"] {
+                add(key.to_owned(), number(&answer, key)?);
+            }
+            add("rss_bytes".to_owned(), number(&answer, "rss_kib")? * 1024.0);
+            add(
+                "peak_rss_bytes".to_owned(),
+                number(&answer, "peak_rss_bytes")?,
+            );
+            if let Some(footprint) = answer["peak_footprint_bytes"].as_f64() {
+                add("peak_footprint_bytes".to_owned(), footprint);
+            }
+            for (done, elapsed) in answer["elapsed_ms_after"].as_object().into_iter().flatten() {
+                if let Some(elapsed) = elapsed.as_f64() {
+                    add(format!("elapsed_ms_after_{done}"), elapsed);
+                }
+            }
+        }
+        let medians = runs
+            .into_iter()
+            .map(|(name, values)| Ok((name, stat(&values)?.median)))
+            .collect::<Result<BTreeMap<_, _>, String>>()?;
+        all.insert(scenario.to_owned(), medians);
+    }
+    Ok(all)
+}
+
+/// What a query mode of the worker printed besides the latencies, with its
+/// resident size in bytes like every other memory number of the report.
+#[must_use]
+pub fn query_run(answer: &Value) -> BTreeMap<String, Value> {
+    let mut run: BTreeMap<String, Value> = answer
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect();
+    for key in ["queries", "mode", "budget_ms", "peak_rss_kib"] {
+        run.remove(key);
+    }
+    if let Some(kib) = run.remove("rss_kib").and_then(|kib| kib.as_u64()) {
+        run.insert("rss_bytes".to_owned(), (kib * 1024).into());
+    }
+    run
 }
 
 /// A problem for every query whose hit count contradicts its name: a `_miss`
@@ -288,6 +369,86 @@ mod tests {
     }
 
     #[test]
+    fn first_queries_are_the_medians_of_fresh_processes() {
+        let answer = |base: u64| {
+            Ok(json!({
+                "open_ms": base, "total_ms": base * 10, "page_verifications": base * 2,
+                "disk_reads": base * 3, "rss_kib": base, "peak_rss_bytes": base * 4096,
+                "elapsed_ms_after": {"1": base * 5, "10": base * 7},
+            }))
+        };
+        let worker = Fake::new(vec![answer(9), answer(1), answer(5)]);
+        let mut made = 0;
+        let mut image = || {
+            made += 1;
+            Ok(PathBuf::from(format!("copy-{made}")))
+        };
+        let scenarios =
+            first_queries(&worker, &["functions"], &mut image, "probes".as_ref(), 3).unwrap();
+        assert_eq!(
+            worker.calls.borrow()[2].join(std::ffi::OsStr::new(" ")),
+            "cold copy-3 probes functions"
+        );
+        let medians = &scenarios["functions"];
+        for (key, value) in [
+            ("open_ms", 5.0),
+            ("total_ms", 50.0),
+            ("page_verifications", 10.0),
+            ("disk_reads", 15.0),
+            ("rss_bytes", 5.0 * 1024.0),
+            ("peak_rss_bytes", 5.0 * 4096.0),
+            ("elapsed_ms_after_1", 25.0),
+            ("elapsed_ms_after_10", 35.0),
+        ] {
+            assert_eq!(medians[key], value, "{key}");
+        }
+    }
+
+    #[test]
+    fn peak_footprint_is_recorded_where_time_reports_it() {
+        let output = "             2162688  maximum resident set size
+             1100000  peak memory footprint
+";
+        assert_eq!(peak_footprint_of_time(output), Some(1_100_000));
+        assert_eq!(peak_footprint_of_time("nothing"), None);
+
+        let answer = |footprint: u64| {
+            Ok(json!({
+                "elapsed_ms": 1.0, "rss_after_kib": 1, "peak_rss_bytes": 1,
+                "peak_footprint_bytes": footprint,
+            }))
+        };
+        let worker = Fake::new(vec![answer(30), answer(10), answer(20)]);
+        let mut target = || Ok(PathBuf::from("generation"));
+        let opens = cold_start(&worker, "open", &mut target, 3).unwrap();
+        assert_eq!(opens.peak_footprint_bytes.unwrap().median, 20.0);
+
+        let worker = Fake::new(vec![open_answer(1.0, 1)]);
+        let opens = cold_start(&worker, "open", &mut target, 1).unwrap();
+        assert_eq!(opens.peak_footprint_bytes, None);
+    }
+
+    #[test]
+    fn a_query_run_keeps_everything_but_the_latencies() {
+        let run = query_run(&json!({
+            "mode": "queries", "budget_ms": 1000, "peak_rss_kib": 3, "queries": {},
+            "rss_kib": 2, "index_build_equivalent_ms": 0.5,
+            "size_buckets": {"max_bucket": 8},
+            "hashes_per_occupied_miss": {"mask_groups": 1.9},
+        }));
+        assert_eq!(
+            run.keys().map(String::as_str).collect::<Vec<_>>(),
+            [
+                "hashes_per_occupied_miss",
+                "index_build_equivalent_ms",
+                "rss_bytes",
+                "size_buckets",
+            ]
+        );
+        assert_eq!(run["rss_bytes"], 2048);
+    }
+
+    #[test]
     fn statistics_of_an_even_number_of_samples() {
         let stat = stat(&[4.0, 1.0, 2.0, 3.0]).unwrap();
         assert_eq!((stat.min, stat.median, stat.max), (1.0, 2.5, 4.0));
@@ -342,6 +503,8 @@ mod tests {
         assert_eq!(measured.len(), QUERY_NAMES.len() - 1);
         assert_eq!(not_measured, ["identify_function_bytes_hit_raw"]);
         assert_eq!(measured["resolve_type_hit"].p95_us, 2.0);
+        assert_eq!(measured["resolve_type_hit"].first_max_us, 4.0);
+        assert_eq!(measured["resolve_type_hit"].mean_us, 1.5);
     }
 
     #[test]

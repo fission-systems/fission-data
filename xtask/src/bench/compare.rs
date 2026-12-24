@@ -1,8 +1,10 @@
 //! Comparing a report with a baseline.
 //!
-//! Sizes are decided by the data and the writer, so they are always checked.
-//! Times and memory are checked only when both reports come from the same kind
-//! of machine and neither was loaded; otherwise they are shown.
+//! Sizes are decided by the data and the writer, and the reads and page
+//! verifications of the first queries by the data and the reader, so those are
+//! always checked. Times and memory are checked only when both reports come
+//! from the same kind of machine and neither was loaded; otherwise they are
+//! shown.
 
 use std::collections::BTreeMap;
 
@@ -92,6 +94,8 @@ impl Comparison {
 #[derive(Debug, Clone, Copy)]
 enum Class {
     Size,
+    /// A count of work that no machine changes.
+    Count,
     Time,
     Memory,
 }
@@ -104,8 +108,11 @@ struct Metric {
 }
 
 /// Below these, a difference is the noise of the timer or of the allocator.
-const NOISE_US: f64 = 1.0;
-const NOISE_MS: f64 = 1.0;
+/// The timer ticks every 42 ns on Apple Silicon; the fastest opens take a few
+/// tenths of a millisecond and the fastest queries less than a microsecond, so
+/// a larger floor would hide them getting several times slower.
+const NOISE_US: f64 = 0.1;
+const NOISE_MS: f64 = 0.1;
 const NOISE_BYTES: f64 = 1_048_576.0;
 
 /// Every number of a dataset that can get worse, by name.
@@ -113,7 +120,7 @@ fn metrics(dataset: &Dataset) -> BTreeMap<String, Metric> {
     let mut metrics = BTreeMap::new();
     let mut add = |name: String, class: Class, value: f64| {
         let noise = match class {
-            Class::Size => 0.0,
+            Class::Size | Class::Count => 0.0,
             Class::Time if name.ends_with("_us") => NOISE_US,
             Class::Time => NOISE_MS,
             Class::Memory => NOISE_BYTES,
@@ -168,10 +175,21 @@ fn metrics(dataset: &Dataset) -> BTreeMap<String, Metric> {
                 add(format!("{name}/{query}/{percentile}"), Class::Time, value);
             }
         }
-        for (scenario, values) in &backend.first_queries {
-            for (key, class) in [("total_ms", Class::Time), ("peak_rss_bytes", Class::Memory)] {
-                if let Some(&value) = values.get(key) {
-                    add(format!("{name}/first/{scenario}/{key}"), class, value);
+        let first = backend.first_queries.iter().flat_map(|first| {
+            let uncached = first.uncached.as_ref().map(|all| ("uncached_first", all));
+            std::iter::once(("first", &first.cached)).chain(uncached)
+        });
+        for (group, scenarios) in first {
+            for (scenario, values) in scenarios {
+                for (key, &value) in values {
+                    let class = match key.as_str() {
+                        "page_verifications" | "disk_reads" => Class::Count,
+                        "peak_rss_bytes" => Class::Memory,
+                        "total_ms" => Class::Time,
+                        key if key.starts_with("elapsed_ms_after_") => Class::Time,
+                        _ => continue,
+                    };
+                    add(format!("{name}/{group}/{scenario}/{key}"), class, value);
                 }
             }
         }
@@ -223,6 +241,12 @@ pub fn compare(baseline: &Report, current: &Report, tolerance: &Tolerance) -> Co
     }
     comparison.notes = unchecked(baseline, current);
     let timing_checked = comparison.notes.is_empty();
+    let mut unbaselined: usize = current
+        .datasets
+        .iter()
+        .filter(|(label, _)| !baseline.datasets.contains_key(*label))
+        .map(|(_, dataset)| metrics(dataset).len())
+        .sum();
     for (label, before) in &baseline.datasets {
         let Some(after) = current.datasets.get(label) else {
             comparison
@@ -238,7 +262,12 @@ pub fn compare(baseline: &Report, current: &Report, tolerance: &Tolerance) -> Co
             continue;
         }
         let after = metrics(after);
-        for (name, before) in metrics(before) {
+        let before = metrics(before);
+        unbaselined += after
+            .keys()
+            .filter(|name| !before.contains_key(*name))
+            .count();
+        for (name, before) in before {
             let metric = format!("{label}/{name}");
             let Some(after) = after.get(&name) else {
                 comparison
@@ -248,7 +277,7 @@ pub fn compare(baseline: &Report, current: &Report, tolerance: &Tolerance) -> Co
             };
             comparison.compared += 1;
             let allowed = match before.class {
-                Class::Size => tolerance.size,
+                Class::Size | Class::Count => tolerance.size,
                 Class::Time => tolerance.time,
                 Class::Memory => tolerance.memory,
             };
@@ -262,9 +291,15 @@ pub fn compare(baseline: &Report, current: &Report, tolerance: &Tolerance) -> Co
                 baseline: before.value,
                 current: after.value,
                 worse,
-                gating: worse && (timing_checked || matches!(before.class, Class::Size)),
+                gating: worse
+                    && (timing_checked || matches!(before.class, Class::Size | Class::Count)),
             });
         }
+    }
+    if unbaselined > 0 {
+        comparison.notes.push(format!(
+            "{unbaselined} metrics of the report are not in the baseline and are not checked"
+        ));
     }
     comparison
 }
@@ -273,7 +308,8 @@ pub fn compare(baseline: &Report, current: &Report, tolerance: &Tolerance) -> Co
 mod tests {
     use super::*;
     use crate::bench::report::{
-        Backend, ColdStart, Environment, Input, LoadAverage, Opens, Query, Settings, Size, Stat,
+        Backend, ColdStart, Environment, FirstQueries, Input, LoadAverage, Opens, Query, Settings,
+        Size, Stat,
     };
 
     fn stat(value: f64) -> Stat {
@@ -293,10 +329,12 @@ mod tests {
             first_p50_us: 1.0,
             first_p95_us: 1.0,
             first_p99_us: 1.0,
+            first_max_us: 1.0,
             p50_us: 10.0,
             p95_us: 20.0,
             p99_us: 30.0,
             max_us: 40.0,
+            mean_us: 1.0,
             throughput_per_s: 1.0,
         };
         let backend = Backend {
@@ -305,18 +343,21 @@ mod tests {
                     open_ms: stat(100.0),
                     rss_bytes: stat(50e6),
                     peak_rss_bytes: stat(60e6),
+                    peak_footprint_bytes: None,
                 },
                 uncached: None,
             },
             queries: BTreeMap::from([("resolve_type_hit".to_owned(), query)]),
             not_measured: Vec::new(),
-            first_queries: BTreeMap::new(),
+            query_run: BTreeMap::new(),
+            first_queries: None,
         };
         let size = Size {
             raw_bytes: 1_000_000,
             gzip_bytes: 100_000,
             parts: BTreeMap::new(),
             ratios: BTreeMap::new(),
+            records: BTreeMap::new(),
         };
         let dataset = Dataset {
             input: Input {
@@ -461,6 +502,103 @@ mod tests {
                 .p50_us = p50;
         }
         assert!(run(&baseline, &current).changes.is_empty());
+    }
+
+    /// The metrics that a change from `before` to `after` of one of them fails.
+    fn failing(before: &Report, after: &Report) -> Vec<String> {
+        run(before, after)
+            .changes
+            .into_iter()
+            .filter(|change| change.gating)
+            .map(|change| change.metric)
+            .collect()
+    }
+
+    #[test]
+    fn a_millisecond_open_that_triples_fails() {
+        let (mut baseline, mut current) = (report(), report());
+        backend(&mut baseline).cold_start.cached.open_ms = stat(0.36);
+        backend(&mut current).cold_start.cached.open_ms = stat(1.3);
+        assert_eq!(failing(&baseline, &current), ["zlib/fpk3/open_ms"]);
+    }
+
+    #[test]
+    fn a_sub_microsecond_query_that_slows_twenty_times_fails() {
+        let (mut baseline, mut current) = (report(), report());
+        for (report, p50) in [(&mut baseline, 0.04), (&mut current, 0.83)] {
+            backend(report)
+                .queries
+                .get_mut("resolve_type_hit")
+                .unwrap()
+                .p50_us = p50;
+        }
+        assert_eq!(
+            failing(&baseline, &current),
+            ["zlib/fpk3/resolve_type_hit/p50_us"]
+        );
+    }
+
+    fn with_first_queries(page_verifications: f64, disk_reads: f64, first_ms: f64) -> Report {
+        let mut report = report();
+        let scenarios = BTreeMap::from([(
+            "functions".to_owned(),
+            BTreeMap::from([
+                ("page_verifications".to_owned(), page_verifications),
+                ("disk_reads".to_owned(), disk_reads),
+                ("elapsed_ms_after_1".to_owned(), first_ms),
+                ("total_ms".to_owned(), 100.0),
+            ]),
+        )]);
+        backend(&mut report).first_queries = Some(FirstQueries {
+            cached: scenarios.clone(),
+            uncached: Some(scenarios),
+        });
+        report
+    }
+
+    #[test]
+    fn more_reads_or_page_verifications_fail_even_on_a_loaded_machine() {
+        let baseline = with_first_queries(56.0, 14.0, 2.0);
+        let mut current = with_first_queries(57.0, 15.0, 2.0);
+        current.indicative_only = true;
+        assert_eq!(
+            failing(&baseline, &current),
+            [
+                "zlib/fpk3/first/functions/disk_reads",
+                "zlib/fpk3/first/functions/page_verifications",
+                "zlib/fpk3/uncached_first/functions/disk_reads",
+                "zlib/fpk3/uncached_first/functions/page_verifications",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_slower_first_query_fails_although_the_total_hardly_moves() {
+        let baseline = with_first_queries(56.0, 14.0, 2.0);
+        let current = with_first_queries(56.0, 14.0, 8.0);
+        assert_eq!(
+            failing(&baseline, &current),
+            [
+                "zlib/fpk3/first/functions/elapsed_ms_after_1",
+                "zlib/fpk3/uncached_first/functions/elapsed_ms_after_1",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_metric_without_a_baseline_is_named_as_unchecked() {
+        let mut baseline = report();
+        backend(&mut baseline).queries.clear();
+        let comparison = run(&baseline, &report());
+        assert!(!comparison.failed());
+        assert!(
+            comparison
+                .lines()
+                .iter()
+                .any(|line| line.contains("3 metrics of the report are not in the baseline")),
+            "{:?}",
+            comparison.lines()
+        );
     }
 
     #[test]

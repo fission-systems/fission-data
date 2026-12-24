@@ -88,6 +88,34 @@ pub fn generation_files(directory: &Path) -> Result<Vec<(String, PathBuf)>, Stri
     Ok(files)
 }
 
+/// Records of every table of a generation, summed over its shards.
+fn record_counts(directory: &Path) -> Result<BTreeMap<String, u64>, String> {
+    let manifest = read_json(&directory.join("generation.json"))?;
+    let mut counts = BTreeMap::new();
+    for shard in manifest["shards"]
+        .as_array()
+        .ok_or("generation.json has no shards")?
+    {
+        let shard = member(&shard["locator"]["path"], "shard")?;
+        let dataset = read_json(&directory.join(shard).join("dataset.json"))?;
+        let domains = dataset["domains"]
+            .as_object()
+            .ok_or("dataset.json has no domains")?;
+        let compatibility = &dataset["compatibility"];
+        let tables = domains
+            .iter()
+            .map(|(domain, table)| (domain.as_str(), table))
+            .chain((!compatibility.is_null()).then_some(("compatibility", compatibility)));
+        for (domain, table) in tables {
+            let records = table["record_count"]
+                .as_u64()
+                .ok_or_else(|| format!("dataset.json: {domain} has no record_count"))?;
+            *counts.entry(domain.to_owned()).or_insert(0) += records;
+        }
+    }
+    Ok(counts)
+}
+
 /// Size of the files of a generation.
 pub fn generation_size(directory: &Path) -> Result<Size, String> {
     let mut parts: BTreeMap<String, (u64, u64)> = BTreeMap::new();
@@ -131,6 +159,7 @@ pub fn generation_size(directory: &Path) -> Result<Size, String> {
             })
             .collect(),
         ratios,
+        records: record_counts(directory)?,
     })
 }
 
@@ -163,6 +192,7 @@ pub fn image_size(image: &[u8], report: &DeepReport) -> Result<Size, String> {
             // digests a lookup reads, and padding.
             ("index_fraction".to_owned(), 1.0 - payload_fraction),
         ]),
+        records: BTreeMap::new(),
     })
 }
 
@@ -268,6 +298,20 @@ mod tests {
         let fpk2_over_jsonl = size.ratios["fpk2_over_jsonl"];
         assert!(fpk2_over_jsonl > 0.0 && fpk2_over_jsonl < 1.0);
         assert!(size.ratios["generation_index_fraction"] > 0.0);
+    }
+
+    #[test]
+    fn a_generation_size_counts_the_records_of_every_table() {
+        let size = generation_size(&zlib()).unwrap();
+        let mut lines = BTreeMap::new();
+        for (part, file) in generation_files(&zlib()).unwrap() {
+            if let Some(domain) = part.strip_suffix("/jsonl") {
+                let text = std::fs::read_to_string(zlib().join(file)).unwrap();
+                *lines.entry(domain.to_owned()).or_insert(0) += text.lines().count() as u64;
+            }
+        }
+        assert!(lines["function"] > 0);
+        assert_eq!(size.records, lines);
     }
 
     #[test]

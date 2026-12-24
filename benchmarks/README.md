@@ -82,18 +82,21 @@ built from it (`fpk3`):
   copy that is not (`F_NOCACHE` on macOS, `POSIX_FADV_DONTNEED` on Linux;
   `--no-uncached` skips these). The drive's own cache is not flushed.
 - **Memory:** resident set size after the open and its peak, from the same
-  processes.
-- **Latency:** p50, p95 and p99 of every `KnowledgeResolver` query, with
-  inputs that hit and inputs that miss. A hit set that misses or a miss set
-  that hits fails the run, so a matching regression cannot make the reader look
-  faster. Byte-level hits need code bytes, which only synthetic generations
-  have; queries without inputs are listed under `not_measured`.
+  processes, and on macOS the peak memory footprint.
+- **Latency:** p50, p95, p99, mean and maximum of every `KnowledgeResolver`
+  query, with inputs that hit and inputs that miss. A hit set that misses or a
+  miss set that hits fails the run, so a matching regression cannot make the
+  reader look faster. Byte-level hits need code bytes, which only synthetic
+  generations have; queries without inputs are listed under `not_measured`.
+- **The query process:** under `query_run`, what it reports besides latencies,
+  such as the resolver index build time, the size buckets, the hashes per miss
+  and, for an image, its memory, reads and page verifications.
 - **First queries:** for FPK3, what a process that just opened the image needs
   for its first lookups, scenario by scenario, with page verifications and
-  disk reads. With `--no-uncached` the image is in the operating system's
-  cache.
+  disk reads, with the image in the operating system's cache and not
+  (`--no-uncached` skips the second).
 - **Size:** raw and gzip bytes, by table and file for a generation and by
-  segment for an image.
+  segment for an image, and the records of every table of a generation.
 
 The report records the machine, the toolchain, the commit and the load
 averages. Inputs are identified by digest and by repository-relative path or
@@ -121,18 +124,22 @@ which can also be run by hand. The harness runs on macOS and Linux.
 
 `--baseline` fails the command on a regression:
 
-- **Sizes** are always checked (by default more than 1% larger fails).
+- **Sizes**, and the **page verifications and disk reads** of the first
+  queries, are always checked (by default more than 1% more fails).
 - **Times and memory** are checked only if both reports are of the same kind of
   machine and neither was taken on a loaded one (by default 50% slower or 20%
-  more memory fails). Otherwise they are printed and do not fail.
+  more memory fails). Otherwise they are printed and do not fail. A difference
+  of up to 0.1 µs, 0.1 ms or 1 MiB is never a change.
 - A baseline whose input data differs, or that has a metric the new report
-  lacks, fails: take a new baseline.
+  lacks, fails: take a new baseline. Metrics that only the new report has are
+  counted in a note and are not checked.
 
 [`fkb-read-path-baseline.json`](fkb-read-path-baseline.json) was taken with the
 default settings on a **loaded shared machine** (Apple M4 Pro, 14 CPUs,
-1-minute load average 20 at the start). Its times and memory are **indicative
-only** and are never checked; its sizes and input digests are. Take a baseline
-on an idle machine before relying on times.
+1-minute load average 20 at the start). Its times and memory are
+**indicative only** and are never checked; its sizes, reads, page
+verifications and input digests are. Take a baseline on an idle machine before
+relying on times.
 
 ## Other knowledge base measurements
 

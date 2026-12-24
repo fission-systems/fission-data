@@ -118,16 +118,25 @@ fn sha256_file(path: &Path) -> io::Result<String> {
         .collect())
 }
 
-/// Removes a file that may not be there.
+/// Removes a file that may not be there. A link is removed, not followed.
 fn discard(file: &Path) {
-    // A leftover is overwritten by the next attempt.
+    // What cannot be removed makes `create_file` fail.
     let _ = fs::remove_file(file);
+}
+
+/// Creates `file`, which must not exist: nothing is written through a link or
+/// into a file that has another name.
+fn create_file(file: &Path) -> io::Result<fs::File> {
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(file)
 }
 
 /// Writes at most `limit` bytes of `url` to `file` and returns how many came.
 fn transfer(transport: &mut dyn Transport, url: &str, file: &Path, limit: u64) -> io::Result<u64> {
     let mut body = transport.open(url)?.take(limit);
-    let mut out = fs::File::create(file)?;
+    let mut out = create_file(file)?;
     let mut buffer = vec![0; 1 << 16];
     let mut received = 0;
     loop {
@@ -175,7 +184,8 @@ fn part(directory: &Path, name: &str) -> PathBuf {
     directory.join(format!("{name}.part"))
 }
 
-/// Publishes `from` as `directory/name` once `write` and the check succeed.
+/// Publishes what `write` creates as `directory/name` once it passed the check.
+/// Whatever already has the unfinished name is removed first.
 fn publish(
     archive: &Archive,
     directory: &Path,
@@ -183,6 +193,7 @@ fn publish(
 ) -> Result<()> {
     let unfinished = part(directory, &archive.name);
     let target = directory.join(&archive.name);
+    discard(&unfinished);
     let outcome = write(&unfinished)
         .and_then(|()| archive.verify(&unfinished))
         .and_then(|()| {
@@ -224,7 +235,9 @@ fn fetch(
         )));
     }
     publish(archive, dest, |file| {
-        fs::copy(&cached, file)
+        let mut from = fs::File::open(&cached).map_err(|error| Error::os(&error, &cached))?;
+        create_file(file)
+            .and_then(|mut to| io::copy(&mut from, &mut to))
             .map(drop)
             .map_err(|error| Error::os(&error, file))
     })?;

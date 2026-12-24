@@ -325,3 +325,66 @@ fn the_cache_must_not_be_the_destination() {
     );
     assert_eq!(fs::read(target).unwrap(), PINNED);
 }
+
+/// A file outside the destination that no fetch may touch, and the two names
+/// an unfinished archive gets.
+fn victim_and_unfinished_names(fixture: &Fixture) -> (PathBuf, [PathBuf; 2]) {
+    fs::create_dir_all(fixture.path("inputs/.cache")).unwrap();
+    let victim = fixture.path("victim");
+    fs::write(&victim, b"victim").unwrap();
+    let unfinished = ["inputs/.cache", "inputs"]
+        .map(|directory| fixture.path(directory).join(format!("{NAME}.part")));
+    (victim, unfinished)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_left_at_an_unfinished_name_is_not_written_through() {
+    for received in [PINNED, b"the pinned archive bytez"] {
+        let fixture = Fixture::new();
+        let (victim, unfinished) = victim_and_unfinished_names(&fixture);
+        for name in &unfinished {
+            std::os::unix::fs::symlink(&victim, name).unwrap();
+        }
+
+        let (_, outcome) = fixture.run([Response::Body(received)]);
+
+        assert_eq!(outcome.is_ok(), received == PINNED);
+        assert_eq!(fs::read(&victim).unwrap(), b"victim");
+        for name in [fixture.path("inputs/.cache"), fixture.path("inputs")] {
+            if let Ok(metadata) = fs::symlink_metadata(name.join(NAME)) {
+                assert!(metadata.is_file(), "a link was published");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_hard_link_at_an_unfinished_name_does_not_damage_what_it_links_to() {
+    let fixture = Fixture::new();
+    let (_, [_, unfinished]) = victim_and_unfinished_names(&fixture);
+    let cached = fixture.path("inputs/.cache").join(NAME);
+    fs::write(&cached, PINNED).unwrap();
+    fs::hard_link(&cached, &unfinished).unwrap();
+
+    fixture.run([]).1.unwrap();
+
+    assert_eq!(fs::read(&cached).unwrap(), PINNED);
+    assert_eq!(fs::read(fixture.path("inputs").join(NAME)).unwrap(), PINNED);
+}
+
+#[test]
+fn files_left_by_an_interrupted_run_are_replaced() {
+    let fixture = Fixture::new();
+    let (_, unfinished) = victim_and_unfinished_names(&fixture);
+    for name in &unfinished {
+        fs::write(name, b"left over").unwrap();
+    }
+
+    fixture.run([Response::Body(PINNED)]).1.unwrap();
+
+    assert_eq!(
+        fixture.files(),
+        [format!("inputs/.cache/{NAME}"), format!("inputs/{NAME}")]
+    );
+}

@@ -250,6 +250,9 @@ No other gate changes.
 
 - Version-independent identity ([ADR 0001](0001-version-independent-knowledge-identity.md)).
 - Which libraries and further targets ship.
+- How to split the metadata archive. On the figures of zlib it reaches the 2 GiB
+  release file limit at about 160,000 functions per target, far earlier than the
+  runtime archive ([ADR 0002](0002-fpk3-distribution.md)).
 - How a released image and a locally built image are used together. Fission
   opens one at a time.
 - Signing and attestation tooling.

@@ -39,6 +39,16 @@ const TABLES: [(&str, u16, &str); 3] = [
     ("provenance", 26, "provenance"),
 ];
 
+/// The rulesets of the dataset: those of the zlib datasets, with the trust
+/// policy that records the cap of ADR 0003.
+fn dataset_rulesets() -> Result<Value> {
+    let mut versions = rulesets();
+    versions
+        .as_map_mut()?
+        .insert("trust_policy_version".to_owned(), Value::str("1.1.0"));
+    Ok(versions)
+}
+
 /// What one architecture of the probes means.
 struct Abi {
     architecture: &'static str,
@@ -281,8 +291,9 @@ impl Records<'_> {
 
     /// Seals every record, sorted by domain and entity.
     fn seal(self) -> Result<(Sealer, Vec<Value>)> {
-        let mut sealer =
-            Sealer::with_evidence(self.evidence.into_values())?.attesting_as(AUTHORITY);
+        let mut sealer = Sealer::with_evidence(self.evidence.into_values())?
+            .attesting_as(AUTHORITY)
+            .sealing_under(dataset_rulesets()?);
         let records = self
             .pending
             .into_iter()
@@ -564,7 +575,7 @@ pub fn build(root: &Path) -> Result<BTreeMap<String, Vec<u8>>> {
             ]),
         ),
         ("toolchains", strings(&toolchains)),
-        ("rulesets", rulesets()),
+        ("rulesets", dataset_rulesets()?),
         ("domains", Value::Dict(domains)),
     ]);
     files.insert(

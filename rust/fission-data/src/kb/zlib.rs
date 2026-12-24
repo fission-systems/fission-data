@@ -109,6 +109,8 @@ pub struct Sealer {
     base_evidence_refs: Vec<String>,
     /// The tool authority that attests, instead of the zlib builders.
     authority: Option<String>,
+    /// The rulesets records are sealed under, instead of the zlib ones.
+    rulesets: Option<Value>,
 }
 
 impl Sealer {
@@ -125,6 +127,13 @@ impl Sealer {
     #[must_use]
     pub fn attesting_as(mut self, authority: &str) -> Self {
         self.authority = Some(authority.to_owned());
+        self
+    }
+
+    /// Seals records under `rulesets`.
+    #[must_use]
+    pub fn sealing_under(mut self, rulesets: Value) -> Self {
+        self.rulesets = Some(rulesets);
         self
     }
 
@@ -219,7 +228,7 @@ impl Sealer {
                 repr_str(derived)
             )));
         }
-        let rulesets = rulesets();
+        let rulesets = self.rulesets.clone().unwrap_or_else(rulesets);
         let claim_sha = compute_claim_sha256(&record)?;
         let applicability = subscript(&record, "applicability")?.clone();
         let domain = text_at(&record, "domain")?;

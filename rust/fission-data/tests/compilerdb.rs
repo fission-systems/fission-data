@@ -93,6 +93,23 @@ fn the_committed_dataset_passes_the_shard_checks() {
     assert!(shard.validation().unwrap().records > 0);
 }
 
+/// ADR 0003: trust materialized under its cap records trust policy 1.1.0.
+#[test]
+fn the_dataset_records_the_trust_policy_it_was_materialized_under() {
+    let files = built();
+    let manifest = parse(std::str::from_utf8(&files["dataset.json"]).unwrap()).unwrap();
+    let rulesets = manifest.at("rulesets").unwrap();
+    assert_eq!(text(rulesets, "trust_policy_version"), "1.1.0");
+    let attestations: Vec<Value> = records(&files, "provenance.jsonl")
+        .into_iter()
+        .filter(|row| text(row, "id").starts_with("attestation:"))
+        .collect();
+    assert!(!attestations.is_empty());
+    for attestation in attestations {
+        assert_eq!(attestation.at("ruleset_hashes").unwrap(), rulesets);
+    }
+}
+
 #[test]
 fn compilers_have_distinct_identities_and_builds_resolve_them() {
     let files = built();

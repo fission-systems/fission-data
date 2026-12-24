@@ -72,9 +72,9 @@ equivalence.
 
 The `functiondb-*` release bundle carries runtime TypeDB tables under
 `signatures/types/**/types.fpk` with `SHA256SUMS.types` beside
-`signatures/functions` and `SHA256SUMS.functions`. Fission has no resource
-installer any more; a user unpacks the bundle and names that directory as the
-resource root (see the README). The metadata archive also includes JSONL,
+`signatures/functions` and `SHA256SUMS.functions`. Fission's main branch has no
+resource installer any more; a user unpacks the bundle and names that directory
+as the resource root (see the README). The metadata archive also includes JSONL,
 catalogs, schemas and docs.
 
 Fission's `PathConfig` resolves `types_dir` from an explicit resource root

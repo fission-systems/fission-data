@@ -52,8 +52,8 @@ implemented/merged/released/installed status, [`docs/ARCHITECTURE.md`](docs/ARCH
 
 Fission has no resource installer any more: its main branch removed
 `scripts/install-resources.sh`, `install-resources.ps1` and `resources.lock`
-together with the FID engine. No Fission release reads the databases of this
-repository yet. A build of Fission's main branch reads them as follows.
+together with the FID engine. No Fission release reads the native databases of
+this repository yet. A build of Fission's main branch reads them as follows.
 
 **FunctionDB and TypeDB.** Download `fission-functiondb-1.tar.gz` and its
 `.sha256` file from the `functiondb-1` release, check the digest, unpack the

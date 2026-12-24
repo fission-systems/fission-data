@@ -20,10 +20,10 @@ commit benchmark inputs or expected outputs here.
 
 Fission keeps the one-binary policy (ADR 0022). Resources compiled into
 `fission_cli` stay embedded there; `fission-data` holds optional or large
-resources that a user adds. Fission has no resource installer any more (it
-removed `scripts/install-resources.*` and `resources.lock`), so a user names a
-resource root or an FKB image. The FPK file paths under `signatures/` in the
-`functiondb-*` archives are what Fission reads under a resource root.
+resources that a user adds. Fission's main branch has no resource installer any
+more (it removed `scripts/install-resources.*` and `resources.lock`), so a user
+names a resource root or an FKB image. The FPK file paths under `signatures/` in
+the `functiondb-*` archives are what that branch reads under a resource root.
 
 ## Current contents
 
@@ -136,4 +136,4 @@ FKB v2 domains under `datasets/fkb/`. The target layout and the migration of
 the v1 `databases/` trees are defined in
 [`KNOWLEDGE_BASE_DESIGN.md`](KNOWLEDGE_BASE_DESIGN.md#target-repository-layout).
 The `functiondb-*` bundle keeps the `signatures/<kind>/` archive layout that
-Fission reads under a resource root.
+Fission's main branch reads under a resource root.

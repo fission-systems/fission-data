@@ -29,8 +29,8 @@ collection.
       Fission's main branch has no FID engine, so all its tests run without it)
 - [ ] Replace the `functiondb-*` release tags with the single `fkb-*` release
       stream ([`KNOWLEDGE_BASE_DESIGN.md`](KNOWLEDGE_BASE_DESIGN.md) section
-      12). `resources.lock` no longer exists, so where Fission pins a release
-      is open
+      12). Fission's main branch no longer has `resources.lock`, so where
+      Fission pins a release is open
 
 ## P1 — Native data construction (FunctionDB, TypeDB, ProvenanceDB)
 
@@ -55,7 +55,7 @@ collection.
       (superseded by removal from the main branch here and, later, in Fission)
 - [x] Cut the first `functiondb-*` release (`functiondb-1`)
 - [ ] Pin the native databases archive in Fission's default installation flow
-      (Fission has no installer or `resources.lock` any more)
+      (Fission's main branch has no installer or `resources.lock` any more)
 - [ ] Evaluate binaries built with other compilers/versions and without
       unwind/function-size information
 - [ ] Expand FunctionDB to more libraries and architectures (glibc, musl,

@@ -3,9 +3,9 @@
 ## Current state
 
 The first FunctionDB and TypeDB consumer paths are implemented on Fission's
-main branch. No Fission release contains them yet. Fission has since removed its
-FID engine and its resource installer (Fission ADR 0040), so nothing downloads
-or installs the archives of this repository.
+main branch. No Fission release contains them yet. The main branch has since
+removed the FID engine and the resource installer (Fission ADR 0040). Nothing in
+it, and no Fission release, downloads or installs a `functiondb-*` archive.
 
 - `PathConfig::detect` resolves `functions_dir` from an explicit resource root
   (`<root>/databases/functions`), workspace `databases/functions`, an
@@ -182,7 +182,7 @@ A Fission consumer:
 
 1. **Packaging** — done in the release workflow: FunctionDB and TypeDB ship in
    the `signatures/functions` and `signatures/types` trees. A user unpacks them;
-   Fission has no installer.
+   Fission does not install them.
 2. **Reader** — done: Fission-side readers open FPK kind `20` and kind `21`
    tables and resolve symbols, prototypes and named aggregates.
 3. **Matching and type recovery** — partly done: FunctionDB identifies

@@ -5,3 +5,4 @@ mod compile;
 mod elf;
 mod functiondb;
 mod support;
+mod typedb;

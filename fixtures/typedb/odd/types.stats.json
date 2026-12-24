@@ -1,0 +1,31 @@
+{
+  "by_kind": {
+    "prototype": 2,
+    "struct": 2,
+    "typedef": 19
+  },
+  "by_object": [
+    {
+      "named_types_emitted": 23,
+      "named_types_total": 30,
+      "object": "odd.o",
+      "skipped_anonymous": 3,
+      "skipped_external_file": 3,
+      "skipped_forward_declaration": 2,
+      "skipped_missing_source": 4,
+      "skipped_non_library_subprogram": 1,
+      "unresolved_type_refs": 2
+    }
+  ],
+  "dataset": "types/odd/1.0/linux-x86_64-gcc-13.3.0/O2",
+  "duplicates_merged": 2,
+  "objects_total": 1,
+  "schema_version": 1,
+  "skipped_anonymous": 3,
+  "skipped_external_file": 3,
+  "skipped_forward_declaration": 2,
+  "skipped_missing_source": 4,
+  "skipped_non_library_subprogram": 1,
+  "types_emitted": 23,
+  "unresolved_type_refs": 2
+}

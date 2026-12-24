@@ -1,0 +1,107 @@
+Raw dump of debug contents of section .debug_line:
+
+  Offset:                      0
+  Length:                      174
+  DWARF Version:               5
+  Address size (bytes):        8
+  Segment selector (bytes):    0
+  Prologue Length:             47
+  Minimum Instruction Length:  1
+  Maximum Ops per Instruction: 1
+  Initial value of 'is_stmt':  1
+  Line Base:                   -5
+  Line Range:                  14
+  Opcode Base:                 13
+
+ Opcodes:
+  Opcode 1 has 0 args
+  Opcode 2 has 1 arg
+  Opcode 3 has 1 arg
+  Opcode 4 has 1 arg
+  Opcode 5 has 1 arg
+  Opcode 6 has 0 args
+  Opcode 7 has 0 args
+  Opcode 8 has 0 args
+  Opcode 9 has 1 arg
+  Opcode 10 has 0 args
+  Opcode 11 has 0 args
+  Opcode 12 has 1 arg
+
+ The Directory Table (offset 0x22, lines 1, columns 1):
+  Entry	Name
+  0	(indirect line string, offset: 0x29): /tmp/functiondb-build/shapes-1.0
+
+ The File Name Table (offset 0x2c, lines 3, columns 2):
+  Entry	Dir	Name
+  0	0	(indirect line string, offset: 0x4a): other.c
+  1	0	(indirect line string, offset: 0x52): other.c
+  2	0	(indirect line string, offset: 0x5a): shapes.h
+
+ Line Number Statements:
+  [0x0000003b]  Set column to 40
+  [0x0000003d]  Extended opcode 2: set Address to 0
+  [0x00000048]  Advance Line by 9 to 10
+  [0x0000004a]  Copy
+  [0x0000004b]  Set column to 5
+  [0x0000004d]  Special opcode 6: advance Address by 0 to 0 and Line by 1 to 11 (view 1)
+  [0x0000004e]  Special opcode 6: advance Address by 0 to 0 and Line by 1 to 12 (view 2)
+  [0x0000004f]  Set column to 10
+  [0x00000051]  Copy (view 3)
+  [0x00000052]  Set column to 16
+  [0x00000054]  Set is_stmt to 0
+  [0x00000055]  Copy (view 4)
+  [0x00000056]  Set column to 39
+  [0x00000058]  Extended opcode 4: set Discriminator to 1
+  [0x0000005c]  Set is_stmt to 1
+  [0x0000005d]  Special opcode 47: advance Address by 3 to 0x3 and Line by 0 to 12
+  [0x0000005e]  Set column to 9
+  [0x00000060]  Set is_stmt to 0
+  [0x00000061]  Special opcode 4: advance Address by 0 to 0x3 and Line by -1 to 11 (view 1)
+  [0x00000062]  Set column to 39
+  [0x00000064]  Extended opcode 4: set Discriminator to 1
+  [0x00000068]  Special opcode 34: advance Address by 2 to 0x5 and Line by 1 to 12
+  [0x00000069]  Set column to 9
+  [0x0000006b]  Set is_stmt to 1
+  [0x0000006c]  Special opcode 160: advance Address by 11 to 0x10 and Line by 1 to 13
+  [0x0000006d]  Set column to 54
+  [0x0000006f]  Extended opcode 4: set Discriminator to 3
+  [0x00000073]  Set is_stmt to 0
+  [0x00000074]  Special opcode 4: advance Address by 0 to 0x10 and Line by -1 to 12 (view 1)
+  [0x00000075]  Set column to 14
+  [0x00000077]  Special opcode 48: advance Address by 3 to 0x13 and Line by 1 to 13
+  [0x00000078]  Set column to 54
+  [0x0000007a]  Extended opcode 4: set Discriminator to 3
+  [0x0000007e]  Set is_stmt to 1
+  [0x0000007f]  Special opcode 46: advance Address by 3 to 0x16 and Line by -1 to 12
+  [0x00000080]  Set column to 39
+  [0x00000082]  Extended opcode 4: set Discriminator to 1
+  [0x00000086]  Copy (view 1)
+  [0x00000087]  Extended opcode 4: set Discriminator to 1
+  [0x0000008b]  Set is_stmt to 0
+  [0x0000008c]  Special opcode 75: advance Address by 5 to 0x1b and Line by 0 to 12
+  [0x0000008d]  Set column to 5
+  [0x0000008f]  Set is_stmt to 1
+  [0x00000090]  Special opcode 8: advance Address by 0 to 0x1b and Line by 3 to 15 (view 1)
+  [0x00000091]  Set column to 18
+  [0x00000093]  Set is_stmt to 0
+  [0x00000094]  Copy (view 2)
+  [0x00000095]  Special opcode 61: advance Address by 4 to 0x1f and Line by 0 to 15
+  [0x00000096]  Extended opcode 4: set Discriminator to 1
+  [0x0000009a]  Special opcode 47: advance Address by 3 to 0x22 and Line by 0 to 15
+  [0x0000009b]  Special opcode 33: advance Address by 2 to 0x24 and Line by 0 to 15
+  [0x0000009c]  Set column to 1
+  [0x0000009e]  Special opcode 6: advance Address by 0 to 0x24 and Line by 1 to 16 (view 1)
+  [0x0000009f]  Set column to 52
+  [0x000000a1]  Set is_stmt to 1
+  [0x000000a2]  Special opcode 175: advance Address by 12 to 0x30 and Line by 2 to 18
+  [0x000000a3]  Set column to 54
+  [0x000000a5]  Copy (view 1)
+  [0x000000a6]  Set column to 65
+  [0x000000a8]  Set is_stmt to 0
+  [0x000000a9]  Copy (view 2)
+  [0x000000aa]  Set column to 74
+  [0x000000ac]  Special opcode 47: advance Address by 3 to 0x33 and Line by 0 to 18
+  [0x000000ad]  Advance PC by 1 to 0x34
+  [0x000000af]  Extended opcode 1: End of Sequence
+
+

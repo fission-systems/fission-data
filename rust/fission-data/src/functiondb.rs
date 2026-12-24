@@ -15,7 +15,7 @@ use crate::error::{Error, Result};
 use crate::fpk::{pack_records, sha256_hex};
 use crate::json::{canonical, indented};
 use crate::repr::repr_str;
-use crate::text::{join, load_toml, read_bytes, split_lines};
+use crate::text::{file_name, join, load_toml, read_bytes, split_lines};
 use crate::value::{repr_tuple, Key, Value};
 
 const FPK_KIND: u16 = 20;
@@ -211,13 +211,6 @@ pub fn extract(data: &[u8], object_name: &str) -> Result<(Vec<Function>, Stats)>
     }
     stats.omissions.sort();
     Ok((functions, stats))
-}
-
-/// The last component of a path, as `PurePosixPath.name` gives it.
-fn file_name(path: &str) -> &str {
-    path.split('/')
-        .rfind(|part| !matches!(*part, "" | "."))
-        .unwrap_or("")
 }
 
 /// The source file and line of each function, by address, from the output of

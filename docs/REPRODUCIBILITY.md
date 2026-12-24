@@ -68,6 +68,15 @@ image on them. Its output is byte-identical to the committed
 `databases/functions`; the reproducibility workflow builds with both and
 compares. The Python builder stays until a later change removes it.
 
+## Rust TypeDB builder
+
+`cargo xtask build-typedb --inputs upstream/inputs [--out-root <dir>]` replaces
+`tools/build_typedb.py`. It uses the same compile stage, runs `readelf` from
+the pinned image on every object and reads the dumps itself. It takes the
+FunctionDB ids from `<dir>/databases/functions`, so FunctionDB is built first.
+Its output is byte-identical to the committed `databases/types`; the
+reproducibility workflow builds with both and compares.
+
 ## CompilerDB
 
 The CompilerDB dataset has two steps. `cargo xtask compilerdb probe` measures a

@@ -83,6 +83,12 @@ jobs:
           python3 tools/generate_catalog.py
           git diff --exit-code -- databases/types catalog/types.toml
           test -z "$(git status --porcelain -- databases/types)"
+      - name: Rebuild native TypeDB with the Rust builder and compare
+        run: |
+          set -euo pipefail
+          cargo xtask build-typedb --inputs upstream/inputs \
+            --out-root "$RUNNER_TEMP/functiondb-rust"
+          diff -r "$RUNNER_TEMP/functiondb-rust/databases/types" databases/types
       - name: Rebuild SemanticDB and verify byte-identical outputs
         run: |
           set -euo pipefail

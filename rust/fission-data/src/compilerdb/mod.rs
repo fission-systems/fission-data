@@ -58,20 +58,10 @@ pub fn probe_digests(root: &Path) -> Result<BTreeMap<String, String>> {
 /// The image of one platform that a toolchain runs in, named by the digest of
 /// its manifest.
 pub fn image_reference(pins: &Pins, toolchain: &Toolchain, platform: &str) -> Result<String> {
-    let id = &toolchain.id;
-    let container = match &toolchain.environment {
-        Some(environment) => pins.toolchain(environment)?,
-        None => toolchain,
-    };
-    let manifest = container
-        .platform(platform)
-        .and_then(|entry| entry.manifest.as_deref())
-        .ok_or_else(|| Error::value(format!("{id}: no image manifest for {platform}")))?;
-    let repository = container
-        .image
-        .as_deref()
-        .and_then(|image| image.split_once('@'))
-        .map(|(name, _)| name.rsplit_once(':').map_or(name, |(name, _)| name))
-        .ok_or_else(|| Error::value(format!("{id}: the image is not digest-pinned")))?;
-    Ok(format!("{repository}@{manifest}"))
+    pins.manifest_image(toolchain, platform).ok_or_else(|| {
+        Error::value(format!(
+            "{}: no digest-pinned image for {platform}",
+            toolchain.id
+        ))
+    })
 }

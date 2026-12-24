@@ -91,6 +91,10 @@ run it.
 - Clang runs in the pinned `gcc:14.4.0` image and uses the C library, linker,
   startup files and libgcc of its Debian base, not of the GCC 14.4.0 built in
   that image. `gcc_installation` records which it chose.
+- The zlib datasets describe GCC 13.3.0 by family, version, vendor, target and
+  front end only, so their compiler record has another id than the record of the
+  same compiler here, whose descriptor also has the back end and the executable
+  and package digests. Nothing links the two ids.
 - An `abi_ref` has no record of its own. Its facts are the `abi` of the
   compiler records for that target: the FKB v2 and FPK3 record kinds of the
   compiler domain are only `compiler` and `build`.

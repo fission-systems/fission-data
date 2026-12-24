@@ -11,6 +11,7 @@
 //! structures. The formats the rules compare byte for byte (canonical JSON,
 //! FPK1 packs) are the ones the builders write.
 
+pub mod archive;
 pub mod catalog;
 pub mod compile;
 pub mod container;
@@ -26,6 +27,7 @@ mod repr;
 pub mod schema;
 pub mod semantic;
 pub mod semantic_build;
+pub mod sources;
 pub mod text;
 pub mod typedb;
 mod validate;

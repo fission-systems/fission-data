@@ -1,5 +1,7 @@
 //! Repository automation, run as `cargo xtask <command>`.
 
+mod http;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -8,6 +10,7 @@ use clap::{Parser, Subcommand};
 use fission_data::container::Docker;
 use fission_data::error::Result;
 use fission_data::kb::{generation, scale, zlib};
+use fission_data::sources::{self, fetch_sources};
 use fission_data::{compile, functiondb, validate, Options};
 
 #[derive(Parser)]
@@ -21,6 +24,8 @@ struct Cli {
 enum Command {
     /// Validate fission-data catalogs, native datasets and FPK tables.
     Validate(ValidateArgs),
+    /// Fetch and verify the pinned source archives of catalog/sources.toml.
+    FetchSources(FetchSourcesArgs),
     /// Build the FKB dataset of one zlib optimization level.
     BuildZlib(BuildZlibArgs),
     /// Assemble the zlib datasets into one generation.
@@ -75,6 +80,22 @@ struct ValidateArgs {
     /// SemanticDB citation and public-API checks.
     #[arg(long, value_name = "DIR")]
     inputs: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct FetchSourcesArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Directory for the fetched source archives (created if needed).
+    #[arg(long, value_name = "DIR")]
+    dest: PathBuf,
+    /// Directory for the downloaded archives [default: DEST/.cache].
+    #[arg(long, value_name = "DIR")]
+    archive_cache: Option<PathBuf>,
+    /// Fetch only sources of this kind (repeatable), e.g. source-archive.
+    #[arg(long, value_name = "KIND")]
+    source_kind: Vec<String>,
 }
 
 #[derive(clap::Args)]
@@ -155,6 +176,21 @@ fn resolve(path: &Path) -> PathBuf {
 fn repository(root: Option<PathBuf>) -> PathBuf {
     let built_from = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     resolve(&root.unwrap_or(built_from))
+}
+
+fn run_fetch_sources(args: FetchSourcesArgs) -> Result<()> {
+    let root = repository(args.root);
+    let dest = resolve(&args.dest);
+    let cache = args.archive_cache.as_deref().map(resolve);
+    let request = sources::Request {
+        root: &root,
+        dest: &dest,
+        cache: cache.as_deref(),
+        kinds: &args.source_kind,
+    };
+    fetch_sources(&request, &mut http::Http::new(), &mut |line| {
+        println!("{line}");
+    })
 }
 
 fn run_build_zlib(args: BuildZlibArgs) -> Result<()> {
@@ -281,6 +317,7 @@ fn run_validate(args: ValidateArgs) -> ExitCode {
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Validate(args) => run_validate(args),
+        Command::FetchSources(args) => exit(run_fetch_sources(args)),
         Command::BuildZlib(args) => exit(run_build_zlib(args)),
         Command::BuildGeneration(args) => exit(run_build_generation(args)),
         Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),

@@ -11,6 +11,13 @@ publish = false
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 fission-data = { path = "../rust/fission-data" }
+# Downloads the pinned source archives. No content decoding: the bytes are
+# stored as they are sent. 3.6 moves `rustls` to the AWS-LC provider, which is a
+# much larger C build, so stay on 3.5 and its `ring` provider.
+ureq = { version = "~3.5", default-features = false, features = ["rustls"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

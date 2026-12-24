@@ -45,6 +45,15 @@ jobs:
           python3 tools/generate_catalog.py
           git diff --exit-code -- databases/functions catalog/functions.toml
           test -z "$(git status --porcelain -- databases/functions)"
+      - name: Compile twice in the toolchain and verify identical objects
+        run: |
+          set -euo pipefail
+          for run in 1 2; do
+            cargo xtask compile-native --inputs upstream/inputs \
+              --out "$RUNNER_TEMP/compile-$run" > "$RUNNER_TEMP/compile-$run.sha256"
+          done
+          test -s "$RUNNER_TEMP/compile-1.sha256"
+          diff "$RUNNER_TEMP/compile-1.sha256" "$RUNNER_TEMP/compile-2.sha256"
       - name: Rebuild native TypeDB and verify byte-identical outputs
         run: |
           set -euo pipefail

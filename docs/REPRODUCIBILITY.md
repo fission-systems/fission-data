@@ -50,6 +50,17 @@ same pinned build into `databases/types` and `catalog/types.toml`; the
 reproducibility workflow rebuilds both databases and fails if `git diff` shows
 any change.
 
+## Compile stage
+
+`cargo xtask compile-native --inputs upstream/inputs --out <dir>` is the Rust
+compile stage of the FunctionDB builds. It verifies the pinned archive and
+rejects unsafe members, then runs the pinned image only to unpack, configure
+and build the library; the image needs no Python or Rust, and the containers
+have no network. Each build gets a directory named after its id with the built
+tree and `compile.json`, which records the toolchain, the flags and the size
+and SHA-256 of every object. The command prints those digests, and the
+reproducibility workflow compares two clean compiles.
+
 ## Boundary of the guarantee
 
 Rebuilds are byte-identical for the pinned compiler, flags and container. They

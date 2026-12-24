@@ -305,7 +305,7 @@ pub fn compare(baseline: &Report, current: &Report, tolerance: &Tolerance) -> Co
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::bench::report::{
         Backend, ColdStart, Environment, FirstQueries, Input, LoadAverage, Opens, Query, Settings,
@@ -321,7 +321,7 @@ mod tests {
         }
     }
 
-    fn report() -> Report {
+    pub(crate) fn report() -> Report {
         let query = Query {
             distinct_queries: 1,
             calls: 1,

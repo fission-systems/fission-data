@@ -40,7 +40,8 @@ const SCENARIOS: [&str; 6] = [
     "session",
 ];
 /// Parts of opening a generation, measured with `--diagnostics`.
-const DIAGNOSTIC_MODES: [&str; 5] = [
+const DIAGNOSTIC_MODES: [&str; 6] = [
+    "noop",
     "generation",
     "shards-jsonl-only",
     "shards",
@@ -635,9 +636,9 @@ fn load_report(path: &Path) -> Result<Report, String> {
     serde_json::from_slice(&read(path)?).map_err(|error| format!("{}: {error}", path.display()))
 }
 
-fn check(args: &BenchArgs, report: &Report, baseline: &Path) -> Result<(), String> {
+fn check(args: &BenchArgs, report: &Report, path: &Path, baseline: &Report) -> Result<(), String> {
     let comparison = compare(
-        &load_report(baseline)?,
+        baseline,
         report,
         &Tolerance {
             size: args.size_tolerance,
@@ -649,41 +650,91 @@ fn check(args: &BenchArgs, report: &Report, baseline: &Path) -> Result<(), Strin
         println!("{line}");
     }
     if comparison.failed() {
-        return Err(format!("the comparison with {} failed", baseline.display()));
+        return Err(format!("the comparison with {} failed", path.display()));
     }
     Ok(())
 }
 
+/// The baseline named on the command line. It is read before anything is
+/// measured, so that an unreadable one fails early and `--report` cannot
+/// overwrite it before the comparison.
+fn load_baseline(args: &BenchArgs) -> Result<Option<Report>, String> {
+    args.baseline.as_deref().map(load_report).transpose()
+}
+
+/// Writes the report to `path`, shows it and compares it with the baseline.
+fn finish(
+    args: &BenchArgs,
+    report: &Report,
+    path: &Path,
+    baseline: Option<&Report>,
+) -> Result<(), String> {
+    let mut text = serde_json::to_string_pretty(report).map_err(|error| error.to_string())?;
+    text.push('\n');
+    write(path, text.as_bytes())?;
+    for line in summary(report) {
+        println!("{line}");
+    }
+    println!("report written to {}", path.display());
+    match (&args.baseline, baseline) {
+        (Some(from), Some(baseline)) => check(args, report, from, baseline),
+        _ => Ok(()),
+    }
+}
+
 /// Runs `cargo xtask bench` in the repository at `root`, an absolute path.
 pub fn run(root: &Path, args: &BenchArgs) -> Result<(), String> {
-    if let (Some(report), Some(baseline)) = (&args.compare_only, &args.baseline) {
-        return check(args, &load_report(report)?, baseline);
-    }
-    // Fail before measuring if the baseline cannot be read.
-    if let Some(baseline) = &args.baseline {
-        load_report(baseline)?;
+    let baseline = load_baseline(args)?;
+    if let (Some(report), Some(from), Some(baseline)) =
+        (&args.compare_only, &args.baseline, &baseline)
+    {
+        return check(args, &load_report(report)?, from, baseline);
     }
     let report = measure_all(args, root)?;
     let path = args
         .report
         .clone()
         .unwrap_or_else(|| root.join("target/fkb-bench/report.json"));
-    let mut text = serde_json::to_string_pretty(&report).map_err(|error| error.to_string())?;
-    text.push('\n');
-    write(&path, text.as_bytes())?;
-    for line in summary(&report) {
-        println!("{line}");
-    }
-    println!("report written to {}", path.display());
-    match &args.baseline {
-        Some(baseline) => check(args, &report, baseline),
-        None => Ok(()),
-    }
+    finish(args, &report, &path, baseline.as_ref())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[derive(clap::Parser)]
+    struct Cli {
+        #[command(flatten)]
+        args: BenchArgs,
+    }
+
+    #[test]
+    fn a_report_written_over_its_baseline_is_still_compared_with_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("baseline.json");
+        let baseline = compare::tests::report();
+        std::fs::write(&path, serde_json::to_string(&baseline).unwrap()).unwrap();
+        let args = <Cli as clap::Parser>::parse_from([
+            "bench".into(),
+            "--report".into(),
+            path.clone().into_os_string(),
+            "--baseline".into(),
+            path.clone().into_os_string(),
+        ])
+        .args;
+        let mut worse = baseline.clone();
+        worse
+            .datasets
+            .get_mut("zlib")
+            .unwrap()
+            .disk
+            .get_mut("fpk3")
+            .unwrap()
+            .raw_bytes *= 2;
+        let loaded = load_baseline(&args).unwrap();
+        let error = finish(&args, &worse, &path, loaded.as_ref()).unwrap_err();
+        assert!(error.contains("comparison"), "{error}");
+    }
 
     #[test]
     fn inputs_of_the_command_line_are_read() {

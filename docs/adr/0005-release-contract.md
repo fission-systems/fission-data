@@ -38,7 +38,9 @@ has to own installation again.
 ## Decision
 
 Points marked **Maintainer choice** have a recommended default and at least one
-alternative. The others follow from decisions that are already accepted.
+alternative. Accepting this ADR also accepts the unmarked points. Most follow
+from the design, ADR 0002 or Fission's accepted ADRs, but some are new here,
+such as what the runtime archive holds and the installation order.
 
 ### 1. Release unit and assets
 
@@ -75,7 +77,10 @@ FunctionDB and TypeDB tables, stays published unchanged; the SemanticDB FPK1
 table has never been released and stays in the repository. Alternative: ship the
 trees in every runtime archive, as design section 10 point 2 describes. Its
 reason, an old installation that reads both, is gone: the old installer rejects
-an archive with `fission-kb.json`.
+an archive with `fission-kb.json`. A use for the trees remains: `identify` on
+Fission's main branch reads FunctionDB tables and does not consult FKB (Fission
+ADR 0040). With the default, an installed release adds nothing to `identify`,
+which keeps reading the FunctionDB tables that the user supplies.
 
 **Maintainer choice: version source.** Default: the release version is written
 in one place in this repository, and the tag, the asset names,
@@ -119,9 +124,10 @@ into `fission_cli`, with one entry per target: KB version, URL, runtime archive
 SHA-256 and image root SHA-256. Installing anything else requires the user to
 give the expected archive digest on the command line.
 
-The pin cannot live in `fission-kb`: the manifest records the source commit of
-the release, so a release built from a commit cannot be pinned inside that
-commit.
+The pin cannot live in the `fission-kb` revision that a release is built from:
+the manifest records the source commit of the release, so a release built from
+a commit cannot be pinned inside that commit. Only a later revision could carry
+it, and Fission would have to take a new one for every release.
 
 Alternatives: no compiled pin, the user always gives the digest; or trust
 `SHA256SUMS` and the attestation found at download time. The second trusts
@@ -152,10 +158,11 @@ is.
 1. The SHA-256 of the archive equals the expected digest.
 2. Extract into a staging directory: regular files only, relative paths
    without `..`, no links, bounded sizes.
-3. Parse `fission-kb.json` and check schema, target and format version.
+3. Parse `fission-kb.json` and check schema, pack versions, target and format
+   version.
 4. Check size and digest of every member. Reject unlisted members.
-5. Open the image with `root_sha256` as the expected root and run a smoke
-   query.
+5. Open the image with `root_sha256` as the expected root, then run the
+   reference-integrity quick check of design section 9 and a smoke query.
 6. Move the directory to `<data root>/<target>/releases/fkb-X.Y.Z/`, which is
    never modified afterwards.
 7. Replace `<data root>/<target>/current.json` atomically. It records the
@@ -212,7 +219,8 @@ The performance budgets of design section 9 bind the FPK3 backend with a pinned
 root. The generation directory is the build and verification path and has no
 budget. The FPK2 index storage budgets keep applying to the FPK2 tables.
 
-Two gate definitions change and need explicit approval:
+The gate changes that need explicit approval are this binding of the budgets to
+FPK3 and two definitions:
 
 - "Cold generation verification + index open" becomes two measurements: full
   verification at install time and pinned open. A pinned open verifies pages as
@@ -240,11 +248,11 @@ No other gate changes.
   are until this ADR is accepted.
 - Fission needs: the lock file, the two commands, discovery of the installed
   generation and a newer `fission-kb` revision.
-- `fission-kb` gains optional dependencies for tar and zstd.
+- `fission-kb` would gain optional dependencies for tar and zstd.
 - A Fission without these changes cannot install an FKB release. That it
   rejects one cleanly has not been tested.
-- Only C on `linux-x86_64` with zlib has data today, so this ADR settles the
-  packaging and brings the 1.0.0 gate no closer by itself.
+- Only C on `linux-x86_64` with zlib has data today, so this ADR would settle
+  the packaging and bring the 1.0.0 gate no closer by itself.
 
 ## Not decided
 
@@ -255,4 +263,6 @@ No other gate changes.
   runtime archive ([ADR 0002](0002-fpk3-distribution.md)).
 - How a released image and a locally built image are used together. Fission
   opens one at a time.
+- What the reference-integrity quick check reads in an image that is opened
+  with a pinned root.
 - Signing and attestation tooling.

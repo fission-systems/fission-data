@@ -81,6 +81,8 @@ datasets/fkb/<library>/<version>/<target>/<opt>/<domain>.{jsonl,fpk}, dataset.js
                                              FKB v2 envelope records and FPK2 tables per domain
 datasets/fkb/<library>/<version>/<target>/generation*.{json,jsonl}
                                              FKB v2 generation manifest, entity and alias indexes
+datasets/fkb/compilerdb/                     FKB v2 compiler records measured with pinned toolchains
+fixtures/compilerdb/                         compiler probe programs and what they measured
 fixtures/                                    pinned Phase 0/1 fixture sources and captured raw evidence
 rust/fission-kb/                             reference Rust reader and resolver for FKB v2
 source/semantics/                            SemanticDB annotations and human review records
@@ -113,7 +115,7 @@ Validation and the FKB v2 builders need the Rust toolchain pinned in
 (standard library only; no third-party packages).
 
 ```sh
-cargo xtask validate                   # catalogs, native datasets, FPK digests, schemas, toolchain pins
+cargo xtask validate                   # catalogs, native datasets, FPK digests, schemas, toolchain pins, CompilerDB
 cargo xtask validate --release         # also enforces policy and license texts in NOTICE
 cargo xtask validate --inputs upstream/inputs        # also checks SemanticDB citations
 cargo test --locked --all-features     # reader, validator and their tests
@@ -151,6 +153,11 @@ scripts/typedb-build.sh
 python3 tools/build_semanticdb.py build
 python3 tools/generate_catalog.py
 ```
+
+The CompilerDB records are rebuilt from committed measurements with
+`cargo xtask compilerdb build`, and measured again in the pinned containers
+with `cargo xtask compilerdb probe --check` (see
+[`docs/COMPILERDB.md`](docs/COMPILERDB.md)).
 
 See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md),
 [`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) and

@@ -78,6 +78,12 @@ impl Repo {
         }
         copy_tree(&source.join("toolchains"), &repo.path("toolchains"));
         copy_toolchain_declarations(&source.join("datasets"), &repo.path("datasets"));
+        // The CompilerDB dataset is rebuilt from its observations.
+        for directory in ["fixtures/compilerdb", "datasets/fkb/compilerdb"] {
+            if source.join(directory).exists() {
+                copy_tree(&source.join(directory), &repo.path(directory));
+            }
+        }
         repo
     }
 

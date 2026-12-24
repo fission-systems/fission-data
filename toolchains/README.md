@@ -16,7 +16,11 @@ the toolchains that cannot be pinned. `cargo xtask validate` checks it.
 
 An archive or package toolchain has no system of its own. Its `environment` is
 the container image toolchain that it runs in, which supplies the C library, the
-linker and libgcc.
+linker and libgcc. In the GCC images these are those of the Debian base, not of
+the GCC built in the image.
+
+`cargo xtask compilerdb probe` measures what a pinned GCC or Clang does and
+records it in CompilerDB ([`docs/COMPILERDB.md`](../docs/COMPILERDB.md)).
 
 `checksum_origin` says who states the SHA-256:
 

@@ -14,6 +14,7 @@
 pub mod archive;
 pub mod catalog;
 pub mod compile;
+pub mod compilerdb;
 pub mod container;
 pub mod elf;
 pub mod error;

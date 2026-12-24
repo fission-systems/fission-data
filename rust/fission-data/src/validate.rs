@@ -16,9 +16,11 @@ use std::path::{Path, PathBuf};
 use indexmap::IndexMap;
 
 use crate::catalog::{self, Table, SCHEMA_VERSION};
+use crate::compilerdb::dataset;
 use crate::error::{Error, Kind, Result};
 use crate::fpk::{self, sha256_hex};
 use crate::json::{self, canonical};
+use crate::kb::generation::Validators;
 use crate::pattern;
 use crate::policy::check_review;
 use crate::repr::repr_str;
@@ -1625,11 +1627,38 @@ impl Validator<'_> {
         Ok(())
     }
 
+    /// That the CompilerDB dataset passes the shard checks and is the rebuild
+    /// of the committed observations.
+    fn compilerdb(&mut self) -> Result<()> {
+        let manifest = format!("{}/dataset.json", dataset::DATASET_ROOT);
+        self.enter(manifest.as_str());
+        if !self.root.join(&manifest).exists() {
+            self.error(format!("missing {manifest}"));
+            return Ok(());
+        }
+        let shard = Validators::load(self.root)?.load_shard(&self.root.join(dataset::DATASET_ROOT));
+        match shard.and_then(|_| dataset::check(self.root)) {
+            Ok(differences) => {
+                for difference in differences {
+                    self.error(difference);
+                }
+            }
+            // A broken record or observation is reported, and the other
+            // checks still run.
+            Err(error) if error.kind == Kind::Os || error.is_value() => {
+                self.error(format!("{}: {error}", dataset::DATASET_ROOT));
+            }
+            Err(error) => return Err(error),
+        }
+        Ok(())
+    }
+
     fn repository(&mut self, options: &Options) -> Result<()> {
         let licenses = self.licenses()?;
         let provenance = self.provenance(&licenses)?;
         self.sources(&provenance)?;
         self.toolchains()?;
+        self.compilerdb()?;
         // The catalog builders look provenance records up by name.
         let named = by_name(&provenance);
         let functions = self.functions(&provenance, &named)?;
@@ -1714,6 +1743,14 @@ fn summary(root: &Path, options: &Options) -> Result<Vec<String>> {
         "ok: {} toolchain pins, {} held-out version lines; datasets use pinned toolchains only",
         pins.toolchains.len(),
         pins.held_out.len()
+    ));
+    let manifest = load_json(&root.join(dataset::DATASET_ROOT).join("dataset.json"))?;
+    let domains = manifest.at("domains")?;
+    lines.push(format!(
+        "ok: CompilerDB: {} compiler and build records of {} toolchains, \
+         same as the rebuild of the observations",
+        domains.at("compiler")?.at("record_count")?,
+        manifest.at("toolchains")?.length()?
     ));
     if options.release {
         lines.push("ok: all datasets cleared for redistribution".to_owned());

@@ -1,0 +1,55 @@
+{
+  "dataset_id": "compilerdb/abi-probe/1.0.0",
+  "domains": {
+    "compiler": {
+      "container": "compilers",
+      "format": "fpk2",
+      "fpk": "compilers.fpk",
+      "fpk_sha256": "24c4a5e6e875e462337d0b5af6ffa6c6276695e7de12d12d380b3550cebe780a",
+      "jsonl": "compilers.jsonl",
+      "jsonl_sha256": "c1bbd747442e647abb021ba194a6da8218c0de2c125bff44119b554c5d8dacaf",
+      "kind": 25,
+      "record_count": 33
+    },
+    "library": {
+      "container": "libraries",
+      "format": "fpk2",
+      "fpk": "libraries.fpk",
+      "fpk_sha256": "9257adc655a7ec77ac1052cb854398eb00fe04bf1bb1c57646ebd965654a6947",
+      "jsonl": "libraries.jsonl",
+      "jsonl_sha256": "5edffefd6644e8f6828595629aec6d5b6f09950b705047bf54da40fbe34222cc",
+      "kind": 24,
+      "record_count": 1
+    },
+    "provenance": {
+      "container": "provenance",
+      "format": "fpk2",
+      "fpk": "provenance.fpk",
+      "fpk_sha256": "b1235cccc7b225f97b850b694192e53b355550ee7dbbc9e05eb963554afc4013",
+      "jsonl": "provenance.jsonl",
+      "jsonl_sha256": "4c37d8d10f78f7282ec17cf63bf7bb797e0ca7159f670b316f615b87c03da1bd",
+      "kind": 26,
+      "record_count": 58
+    }
+  },
+  "library": {
+    "license": "Apache-2.0",
+    "name": "fkb-abi-probe",
+    "version": "1.0.0"
+  },
+  "rulesets": {
+    "identity_ruleset_version": "1.1.0",
+    "layout_ruleset_version": "1.0.0",
+    "schema_version": "2.0.0",
+    "trust_policy_version": "1.0.0"
+  },
+  "schema": "fission-kb/compilerdb-dataset/1",
+  "toolchains": [
+    "clang-20.1.8",
+    "gcc-11.5.0",
+    "gcc-13.3.0",
+    "gcc-14.4.0",
+    "gcc-15.3.0",
+    "gcc-16.2.0"
+  ]
+}

@@ -56,6 +56,18 @@ pub const COMPATIBILITY_FILE: &str = "compatibility";
 
 const LIBRARY: &str = "zlib";
 const VERSION: &str = "1.3.1";
+const PLATFORM: &str = "linux-x86_64";
+const COMPILER: &str = "gcc";
+const COMPILER_VERSION: &str = "13.3.0";
+/// What the `[[function_build]]` and `[[type_build]]` entries of this slice
+/// state, apart from the optimization level.
+const BUILD_KEYS: [(&str, &str); 5] = [
+    ("library", LIBRARY),
+    ("library_version", VERSION),
+    ("platform", PLATFORM),
+    ("compiler", COMPILER),
+    ("compiler_version", COMPILER_VERSION),
+];
 const RUNTIME_CONTRACT: &str = "zlib-compress-roundtrip/1";
 const RUNTIME_STDOUT: &str = "crc32=a4ec469b compressed=35 output=27";
 const COMMENT_NEEDLE: &str = "GCC: (GNU) 13.3.0";
@@ -332,19 +344,85 @@ impl Sources {
         Ok((data, value))
     }
 
-    fn first(&self, table: &str, matches: impl Fn(&Value) -> bool) -> Result<Value> {
-        self.catalog
-            .items_of(table)?
-            .into_iter()
-            .find(matches)
-            .ok_or_else(|| invalid(format!("sources.toml has no matching [[{table}]]")))
+    /// The entries of `table` that have the string stated under every key.
+    fn matching(&self, table: &str, keys: &[(&str, &str)]) -> Result<Vec<Value>> {
+        let mut found = self.catalog.items_of(table)?;
+        found.retain(|entry| {
+            keys.iter().all(|(key, value)| {
+                let stated = entry.entry(key).ok().flatten();
+                stated.and_then(|stated| stated.as_str().ok()) == Some(*value)
+            })
+        });
+        Ok(found)
+    }
+
+    /// The entry that [`Self::matching`] finds; it must be exactly one.
+    fn only(&self, table: &str, keys: &[(&str, &str)]) -> Result<Value> {
+        <[Value; 1]>::try_from(self.matching(table, keys)?)
+            .map(|[entry]| entry)
+            .map_err(|found| {
+                let keys: Vec<String> = keys
+                    .iter()
+                    .map(|(key, value)| format!("{key} = {}", repr_str(value)))
+                    .collect();
+                invalid(format!(
+                    "sources.toml has {} [[{table}]] entries with {}, not one",
+                    found.len(),
+                    keys.join(", ")
+                ))
+            })
     }
 }
 
-/// Whether a table has the string `value` under `key`.
-fn keyed(key: &'static str, value: &str) -> impl Fn(&Value) -> bool {
-    let value = Value::str(value);
-    move |table| table.entry(key).ok().flatten() == Some(&value)
+/// The catalog entries one optimization variant is built from.
+struct Inputs {
+    source: Value,
+    function_build: Value,
+    type_build: Value,
+    semantic_build: Value,
+}
+
+impl Inputs {
+    fn select(sources: &Sources, variant: &str) -> Result<Self> {
+        let mut keys = BUILD_KEYS.to_vec();
+        keys.push(("optimization", variant));
+        let function_build = sources.only("function_build", &keys)?;
+        let type_build = sources.only("type_build", &keys)?;
+        let function_dataset = text_at(&function_build, "id")?;
+        let source = text_at(&function_build, "source")?;
+        if text_at(&type_build, "function_dataset")? != function_dataset
+            || text_at(&type_build, "source")? != source
+        {
+            return Err(invalid(format!(
+                "{} is not a type build of {function_dataset}",
+                text_at(&type_build, "id")?
+            )));
+        }
+        let source = sources.only("source", &[("id", source)])?;
+        let semantic_build = sources.only(
+            "semantic_build",
+            &[("library", LIBRARY), ("library_version", VERSION)],
+        )?;
+        for (datasets, build) in [
+            ("function_datasets", &function_build),
+            ("type_datasets", &type_build),
+        ] {
+            let id = subscript(build, "id")?;
+            if !semantic_build.items_of(datasets)?.contains(id) {
+                return Err(invalid(format!(
+                    "{} does not cover {}",
+                    text_at(&semantic_build, "id")?,
+                    id.as_str()?
+                )));
+            }
+        }
+        Ok(Self {
+            source,
+            function_build,
+            type_build,
+            semantic_build,
+        })
+    }
 }
 
 /// A domain, its table kind, its file name and its rows.
@@ -387,7 +465,7 @@ fn shared_prototypes(sources: &Sources) -> Result<BTreeMap<String, Prototype>> {
     type Variants = BTreeMap<String, Vec<(Value, Value)>>;
     type Identities = BTreeMap<String, (Identity, Variants)>;
     let mut signatures: BTreeMap<String, Identities> = BTreeMap::new();
-    for spec in sources.catalog.items_of("type_build")? {
+    for spec in sources.matching("type_build", &BUILD_KEYS)? {
         for row in sources.rows(text_at(&spec, "jsonl")?)? {
             if *subscript(&row, "kind")? != Value::str("prototype") {
                 continue;
@@ -559,22 +637,24 @@ impl<'a> Builder<'a> {
             root: root.to_path_buf(),
             catalog: load_toml(&root.join("catalog/sources.toml"))?,
         };
-        let source = sources.first("source", keyed("id", "zlib-1.3.1"))?;
-        let function_build = sources.first("function_build", keyed("optimization", variant))?;
-        let type_build = sources.first("type_build", keyed("optimization", variant))?;
-        let semantic_spec = sources.first("semantic_build", |_| true)?;
+        let Inputs {
+            source,
+            function_build,
+            type_build,
+            semantic_build,
+        } = Inputs::select(&sources, variant)?;
         let function_rows = sources.rows(text_at(&function_build, "jsonl")?)?;
         let type_rows = sources.rows(text_at(&type_build, "jsonl")?)?;
         let semantic_rows = sources.rows(&format!(
             "{}/semantics.jsonl",
-            text_at(&semantic_spec, "out_dir")?
+            text_at(&semantic_build, "out_dir")?
         ))?;
         let prototypes = shared_prototypes(&sources)?;
 
         let compiler_id = identity::compiler_id(
-            "gcc",
+            COMPILER,
             &Value::table([
-                ("version", Value::str("13.3.0")),
+                ("version", Value::str(COMPILER_VERSION)),
                 ("vendor", Value::str("gnu")),
                 ("target", Value::str("x86_64-linux-gnu")),
             ]),
@@ -658,8 +738,8 @@ impl<'a> Builder<'a> {
                 )?
                 .clone(),
             ),
-            ("compiler", Value::str("gcc")),
-            ("compiler_version", Value::str("13.3.0")),
+            ("compiler", Value::str(COMPILER)),
+            ("compiler_version", Value::str(COMPILER_VERSION)),
         ]);
         let license = read_bytes(&self.sources.root.join("licenses/zlib.LICENSE"))?;
         let license = Value::table([
@@ -1187,14 +1267,14 @@ impl<'a> Builder<'a> {
         self.add("library", "package", &library_id, none, library, &[], None)?;
 
         let compiler = Value::table([
-            ("family", Value::str("gcc")),
+            ("family", Value::str(COMPILER)),
             (
                 "descriptor",
                 Value::table([
-                    ("version", Value::str("13.3.0")),
+                    ("version", Value::str(COMPILER_VERSION)),
                     ("vendor", Value::str("gnu")),
                     ("target", Value::str("x86_64-linux-gnu")),
-                    ("frontend", Value::str("gcc")),
+                    ("frontend", Value::str(COMPILER)),
                 ]),
             ),
         ]);
@@ -1568,8 +1648,8 @@ impl<'a> Builder<'a> {
             (
                 "compiler",
                 Value::table([
-                    ("family", Value::str("gcc")),
-                    ("version", Value::str("13.3.0")),
+                    ("family", Value::str(COMPILER)),
+                    ("version", Value::str(COMPILER_VERSION)),
                 ]),
             ),
             ("optimization", Value::str(self.variant.as_str())),

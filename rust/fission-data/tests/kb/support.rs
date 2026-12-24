@@ -1,5 +1,7 @@
 //! Values the cases are written in.
 
+use std::collections::BTreeSet;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -128,4 +130,28 @@ pub fn rows(path: &Path) -> Vec<Value> {
         .lines()
         .map(value)
         .collect()
+}
+
+/// The names of the files directly in a directory.
+pub fn files(directory: &Path) -> BTreeSet<String> {
+    fs::read_dir(directory)
+        .unwrap()
+        .map(std::result::Result::unwrap)
+        .filter(|entry| entry.file_type().unwrap().is_file())
+        .map(|entry| entry.file_name().into_string().unwrap())
+        .collect()
+}
+
+/// Asserts that two directories hold the same files with the same bytes.
+#[track_caller]
+pub fn assert_same_files(committed: &Path, rebuilt: &Path) {
+    assert_eq!(files(committed), files(rebuilt), "{}", committed.display());
+    for name in files(committed) {
+        assert!(
+            std::fs::read(committed.join(&name)).unwrap()
+                == std::fs::read(rebuilt.join(&name)).unwrap(),
+            "{} differs",
+            committed.join(&name).display()
+        );
+    }
 }

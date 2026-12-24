@@ -82,6 +82,64 @@ The JSON Schemas are `schemas/release-manifest.schema.json` and
 number of its entities in the image; for `provenance`, which the image only
 refers to, it is the number of its records in the generation.
 
+## Installing releases
+
+The `install` cargo feature (off by default, Unix and Windows) adds
+`fission_kb::install::Store` (`src/install/`), which installs, verifies,
+activates and rolls back releases (ADR 0005, section 4). It takes a runtime
+archive as a local file together with the SHA-256 that the caller pinned, and has
+no network access. Fetching the archive, keeping the pin and the command line
+belong to the consumer. The feature adds `fs4`, `ruzstd` and `tar`; the default
+features and their dependencies do not change.
+
+```text
+<data root>/<target>/
+  current.json          the active release and the one before it
+  releases/fkb-X.Y.Z/   installed releases, never modified
+  staging/              the install in progress
+  lock                  held while the store is changed
+```
+
+An install checks, in this order: the archive's SHA-256, and again on a private
+copy of it, which is all it decodes; that the copy is one zstd frame holding a
+tar file of regular files with safe relative paths and bounded sizes; the
+release manifest, its target and any pinned version or image root;
+that every listed member is there with its size and digest, that no other member
+is, and that `SHA256SUMS` agrees; and that the image opens with the manifest's
+root, every page verified, was compiled from the manifest's generation and holds
+the listed number of entities in each domain. Only then is the release directory
+renamed into place and `current.json` replaced, so a failed or interrupted
+install leaves the active release as it was.
+
+- Installing the active archive again verifies it and writes nothing.
+  `rollback` activates the previous release; both `rollback` and `activate`
+  verify a release in full before they switch to it, and `verify` does the same
+  without switching. `status` is cheap and does not read the image.
+- Open `Release::image` with `Release::root_sha256` as the expected root. That
+  authenticates the image against the installed release, not against a
+  publisher: a consumer that pins releases should also compare
+  `Release::archive_sha256` with its pin.
+- A damaged release is reported (`InstallError::Corrupt`) and never replaced.
+  To repair it, delete its directory and install it again.
+- Old releases are not removed.
+
+**Known advisory.** The zstd decoder, `ruzstd` 0.8.1, is subject to
+RUSTSEC-2026-0344: a hostile frame can make it allocate gigabytes and end the
+process. The fix, in 0.9.1, needs Rust 1.87, above this crate's MSRV. The
+installer decodes only bytes that match the pinned digest, so it takes a hostile
+pin to reach the decoder, and the active release survives the crash. `cargo
+audit` and `cargo deny check advisories` still report it, in this repository and
+in any consumer that enables the feature.
+
+Whoever builds a runtime archive has to keep to what the installer accepts:
+regular files only (no directory entries, no PAX or GNU long-name headers), and
+a zstd window of at most 100 MiB. Levels up to 21 stay within it; level 22 and
+`--long` use 128 MiB for large inputs.
+
+```sh
+cargo test --locked --features install,writer --test install
+```
+
 ## Names-only images
 
 `fpk3 names` (feature `writer`, `src/names/`) builds an image from x86-64 COFF

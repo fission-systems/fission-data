@@ -33,3 +33,20 @@ jobs:
         run: cargo test --locked --all-features -p fission-kb
       - name: Test the data tooling
         run: cargo test --locked --all-features --workspace --exclude fission-kb
+
+  # The installer locks, renames and flushes files, which each system does in its
+  # own way, so its tests run on all of them.
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component clippy
+      - name: Clippy
+        run: cargo clippy --locked -p fission-kb --features install,writer --lib --test install --test release_manifest -- -D warnings
+      - name: Test installing releases
+        run: cargo test --locked -p fission-kb --features install,writer --test install --test release_manifest

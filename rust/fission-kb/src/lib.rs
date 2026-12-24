@@ -8,6 +8,8 @@ pub mod fpk3;
 pub mod generation;
 #[doc(hidden)]
 pub mod identity;
+#[cfg(all(feature = "install", any(unix, windows)))]
+pub mod install;
 #[cfg(feature = "writer")]
 pub mod names;
 pub mod provenance;

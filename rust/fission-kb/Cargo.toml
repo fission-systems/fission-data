@@ -22,6 +22,28 @@ object = { version = "0.37", default-features = false, features = ["read_core", 
 [features]
 # FPK3 image writer (FKB-PERF-04). Off by default: readers do not compile it.
 writer = ["dep:miniz_oxide", "dep:object"]
+# Install, verify, activate and roll back release archives (ADR 0005). Off by
+# default: readers do not compile it. It reads local files and has no network
+# access. Unix and Windows only.
+install = ["dep:fs4", "dep:ruzstd", "dep:tar"]
+
+[target.'cfg(any(unix, windows))'.dependencies]
+# Locks a store against a concurrent install.
+fs4 = { version = "1", optional = true }
+# Pure-Rust zstd decoder. Exact pin: 0.8.3 and later need Rust 1.87, above this
+# crate's MSRV. Without its `hash` feature it skips the frame checksum; every
+# archive and member is checked against a SHA-256 instead.
+# Known advisory: RUSTSEC-2026-0344 (memory exhaustion), fixed in 0.9.1, which
+# needs Rust 1.87. See the README before releasing this feature.
+ruzstd = { version = "=0.8.1", default-features = false, features = ["std"], optional = true }
+tar = { version = "0.4", default-features = false, optional = true }
+
+[dev-dependencies]
+tempfile = "3"
+
+# Test archives from the reference encoder, to check the decoder against it.
+[target.'cfg(unix)'.dev-dependencies]
+zstd = "0.14"
 
 [[bin]]
 name = "fpk3"

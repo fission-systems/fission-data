@@ -92,25 +92,30 @@ catalog/licenses.toml                        license records referenced by prove
 catalog/sources.toml                         pinned upstream sources and build toolchains
 licenses/                                    upstream license texts
 schemas/                                     public JSON Schemas for catalogs and records
-tools/                                       builders, catalog generator, validator, source fetcher
+rust/fission-data/                           data tooling: catalog, dataset and policy validation
+xtask/                                       repository automation (`cargo xtask validate`)
+tools/                                       builders, catalog generator, source fetcher
 scripts/functiondb-build.sh                  builds FunctionDB in the pinned container
 scripts/typedb-build.sh                      builds TypeDB in the pinned container
-tests/                                       validator tests
+tests/                                       builder tests
 docs/                                        architecture, data model, per-database docs, policy, reproducibility, roadmap
 benchmarks/                                  FunctionDB effectiveness and TypeDB accuracy evaluations
 ```
 
-Each `.fpk` carries a SHA-256 of its payload in its header; `tools/fpk.py`
-checks structure and digests in CI.
+Each `.fpk` carries a SHA-256 of its payload in its header;
+`cargo xtask validate` checks structure and digests in CI.
 
 ## Validate
 
-Requires Python 3.11+ (standard library only; no third-party packages).
+Validation needs the Rust toolchain pinned in `rust-toolchain.toml`. The
+builders and their tests need Python 3.11+ (standard library only; no
+third-party packages).
 
 ```sh
-python3 tools/validate.py              # catalogs, native datasets, FPK digests, schemas
-python3 tools/validate.py --release    # also enforces policy and license texts in NOTICE
-python3 tools/validate.py --inputs upstream/inputs   # also checks SemanticDB citations
+cargo xtask validate                   # catalogs, native datasets, FPK digests, schemas
+cargo xtask validate --release         # also enforces policy and license texts in NOTICE
+cargo xtask validate --inputs upstream/inputs        # also checks SemanticDB citations
+cargo test --locked --all-features     # reader, validator and their tests
 python3 tools/schema_check.py          # catalog TOML vs public JSON Schemas
 python3 -m unittest discover -s tests -v
 ```

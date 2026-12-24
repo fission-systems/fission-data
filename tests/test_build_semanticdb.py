@@ -14,11 +14,10 @@ sys.path.insert(0, str(ROOT / "tools"))
 import build_semanticdb  # noqa: E402
 from build_semanticdb import build_dataset, extract_public_api, render_outputs  # noqa: E402
 from fpk import inspect_fpk_bytes, read_zlib_row_records  # noqa: E402
-import validate  # noqa: E402
 from catalog import build_semantic_catalog, render_semantic_catalog  # noqa: E402
 from catalog import load_toml  # noqa: E402
 from schema_check import validate as validate_schema  # noqa: E402
-from semantic_fixtures import ZLIB_H, ZUTIL_C, annotation, make_repo, write_archive  # noqa: E402
+from semantic_fixtures import ZUTIL_C, annotation, make_repo, write_archive  # noqa: E402
 from typedb import canonical_json  # noqa: E402
 
 
@@ -241,7 +240,13 @@ class CliTests(unittest.TestCase):
                 self.assertTrue((out / name).is_file(), name)
 
 
-class ValidatorTests(unittest.TestCase):
+class ArchiveCliTests(unittest.TestCase):
+    """Builder commands that read the pinned source archive.
+
+    The validator's SemanticDB rules are tested in
+    rust/fission-data/tests/semantics.rs.
+    """
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
@@ -262,69 +267,12 @@ class ValidatorTests(unittest.TestCase):
             render_semantic_catalog(build_semantic_catalog(self.root, sources, provenance))
         )
 
-    def errors(self, inputs: Path | None = None) -> list[str]:
-        provenance = {r["id"]: r for r in load_toml(self.root / "catalog" / "provenance.toml")["provenance"]}
-        errors: list[str] = []
-        with contextlib.redirect_stderr(io.StringIO()):
-            validate._validate_semantics(self.root, provenance, {}, errors, inputs=inputs)
-        return errors
-
-    def test_clean_repository_has_no_errors(self) -> None:
-        self.assertEqual(self.errors(), [])
-        self.assertEqual(self.errors(self.inputs), [])
-
     def test_catalog_roundtrip(self) -> None:
         document = load_toml(self.root / "catalog" / "semantics.toml")
         schema = json.loads((ROOT / "schemas" / "semantics.schema.json").read_text())
         self.assertEqual(validate_schema(document, schema), [])
         self.assertEqual(document["dataset"][0]["fpk_kind"], 22)
         self.assertEqual(document["dataset"][0]["kind"], "fission.semantic")
-
-    def test_tampered_jsonl_detected(self) -> None:
-        path = self.root / self.spec["out_dir"] / "semantics.jsonl"
-        data = bytearray(path.read_bytes())
-        data[10] ^= 0x01
-        path.write_bytes(bytes(data))
-        self.assertTrue(any("differs from rebuild" in e for e in self.errors()), self.errors())
-
-    def test_stale_catalog_detected(self) -> None:
-        path = self.root / self.spec["annotations"] / "deflateInit_.toml"
-        path.write_text(path.read_text().replace("compression.configure", "uncategorized"))
-        with contextlib.redirect_stdout(io.StringIO()):
-            build_semanticdb.main(["build", "--root", str(self.root)])
-        self.assertTrue(any("catalog/semantics.toml" in e for e in self.errors()), self.errors())
-
-    def test_citation_mismatch_detected(self) -> None:
-        path = self.root / self.spec["annotations"] / "zlibVersion.toml"
-        text = path.read_text()
-        sha = text.split('sha256 = "')[1].split('"')[0]
-        path.write_text(text.replace(sha, "f" * 64))
-        self.regenerate()
-        errors = self.errors(self.inputs)
-        self.assertTrue(any("does not match pinned source" in e and "zutil.c:2-4" in e for e in errors), errors)
-
-    def test_citation_past_end_of_file_detected(self) -> None:
-        path = self.root / self.spec["annotations"] / "zlibVersion.toml"
-        path.write_text(path.read_text().replace("line_end = 4", "line_end = 40"))
-        self.regenerate()
-        errors = self.errors(self.inputs)
-        self.assertTrue(any("does not match pinned source" in e and "zutil.c:2-40" in e for e in errors), errors)
-
-    def test_public_api_set_mismatch_detected(self) -> None:
-        sha, size = write_archive(
-            self.inputs,
-            {"zlib.h": ZLIB_H + b"ZEXTERN int ZEXPORT extra(void);\n", "zutil.c": ZUTIL_C},
-        )
-        self._repin(sha, size)
-        self.assertTrue(any("public API" in e and "extra" in e for e in self.errors(self.inputs)))
-
-    def test_named_constant_value_mismatch_detected(self) -> None:
-        sha, size = write_archive(
-            self.inputs,
-            {"zlib.h": ZLIB_H.replace(b"Z_DEFLATED   8", b"Z_DEFLATED   9"), "zutil.c": ZUTIL_C},
-        )
-        self._repin(sha, size)
-        self.assertTrue(any("Z_DEFLATED" in e for e in self.errors(self.inputs)))
 
     def test_cite_prints_evidence_line(self) -> None:
         from semanticdb import line_range_sha256
@@ -380,29 +328,6 @@ class ValidatorTests(unittest.TestCase):
             ])
         self.assertEqual(code, 1)
         self.assertIn("zutil.c:2-40", stderr.getvalue())
-
-    def test_stale_review_request_detected(self) -> None:
-        with contextlib.redirect_stdout(io.StringIO()):
-            self.assertEqual(
-                build_semanticdb.main(["review-request", "--root", str(self.root), "--functions", "zlibVersion", "--round", "r1"]),
-                0,
-            )
-        request = self.root / "docs" / "reviews" / "semanticdb-zlib-1.3.1-r1.md"
-        self.assertTrue(request.is_file())
-        self.assertEqual(self.errors(), [])
-        path = self.root / self.spec["annotations"] / "zlibVersion.toml"
-        path.write_text(path.read_text().replace('value = "static_string"', 'value = "pointer"'))
-        self.regenerate()
-        self.assertTrue(any("stale review request" in e for e in self.errors()), self.errors())
-
-    def _repin(self, sha: str, size: int) -> None:
-        path = self.root / "catalog" / "sources.toml"
-        text = path.read_text()
-        old_sha = text.split('archive_sha256 = "')[1].split('"')[0]
-        old_size = text.split("archive_bytes = ")[1].split("\n")[0]
-        path.write_text(
-            text.replace(old_sha, sha).replace(f"archive_bytes = {old_size}", f"archive_bytes = {size}")
-        )
 
 
 if __name__ == "__main__":

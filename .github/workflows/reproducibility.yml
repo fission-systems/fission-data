@@ -18,6 +18,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
       - name: Fetch and verify pinned source archives
         run: python3 tools/fetch_sources.py --dest upstream/inputs
       - name: Rebuild native FunctionDB and verify byte-identical outputs
@@ -75,5 +77,5 @@ jobs:
           test -z "$(git status --porcelain -- databases/semantics docs/reviews)"
       - name: Validate catalog, policy, citations and tests
         run: |
-          python3 tools/validate.py --release --inputs upstream/inputs
+          cargo xtask validate --release --inputs upstream/inputs
           python3 -m unittest discover -s tests -v

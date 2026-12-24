@@ -15,8 +15,8 @@ The canonical catalog files are TOML:
 
 The JSON Schemas in this directory describe the same data models for external
 tools and for future JSON/JSONL exports. They are documentation and interchange
-schemas; `tools/validate.py` validates the TOML files directly with the Python
-standard library.
+schemas; `cargo xtask validate` checks the TOML files and records against them
+with the schema subset implemented in `rust/fission-data`.
 
 | Schema | Data model |
 |---|---|

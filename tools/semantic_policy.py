@@ -2,8 +2,9 @@
 """SemanticDB verification policy.
 
 Derives each fact's `verification` and `analysis_use` from hash-bound human
-review records and from conflicts between facts. Shared by the builder and the
-validator. Conditions are compared syntactically only; nothing is evaluated.
+review records and from conflicts between facts. Used by the builder; the
+validator (rust/fission-data) applies the same rules to its own rebuild.
+Conditions are compared syntactically only; nothing is evaluated.
 See docs/SEMANTIC_MODEL.md for the normative rules.
 """
 

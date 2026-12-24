@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """SemanticDB vocabulary, identifiers and fact hashing.
 
-Shared by tools/build_semanticdb.py and tools/validate.py so that the closed
-vocabularies, fact identifiers and hashes cannot drift between producer and
-validator. The normative model is docs/SEMANTIC_MODEL.md.
+Used by tools/build_semanticdb.py. The validator (rust/fission-data) declares
+the same closed vocabularies, fact identifiers and hashes, and rejects committed
+outputs that differ from its own rebuild, so a change has to be made in both.
+The normative model is docs/SEMANTIC_MODEL.md.
 
 Everything here is declarative checking: conditions are inspected by shape and
 never evaluated.

@@ -77,11 +77,12 @@ request that no longer matches the annotations.
 ```sh
 python3 tools/build_semanticdb.py build
 python3 tools/generate_catalog.py
-python3 tools/validate.py                          # offline checks
-python3 tools/validate.py --inputs upstream/inputs # + citations, public API, constants
+cargo xtask validate                          # offline checks
+cargo xtask validate --inputs upstream/inputs # + citations, public API, constants
 ```
 
 The build is pure Python (no compiler or container) and deterministic.
+Validation is in Rust (`rust/fission-data`) and rebuilds the same bytes.
 Offline validation re-runs the build in memory and requires byte equality with
 the committed JSONL/FPK/stats, checks schemas, closed vocabularies, reference
 integrity against FunctionDB/TypeDB, review validity, the catalog and the
@@ -96,7 +97,7 @@ verification (Phase 3) later.
 CI: `validate.yml` runs offline validation on every push;
 `reproducibility.yml` rebuilds SemanticDB, requires no diff in
 `databases/semantics`, `catalog/semantics.toml` and `docs/reviews`, and runs
-`validate.py --release --inputs upstream/inputs`.
+`cargo xtask validate --release --inputs upstream/inputs`.
 
 ## Distribution
 

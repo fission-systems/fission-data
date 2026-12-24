@@ -7,12 +7,12 @@
 //! disk, also refuses links, special files and members outside the root.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Read, Write as _};
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use flate2::read::MultiGzDecoder;
 
@@ -179,10 +179,12 @@ fn classify(name: &str, member: &Member, root: &str) -> Result<Option<(String, K
     }
     let directory = kind.is_dir() || (is_regular(member) && name.ends_with('/'));
     let trimmed = name.trim_end_matches('/');
-    // Also refuses what only this system reads as leaving the destination.
-    if !Path::new(trimmed)
-        .components()
-        .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
+    // Also refuses what only this system reads as leaving the destination, and
+    // what no file system can name.
+    if name.contains('\0')
+        || !Path::new(trimmed)
+            .components()
+            .all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
     {
         return Err(unsafe_member(name));
     }
@@ -215,18 +217,70 @@ fn classify(name: &str, member: &Member, root: &str) -> Result<Option<(String, K
     Ok(Some((trimmed.to_owned(), kind)))
 }
 
+/// The names the members of an archive give to files and to directories.
+#[derive(Default)]
+struct Tree {
+    files: BTreeSet<PathBuf>,
+    directories: BTreeSet<PathBuf>,
+}
+
+impl Tree {
+    fn add(&mut self, name: &str, kind: &Kind) -> Result<()> {
+        let path: PathBuf = Path::new(name)
+            .components()
+            .filter(|part| matches!(part, Component::Normal(_)))
+            .collect();
+        for (depth, prefix) in path.ancestors().enumerate() {
+            if prefix.as_os_str().is_empty() {
+                break;
+            }
+            let file = depth == 0 && matches!(kind, Kind::File);
+            let (taken, wanted) = if file {
+                (&self.directories, &mut self.files)
+            } else {
+                (&self.files, &mut self.directories)
+            };
+            if taken.contains(prefix) {
+                return Err(Error::value(format!(
+                    "archive member {} is both a file and a directory",
+                    repr_str(&prefix.to_string_lossy())
+                )));
+            }
+            wanted.insert(prefix.to_path_buf());
+        }
+        Ok(())
+    }
+}
+
+/// The modification time of a file member.
+fn modified(name: &str, header: &tar::Header) -> Result<SystemTime> {
+    let seconds = header.mtime().map_err(|error| broken(&error))?;
+    UNIX_EPOCH
+        .checked_add(Duration::from_secs(seconds))
+        .ok_or_else(|| {
+            Error::value(format!(
+                "archive member {} has a modification time out of range",
+                repr_str(name)
+            ))
+        })
+}
+
 /// Refuses an archive that [`unpack`] would not write completely.
 fn check(data: &[u8], root: &str, limits: Limits) -> Result<()> {
     let mut left = limits.bytes;
     let mut has_root = false;
+    let mut tree = Tree::default();
     walk(data, limits, |name, member| {
         let Some((name, kind)) = classify(name, member, root)? else {
             return Ok(());
         };
+        tree.add(&name, &kind)?;
         let below = name.len() > root.len();
         match kind {
             Kind::Directory => has_root = true,
             Kind::File => {
+                modified(&name, member.header())?;
+                member.header().mode().map_err(|error| broken(&error))?;
                 if !below {
                     return Ok(());
                 }
@@ -248,14 +302,13 @@ fn no_root(root: &str) -> Error {
     Error::value(format!("extracted archive has no root {}", repr_str(root)))
 }
 
-fn write_file(path: &Path, content: &[u8], header: &tar::Header) -> Result<()> {
+fn write_file(name: &str, path: &Path, content: &[u8], header: &tar::Header) -> Result<()> {
+    let time = modified(name, header)?;
     let os = |error| Error::os(&error, path);
     let mut file = fs::File::create(path).map_err(os)?;
     file.write_all(content).map_err(os)?;
     // Build tools compare the times of sources and generated files.
-    let time = header.mtime().map_err(|error| broken(&error))?;
-    file.set_modified(UNIX_EPOCH + Duration::from_secs(time))
-        .map_err(os)?;
+    file.set_modified(time).map_err(os)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
@@ -290,7 +343,7 @@ pub fn unpack(data: &[u8], root: &str, destination: &Path, limits: Limits) -> Re
         let Some((name, kind)) = classify(name, member, root)? else {
             return Ok(());
         };
-        let path = destination.join(name);
+        let path = destination.join(&name);
         match kind {
             Kind::Directory => create(&path)?,
             Kind::File => {
@@ -299,7 +352,7 @@ pub fn unpack(data: &[u8], root: &str, destination: &Path, limits: Limits) -> Re
                 }
                 let content = content(member, left, limits)?;
                 left -= content.len() as u64;
-                write_file(&path, &content, member.header())?;
+                write_file(&name, &path, &content, member.header())?;
             }
         }
         Ok(())

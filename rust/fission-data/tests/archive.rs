@@ -17,6 +17,7 @@ struct Member<'a> {
     data: &'a [u8],
     link: &'a str,
     mode: u32,
+    mtime: u64,
 }
 
 fn file<'a>(name: &'a str, data: &'a [u8]) -> Member<'a> {
@@ -26,6 +27,7 @@ fn file<'a>(name: &'a str, data: &'a [u8]) -> Member<'a> {
         data,
         link: "",
         mode: 0o644,
+        mtime: 1_000_000,
     }
 }
 
@@ -36,6 +38,7 @@ fn member(name: &str, kind: EntryType) -> Member<'_> {
         data: b"",
         link: "",
         mode: 0o755,
+        mtime: 1_000_000,
     }
 }
 
@@ -55,7 +58,7 @@ fn tar_of(members: &[Member]) -> Vec<u8> {
         header.set_entry_type(entry.kind);
         header.set_size(entry.data.len() as u64);
         header.set_mode(entry.mode);
-        header.set_mtime(1_000_000);
+        header.set_mtime(entry.mtime);
         header.as_old_mut().name[..entry.name.len()].copy_from_slice(entry.name.as_bytes());
         header.as_old_mut().linkname[..entry.link.len()].copy_from_slice(entry.link.as_bytes());
         header.set_cksum();
@@ -177,6 +180,66 @@ fn unsafe_members_are_rejected_before_anything_is_written() {
         let data = archive(&[good(), bad]);
         assert_eq!(rejection(&data, Limits::default()), message);
     }
+}
+
+#[test]
+fn a_time_the_system_cannot_hold_is_rejected_before_anything_is_written() {
+    let data = archive(&[
+        file("root-1.0/good", b"g"),
+        Member {
+            mtime: u64::MAX,
+            ..file("root-1.0/late", b"l")
+        },
+    ]);
+    assert_eq!(
+        rejection(&data, Limits::default()),
+        "archive member 'root-1.0/late' has a modification time out of range"
+    );
+}
+
+#[test]
+fn a_name_used_for_a_file_and_a_directory_is_rejected_before_anything_is_written() {
+    let taken = || file("root-1.0/a", b"a");
+    for members in [
+        [taken(), file("root-1.0/a/b", b"b")],
+        [file("root-1.0/a/b", b"b"), taken()],
+        [taken(), member("root-1.0/a/", EntryType::Directory)],
+        [member("root-1.0/a/", EntryType::Directory), taken()],
+        [taken(), file("root-1.0/./a//b", b"b")],
+    ] {
+        assert_eq!(
+            rejection(&archive(&members), Limits::default()),
+            "archive member 'root-1.0/a' is both a file and a directory"
+        );
+    }
+    // The root directory itself is no exception.
+    let data = archive(&[file("root-1.0", b"r"), file("root-1.0/a", b"a")]);
+    assert_eq!(
+        rejection(&data, Limits::default()),
+        "archive member 'root-1.0' is both a file and a directory"
+    );
+    // The same file twice is what `tar` allows: the last one wins.
+    let data = archive(&[taken(), file("root-1.0/a", b"b")]);
+    let directory = tempfile::tempdir().unwrap();
+    let root = unpack(&data, "root-1.0", directory.path(), Limits::default()).unwrap();
+    assert_eq!(fs::read(root.join("a")).unwrap(), b"b");
+}
+
+#[test]
+fn a_name_with_a_nul_byte_is_rejected_before_anything_is_written() {
+    // Only an extended header can carry one.
+    let data = archive(&[
+        file("root-1.0/good", b"g"),
+        Member {
+            data: b"21 path=root-1.0/a\0b\n",
+            ..member("PaxHeader", EntryType::XHeader)
+        },
+        file("root-1.0/plain", b"p"),
+    ]);
+    assert_eq!(
+        rejection(&data, Limits::default()),
+        "unsafe archive member 'root-1.0/a\\x00b'"
+    );
 }
 
 #[test]

@@ -513,6 +513,21 @@ fn default_sources(args: &BenchArgs, root: &Path, work: &Path) -> Result<Vec<Sou
     Ok(sources)
 }
 
+/// Runs `measure` and removes `scratch`, which holds copies as large as the
+/// images measured.
+fn removing<T>(scratch: &Path, measure: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    let measured = measure();
+    let removed = if scratch.exists() {
+        std::fs::remove_dir_all(scratch).map_err(|error| format!("{}: {error}", scratch.display()))
+    } else {
+        Ok(())
+    };
+    // The failure of the measurement says more than that of the cleanup.
+    let measured = measured?;
+    removed?;
+    Ok(measured)
+}
+
 fn measure_all(args: &BenchArgs, root: &Path) -> Result<Report, String> {
     let at_start = environment::load_average()?;
     let environment = environment::environment(root)?;
@@ -535,24 +550,22 @@ fn measure_all(args: &BenchArgs, root: &Path) -> Result<Report, String> {
             number(&answer, "peak_rss_bytes")
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let mut datasets = BTreeMap::new();
-    for source in &sources {
-        println!("== {}", source.label());
-        let dataset = match source {
-            Source::Generation { label, directory } => run.generation(label, directory)?,
-            Source::Image {
-                label,
-                image,
-                probes,
-            } => run.image(label, image, probes)?,
-        };
-        datasets.insert(source.label().to_owned(), dataset);
-    }
-    let uncached_copies = run.work.join("uncached");
-    if uncached_copies.exists() {
-        std::fs::remove_dir_all(&uncached_copies)
-            .map_err(|error| format!("{}: {error}", uncached_copies.display()))?;
-    }
+    let datasets = removing(&run.work.join("uncached"), || {
+        let mut datasets = BTreeMap::new();
+        for source in &sources {
+            println!("== {}", source.label());
+            let dataset = match source {
+                Source::Generation { label, directory } => run.generation(label, directory)?,
+                Source::Image {
+                    label,
+                    image,
+                    probes,
+                } => run.image(label, image, probes)?,
+            };
+            datasets.insert(source.label().to_owned(), dataset);
+        }
+        Ok(datasets)
+    })?;
 
     let load_average = LoadAverage {
         at_start,
@@ -734,6 +747,22 @@ mod tests {
         let loaded = load_baseline(&args).unwrap();
         let error = finish(&args, &worse, &path, loaded.as_ref()).unwrap_err();
         assert!(error.contains("comparison"), "{error}");
+    }
+
+    #[test]
+    fn copies_are_removed_after_a_failed_run_too() {
+        let directory = tempfile::tempdir().unwrap();
+        for result in [Ok(1), Err("a sample failed".to_owned())] {
+            let scratch = directory.path().join("uncached");
+            let expected = result.clone();
+            let measured = removing(&scratch, || {
+                std::fs::create_dir_all(&scratch).unwrap();
+                std::fs::write(scratch.join("image.fpk3"), b"copy").unwrap();
+                result
+            });
+            assert_eq!(measured, expected);
+            assert!(!scratch.exists(), "left after {expected:?}");
+        }
     }
 
     #[test]

@@ -135,4 +135,6 @@ cargo xtask bench --generation NAME=GENERATION_DIR
 
 It copies the image so that the operating system has not cached it:
 `F_NOCACHE` on macOS, `POSIX_FADV_DONTNEED` on Linux. It needs no root access
-and does not flush the drive's own cache. Only the macOS path has been run.
+and does not flush the drive's own cache. The figures above are from macOS.
+For another page cache size, run the bench binary directly:
+`read_path cold IMAGE PROBES SCENARIO --page-cache-mib N`.

@@ -6,7 +6,7 @@
 //! `ps -o rss=` and, on macOS, live heap bytes with `heap <pid>` (no
 //! allocator hooks; the crate forbids `unsafe`).
 //!
-//! The driver is `benchmarks/fkb_read_path.py`; direct use:
+//! The driver is `cargo xtask bench`; direct use:
 //!
 //! ```sh
 //! cargo bench -p fission-kb --bench read_path -- open <generation-dir>
@@ -33,7 +33,7 @@
 //! - `cold-probes DIR` prints query inputs, and `cold IMAGE PROBES SCENARIO`
 //!   opens the image in this process and runs them once each. Scenarios:
 //!   `open`, `functions`, `misses`, `types`, `prototypes`, `aggregates` and
-//!   `session`. `benchmarks/fpk3_cold_start.py` drives them.
+//!   `session`.
 //! - `open-fpk3 IMAGE`: open an FPK3 image as a `PagedFile` source.
 //! - `open-fpk3-bytes IMAGE`: read an FPK3 image into memory and open it as a
 //!   `Bytes` source.
@@ -694,9 +694,11 @@ impl LatencyReport {
             "calls": self.calls,
             "hit_calls": self.hits,
             "first_p50_us": quantile_us(&first, 0.50),
+            "first_p95_us": quantile_us(&first, 0.95),
             "first_p99_us": quantile_us(&first, 0.99),
             "first_max_us": quantile_us(&first, 1.0),
             "p50_us": pick(0.50),
+            "p95_us": pick(0.95),
             "p99_us": pick(0.99),
             "max_us": pick(1.0),
             "mean_us": mean / 1000.0,
@@ -780,6 +782,173 @@ struct QueryInputs {
     empty_misses: Vec<Vec<u8>>,
     types: Vec<String>,
     prototypes: Vec<String>,
+    domains: DomainInputs,
+}
+
+/// Inputs of the queries beyond FunctionDB and TypeDB.
+#[derive(Default)]
+struct DomainInputs {
+    /// Symbols with a SemanticDB record.
+    semantic_symbols: Vec<String>,
+    /// A section name and bytes that a toolchain rule matches.
+    toolchain_hits: Vec<(String, Vec<u8>)>,
+    /// Symbol names that a library owns.
+    library_symbols: Vec<String>,
+    /// Libraries with runtime observations.
+    observed_libraries: Vec<String>,
+}
+
+/// A string field that names a library, at the top of an entity or among the
+/// references of its payload.
+fn library_ref(entity: &Value) -> Option<String> {
+    entity["library_ref"]
+        .as_str()
+        .map(str::to_owned)
+        .or_else(|| {
+            string_array(&entity["payload"], "references")
+                .into_iter()
+                .find(|reference| reference.starts_with("library:"))
+        })
+}
+
+/// Inputs that hit, taken from the records themselves.
+fn domain_inputs(generation: &GenerationReader, rng: &mut Rng) -> DomainInputs {
+    let mut inputs = DomainInputs::default();
+    let mut observed = BTreeSet::new();
+    for (_, entity) in generation.entities() {
+        let payload = &entity["payload"];
+        match (entity["domain"].as_str(), entity["record_kind"].as_str()) {
+            (Some("semantic"), Some("record")) => {
+                if let Some(symbol) = payload["symbol"].as_str() {
+                    inputs.semantic_symbols.push(symbol.to_owned());
+                }
+            }
+            (Some("pattern"), Some("rule"))
+                if payload["pattern_kind"] == "toolchain-metadata"
+                    && string_array(payload, "targets")
+                        .iter()
+                        .any(|target| target.starts_with("compiler:")) =>
+            {
+                if let (Some(section), Some(text)) = (
+                    payload["section"].as_str(),
+                    payload["match"]["text"].as_str(),
+                ) {
+                    let bytes = format!("\0{text}\0").into_bytes();
+                    inputs.toolchain_hits.push((section.to_owned(), bytes));
+                }
+            }
+            (Some("symbol"), Some("symbol")) => {
+                if let (Some(name), Some(_)) =
+                    (payload["canonical_name"].as_str(), library_ref(entity))
+                {
+                    inputs.library_symbols.push(name.to_owned());
+                }
+            }
+            (Some("runtime"), Some("observation")) => {
+                observed.extend(library_ref(entity));
+            }
+            _ => {}
+        }
+    }
+    inputs.semantic_symbols = sample(&inputs.semantic_symbols, SAMPLE_SIZE, rng);
+    inputs.library_symbols = sample(&inputs.library_symbols, SAMPLE_SIZE, rng);
+    inputs.observed_libraries = observed.into_iter().collect();
+    inputs
+}
+
+/// Measure the queries of the other domains, each with inputs that hit and
+/// names that no record has.
+fn run_domain_queries(
+    resolver: &KnowledgeResolver,
+    context: &ConsumerContext,
+    inputs: &DomainInputs,
+    budget: Duration,
+    results: &mut Map<String, Value>,
+) -> BenchResult<()> {
+    let missing = |prefix: &str| -> Vec<String> {
+        (0..SAMPLE_SIZE)
+            .map(|index| format!("{prefix}fkb_bench_missing_{index}"))
+            .collect()
+    };
+    let symbol_misses = missing("");
+    let library_misses = missing("library:");
+    let toolchain_misses: Vec<(String, Vec<u8>)> = missing("")
+        .iter()
+        .map(|name| {
+            let section = inputs
+                .toolchain_hits
+                .first()
+                .map_or(".comment", |(section, _)| section);
+            (section.to_owned(), format!("\0{name}\0").into_bytes())
+        })
+        .collect();
+
+    let semantics =
+        |name: &String| black_box(resolver.resolve_semantics(name, context).unwrap()).is_some();
+    let toolchain = |(section, bytes): &(String, Vec<u8>)| {
+        !black_box(resolver.detect_toolchain(section, bytes, context).unwrap()).is_empty()
+    };
+    let library =
+        |name: &String| black_box(resolver.library_membership(name, context).unwrap()).is_some();
+    let observations = |name: &String| {
+        !black_box(resolver.runtime_observations(name, context).unwrap()).is_empty()
+    };
+    let mut add = |name: &str, report: LatencyReport, queries: usize| {
+        results.insert(name.to_owned(), report.to_json(queries));
+    };
+    for (name, inputs, expect) in [
+        (
+            "resolve_semantics_hit",
+            &inputs.semantic_symbols,
+            Expect::Hit,
+        ),
+        ("resolve_semantics_miss", &symbol_misses, Expect::Miss),
+    ] {
+        add(
+            name,
+            measure(name, inputs, budget, expect, semantics)?,
+            inputs.len(),
+        );
+    }
+    for (name, inputs, expect) in [
+        ("detect_toolchain_hit", &inputs.toolchain_hits, Expect::Hit),
+        ("detect_toolchain_miss", &toolchain_misses, Expect::Miss),
+    ] {
+        add(
+            name,
+            measure(name, inputs, budget, expect, toolchain)?,
+            inputs.len(),
+        );
+    }
+    for (name, inputs, expect) in [
+        (
+            "library_membership_hit",
+            &inputs.library_symbols,
+            Expect::Hit,
+        ),
+        ("library_membership_miss", &symbol_misses, Expect::Miss),
+    ] {
+        add(
+            name,
+            measure(name, inputs, budget, expect, library)?,
+            inputs.len(),
+        );
+    }
+    for (name, inputs, expect) in [
+        (
+            "runtime_observations_hit",
+            &inputs.observed_libraries,
+            Expect::Hit,
+        ),
+        ("runtime_observations_miss", &library_misses, Expect::Miss),
+    ] {
+        add(
+            name,
+            measure(name, inputs, budget, expect, observations)?,
+            inputs.len(),
+        );
+    }
+    Ok(())
 }
 
 /// Measure every kind of query; also returns the number of aggregates.
@@ -792,20 +961,31 @@ fn run_queries(
     let missing_types: Vec<String> = (0..SAMPLE_SIZE)
         .map(|index| format!("fkb_bench_missing_type_{index}"))
         .collect();
+    // Digests that no implementation has, with the sizes that some have.
+    let mut rng = Rng(0xD1B5_4A32_D192_ED03);
+    let unknown: Vec<FunctionFingerprint> = inputs
+        .fingerprints
+        .iter()
+        .map(|known| FunctionFingerprint {
+            code_sha256: Some(sha256_hex(&rng.bytes(32))),
+            normalized_code_sha256: Some(sha256_hex(&rng.bytes(32))),
+            size: known.size,
+            symbol: None,
+        })
+        .collect();
     let mut results = Map::new();
-    results.insert(
-        "identify_function_hit".into(),
-        measure(
-            "identify_function_hit",
-            &inputs.fingerprints,
-            budget,
-            Expect::Hit,
-            |fingerprint| {
-                !black_box(resolver.identify_function(fingerprint, context).unwrap()).is_empty()
-            },
-        )?
-        .to_json(inputs.fingerprints.len()),
-    );
+    let identify = |fingerprint: &FunctionFingerprint| {
+        !black_box(resolver.identify_function(fingerprint, context).unwrap()).is_empty()
+    };
+    for (name, fingerprints, expect) in [
+        ("identify_function_hit", &inputs.fingerprints, Expect::Hit),
+        ("identify_function_miss", &unknown, Expect::Miss),
+    ] {
+        results.insert(
+            name.into(),
+            measure(name, fingerprints, budget, expect, identify)?.to_json(fingerprints.len()),
+        );
+    }
     results.insert(
         "identify_function_bytes_hit_raw".into(),
         measure(
@@ -897,6 +1077,18 @@ fn run_queries(
         )?
         .to_json(inputs.prototypes.len()),
     );
+    results.insert(
+        "resolve_prototype_miss".into(),
+        measure(
+            "resolve_prototype_miss",
+            &missing_types,
+            budget,
+            Expect::Miss,
+            |name| black_box(resolver.resolve_prototype(name, context).unwrap()).is_some(),
+        )?
+        .to_json(missing_types.len()),
+    );
+    run_domain_queries(resolver, context, &inputs.domains, budget, &mut results)?;
     let mut aggregate_count = 0;
     results.insert(
         "resolve_aggregates".into(),
@@ -953,6 +1145,9 @@ fn image_queries_mode(
         empty_misses: empty_misses(&sizes, &mut rng),
         types: names("types"),
         prototypes: names("prototypes"),
+        // The probe file has no records of the other domains, so only their
+        // misses are measured.
+        domains: DomainInputs::default(),
     };
 
     let started = Instant::now();
@@ -1176,6 +1371,8 @@ fn queries_mode(
         empty_misses,
         types: sampled_types,
         prototypes: sampled_prototypes,
+        // After the other samples, which keep their inputs.
+        domains: domain_inputs(generation, &mut rng),
     };
     let (results, aggregate_count) = run_queries(resolver, &context, &inputs, budget)?;
 
@@ -1258,8 +1455,8 @@ fn cold_probes_mode(directory: &Path) -> BenchResult<Value> {
 /// One scenario in this fresh process: open the image, then run distinct
 /// queries, recording the time since start at the 1st, 10th, 100th, ... one.
 ///
-/// Whether the disk is cold is up to the caller; see
-/// `benchmarks/fpk3_cold_start.py`.
+/// Whether the disk is cold is up to the caller; `cargo xtask bench` hands
+/// this mode a copy that the operating system has not cached.
 fn cold_mode(
     image: &Path,
     probes: &Path,
@@ -1458,8 +1655,24 @@ fn run() -> BenchResult<Value> {
     }
 }
 
+/// Peak resident set size of this process in KiB, on Linux. Elsewhere it is
+/// read from outside, for example with `/usr/bin/time -l` on macOS.
+fn peak_rss_kib() -> Option<u64> {
+    let status = std::fs::read_to_string("/proc/self/status").ok()?;
+    status
+        .lines()
+        .find_map(|line| line.strip_prefix("VmHWM:"))?
+        .split_whitespace()
+        .next()?
+        .parse()
+        .ok()
+}
+
 fn main() {
-    match run() {
+    match run().map(|mut report| {
+        report["peak_rss_kib"] = json!(peak_rss_kib());
+        report
+    }) {
         Ok(report) => println!("{report}"),
         Err(error) => {
             eprintln!("read_path: {error}");

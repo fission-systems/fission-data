@@ -81,7 +81,8 @@ datasets/fkb/<library>/<version>/<target>/<opt>/<domain>.{jsonl,fpk}, dataset.js
                                              FKB v2 envelope records and FPK2 tables per domain
 datasets/fkb/<library>/<version>/<target>/generation*.{json,jsonl}
                                              FKB v2 generation manifest, entity and alias indexes
-fixtures/                                    pinned Phase 0/1 fixture sources and captured raw evidence
+fixtures/                                    pinned Phase 0/1 fixture sources and captured raw evidence,
+                                             and the programs of `cargo xtask names-eval`
 rust/fission-kb/                             reference Rust reader and resolver for FKB v2
 source/semantics/                            SemanticDB annotations and human review records
 catalog/functions.toml                       generated FunctionDB dataset inventory with hashes
@@ -97,6 +98,7 @@ xtask/                                       repository automation (`cargo xtask
 tools/                                       v1 dataset builders, catalog generator, source fetcher
 scripts/functiondb-build.sh                  builds FunctionDB in the pinned container
 scripts/typedb-build.sh                      builds TypeDB in the pinned container
+scripts/musl-names-build.sh                  builds what `cargo xtask names-eval` measures
 tests/                                       builder tests
 docs/                                        architecture, data model, per-database docs, policy, reproducibility, roadmap
 benchmarks/                                  FunctionDB effectiveness and TypeDB accuracy evaluations
@@ -122,8 +124,10 @@ python3 -m unittest discover -s tests -v
 
 The Rust tests also cover the FKB v2 datasets under `datasets/fkb/`, which
 `cargo xtask build-zlib` and `cargo xtask build-generation` rebuild (see
-[`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)). The Rust reader is checked
-against the same committed tables:
+[`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)). `cargo xtask names-eval` (needs
+Docker) measures what a names-only image of musl names in stripped static
+programs ([`docs/FKB_NAMES_ELF.md`](docs/FKB_NAMES_ELF.md)). The Rust reader is
+checked against the same committed tables:
 
 ```sh
 cd rust/fission-kb

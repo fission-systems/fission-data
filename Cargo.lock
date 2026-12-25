@@ -677,6 +677,9 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "fission-data",
+ "fission-kb",
+ "object",
+ "serde_json",
 ]
 
 [[package]]

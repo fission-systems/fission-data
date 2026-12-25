@@ -554,6 +554,23 @@ fn a_symbolic_link_is_rejected() {
     );
 }
 
+/// The content behind the link is the committed one, so that only the link can
+/// reject the copy.
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_on_the_way_to_the_datasets_is_rejected() {
+    for directory in ["datasets", "datasets/fkb"] {
+        rejected_after(
+            |repo| {
+                let elsewhere = repo.path("elsewhere");
+                fs::rename(repo.path(directory), &elsewhere).unwrap();
+                std::os::unix::fs::symlink(&elsewhere, repo.path(directory)).unwrap();
+            },
+            &[&format!("{directory} is a symbolic link")],
+        );
+    }
+}
+
 #[test]
 fn a_dataset_that_a_consumer_cannot_load_is_rejected() {
     rejected_after(

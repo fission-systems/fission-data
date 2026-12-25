@@ -97,6 +97,26 @@ fn walk(
     Ok(())
 }
 
+/// The first part of the way to `relative` below `root` that is a symbolic
+/// link. [`walk`] follows the directory that it starts at.
+pub(crate) fn linked(root: &Path, relative: &str) -> Result<Option<String>> {
+    let mut way = String::new();
+    for part in relative.split('/') {
+        if !way.is_empty() {
+            way.push('/');
+        }
+        way.push_str(part);
+        let path = root.join(&way);
+        match std::fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.is_symlink() => return Ok(Some(way)),
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(error) => return Err(Error::os(&error, &path)),
+        }
+    }
+    Ok(None)
+}
+
 /// How many datasets and generations are committed.
 pub(crate) fn inventory(root: &Path) -> Result<(usize, usize)> {
     let mut files = BTreeSet::new();
@@ -323,7 +343,7 @@ pub(crate) fn check(root: &Path) -> Result<Vec<String>> {
         errors: Vec::new(),
     };
     let mut files = BTreeSet::new();
-    let mut links = Vec::new();
+    let mut links: Vec<String> = linked(root, DATASETS_ROOT)?.into_iter().collect();
     walk(root, DATASETS_ROOT, &mut files, &mut links)?;
     links.sort();
     for link in links {

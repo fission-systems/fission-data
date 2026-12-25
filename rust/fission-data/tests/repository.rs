@@ -109,9 +109,16 @@ fn release_gate_blocks_unverified_provenance() {
     );
     assert_clean(&check(&repo));
     let report = release(&repo);
-    // 3 FunctionDB + 3 TypeDB + 1 SemanticDB datasets derive from zlib-1.3.1.
-    assert_eq!(report.errors.len(), 1, "{:#?}", report.errors);
-    assert_rejected(&report, &["release policy: 7 dataset(s)"]);
+    // 3 FunctionDB + 3 TypeDB + 1 SemanticDB datasets derive from zlib-1.3.1,
+    // and so does the zlib library of the FKB datasets.
+    assert_eq!(report.errors.len(), 2, "{:#?}", report.errors);
+    assert_rejected(
+        &report,
+        &[
+            "release policy: 7 dataset(s)",
+            "release policy: library zlib 1.3.1: provenance zlib-1.3.1 is identified, not verified",
+        ],
+    );
 }
 
 #[test]

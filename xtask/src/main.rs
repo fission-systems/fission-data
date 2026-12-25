@@ -125,7 +125,8 @@ struct ValidateArgs {
     #[arg(long, value_name = "DIR")]
     root: Option<PathBuf>,
     /// Enforce the redistribution policy for release artifacts: verified
-    /// provenance, resolved licenses and their full text in NOTICE.
+    /// provenance, resolved licenses and their full text in NOTICE, pinned
+    /// sources only and nothing of FreshBench.
     #[arg(long)]
     release: bool,
     /// Pinned upstream inputs (tools/fetch_sources.py --dest); enables the

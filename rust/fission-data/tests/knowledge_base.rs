@@ -11,7 +11,7 @@ use std::fs;
 use std::path::Path;
 
 use common::forge::{
-    at_mut, list_mut, put, reclaim, rehash, reseal, reseal_jsonl_only, rows, text,
+    add_provenance, at_mut, list_mut, put, reclaim, rehash, reseal, reseal_jsonl_only, rows, text,
 };
 use common::{assert_clean, assert_rejected, repository_root, Repo};
 use fission_data::fpk::sha256_hex;
@@ -418,13 +418,6 @@ fn an_attestation_of_nothing() -> Value {
         &Approval::new(&author("fkb-zlib-builder", "tool", "fkb-zlib-builder"), &[]),
     )
     .unwrap()
-}
-
-fn add_provenance(repo: &Repo, dataset: &str, row: Value) {
-    reseal(repo, dataset, "provenance", |records| {
-        records.push(row);
-        records.sort_by(|a, b| text(a, "id").cmp(text(b, "id")));
-    });
 }
 
 #[test]

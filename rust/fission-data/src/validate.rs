@@ -1,10 +1,10 @@
 //! Validates the catalogs, native datasets and FPK tables of a repository.
 //!
 //! A release check additionally enforces the redistribution policy: every
-//! shipped dataset must have verified provenance and a resolved license, and
-//! the full text of every shipped license must be included in `NOTICE`, the
-//! only license-bearing archive member accepted by Fission's resource
-//! installer.
+//! shipped dataset must have verified provenance and a resolved license, the
+//! full text of every shipped license must be included in `NOTICE`, the only
+//! license-bearing archive member accepted by Fission's resource installer,
+//! and the FKB datasets must keep the release rules of `kb::release`.
 //!
 //! Defects are collected and reported together. Input that the checks cannot
 //! interpret at all (a missing required key, a value of the wrong type, an
@@ -20,7 +20,7 @@ use crate::compilerdb::dataset;
 use crate::error::{Error, Kind, Result};
 use crate::fpk::{self, sha256_hex};
 use crate::json::{self, canonical};
-use crate::kb::committed;
+use crate::kb::{committed, release};
 use crate::pattern;
 use crate::policy::check_review;
 use crate::repr::repr_str;
@@ -1531,11 +1531,14 @@ impl Validator<'_> {
         Ok(())
     }
 
+    /// That `NOTICE` holds the text of every licence of the datasets and of
+    /// `bound`, the licences of the knowledge base libraries.
     fn release_license_texts(
         &mut self,
         provenance: &Records,
         licenses: &Records,
         datasets: &[Value],
+        bound: &BTreeSet<String>,
     ) -> Result<()> {
         self.enter("release policy");
         let notice_path = self.root.join("NOTICE");
@@ -1544,7 +1547,7 @@ impl Validator<'_> {
             return Ok(());
         }
         let notice = read_text(&notice_path)?;
-        let mut used = Vec::new();
+        let mut used: Vec<Value> = bound.iter().map(|id| Value::str(id.as_str())).collect();
         for dataset in datasets {
             let record = record_of(provenance, dataset.get("provenance")?)?;
             let license = record.get("license")?;
@@ -1605,7 +1608,26 @@ impl Validator<'_> {
                 sample?.join(", ")
             ));
         }
-        self.release_license_texts(provenance, licenses, datasets)
+        let knowledge = self.release_of_the_knowledge_base(provenance, licenses)?;
+        self.release_license_texts(provenance, licenses, datasets, &knowledge)
+    }
+
+    /// The release policy of the FKB datasets; returns the ids of the licences
+    /// that their libraries bind.
+    fn release_of_the_knowledge_base(
+        &mut self,
+        provenance: &Records,
+        licenses: &Records,
+    ) -> Result<BTreeSet<String>> {
+        let values = |records: &Records| records.values().cloned().collect::<Vec<_>>();
+        let findings = release::check(self.root, &values(licenses), &values(provenance))?;
+        for error in &findings.errors {
+            self.error(format!("release policy: {error}"));
+        }
+        for warning in &findings.warnings {
+            self.warnings.push(format!("release policy: {warning}"));
+        }
+        Ok(findings.licenses)
     }
 
     /// The toolchain pins, and that every dataset uses them and no held-out
@@ -1744,6 +1766,11 @@ fn summary(root: &Path, options: &Options) -> Result<Vec<String>> {
         committed::DATASETS_ROOT
     ));
     if options.release {
+        lines.push(
+            "ok: FKB release policy: licences, provenance, pinned sources, the NOTICE list \
+             and the FreshBench guard"
+                .to_owned(),
+        );
         lines.push("ok: all datasets cleared for redistribution".to_owned());
     }
     Ok(lines)

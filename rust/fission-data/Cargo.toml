@@ -11,8 +11,13 @@ publish = false
 [dependencies]
 # Unicode case folding for the reviewer/author self-approval check.
 caseless = "0.2"
-# The reader: canonical JSON, the FPK2 reader, target contexts and trust rules.
-fission-kb = { path = "../fission-kb" }
+# The reader: canonical JSON, the FPK2 reader, target contexts and trust rules;
+# `writer` for the names-only images that `collect build` makes.
+fission-kb = { path = "../fission-kb", features = ["writer"] }
+# `collect`: the XZ archives in Debian packages and Rust distributions.
+lzma-rust2 = { version = "0.15", default-features = false, features = ["std", "xz"] }
+# `collect`: `ar` archives, and the compiler strings of ELF and COFF objects.
+object = { version = "0.37", default-features = false, features = ["read_core", "archive", "coff", "elf", "std", "unaligned"] }
 # The source archives are gzip-compressed tar files, and committed FPK packs are
 # compressed with C zlib: the Rust backends do not reproduce its bytes.
 flate2 = { workspace = true, features = ["zlib"] }
@@ -33,6 +38,11 @@ unicode-general-category = "=0.6.0"
 # Inflate with zlib's own error messages. Not used through flate2, so that no
 # flate2 backend feature is switched on for other workspace members.
 zlib-rs = "0.6"
+
+[dev-dependencies]
+# The packages that the `collect` tests make.
+lzma-rust2 = { version = "0.15", default-features = false, features = ["std", "xz", "encoder"] }
+object = { version = "0.37", default-features = false, features = ["write"] }
 
 [lints]
 workspace = true

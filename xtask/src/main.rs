@@ -8,6 +8,8 @@ use std::process::ExitCode;
 
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
+use fission_data::archive::Limits;
+use fission_data::collect::{self, Manifest};
 use fission_data::compilerdb::{dataset, probe};
 use fission_data::container::{Docker, Toolchain};
 use fission_data::error::Result;
@@ -68,6 +70,38 @@ enum Command {
     /// Measure what a names-only image of musl names in stripped static
     /// programs (needs Docker).
     NamesEval(NamesEvalArgs),
+    /// Fetch pinned library packages and build names-only images from them
+    /// (docs/FKB_COLLECT.md).
+    #[command(subcommand)]
+    Collect(CollectCommand),
+}
+
+#[derive(Subcommand)]
+enum CollectCommand {
+    /// Download the files of a manifest and verify their length and SHA-256.
+    Fetch(CollectArgs),
+    /// Build one names-only image per platform from the listed libraries, and
+    /// report on them.
+    Build(CollectBuildArgs),
+}
+
+#[derive(clap::Args)]
+struct CollectArgs {
+    /// TOML manifest of packages.
+    #[arg(long, value_name = "FILE")]
+    manifest: PathBuf,
+    /// Directory of the downloads: each file is kept in DIR/inputs/<sha256>/.
+    #[arg(long, value_name = "DIR")]
+    data: PathBuf,
+}
+
+#[derive(clap::Args)]
+struct CollectBuildArgs {
+    #[command(flatten)]
+    input: CollectArgs,
+    /// Directory of the images and report.json.
+    #[arg(long, value_name = "DIR")]
+    out: PathBuf,
 }
 
 #[derive(clap::Args)]
@@ -628,6 +662,28 @@ fn run_names_eval(args: NamesEvalArgs) -> Result<()> {
     names_eval::run(&root, &options)
 }
 
+fn run_collect(command: CollectCommand) -> Result<()> {
+    let report = &mut |line: String| println!("{line}");
+    match command {
+        CollectCommand::Fetch(args) => {
+            let manifest = Manifest::load(&args.manifest)?;
+            let data = resolve(&args.data);
+            collect::fetch(&manifest, &data, &mut http::Http::collect(), report)
+        }
+        CollectCommand::Build(args) => {
+            let manifest = Manifest::load(&args.input.manifest)?;
+            let data = resolve(&args.input.data);
+            collect::build(
+                &manifest,
+                &data,
+                &resolve(&args.out),
+                Limits::default(),
+                report,
+            )
+        }
+    }
+}
+
 /// Reports the failure of a builder.
 fn exit(result: Result<()>) -> ExitCode {
     match result {
@@ -697,5 +753,6 @@ fn main() -> ExitCode {
         Command::Measure(command) => exit(run_measure(command)),
         Command::Compilerdb(command) => exit(run_compilerdb(command)),
         Command::NamesEval(args) => exit(run_names_eval(args)),
+        Command::Collect(command) => exit(run_collect(command)),
     }
 }

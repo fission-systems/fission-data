@@ -124,8 +124,11 @@ The Rust tests also cover the FKB v2 datasets under `datasets/fkb/`, which
 `cargo xtask build-zlib` and `cargo xtask build-generation` rebuild (see
 [`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)). `cargo xtask names-eval` (needs
 Docker) measures what a names-only image of musl names in stripped static
-programs ([`docs/FKB_NAMES_ELF.md`](docs/FKB_NAMES_ELF.md)). The Rust reader is
-checked against the same committed tables:
+programs ([`docs/FKB_NAMES_ELF.md`](docs/FKB_NAMES_ELF.md)).
+`cargo xtask collect` downloads the packages that a manifest pins and builds
+names-only images from their static libraries
+([`docs/FKB_COLLECT.md`](docs/FKB_COLLECT.md)); the downloads and images stay
+local. The Rust reader is checked against the same committed tables:
 
 ```sh
 cd rust/fission-kb

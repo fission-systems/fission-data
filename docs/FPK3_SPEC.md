@@ -909,6 +909,9 @@ payload's order. Rows store their relocations in row order, so
   object has exactly `offset` (`u32`), `width` (1 to 255) and `type` (`u16`).
   The writer rejects any other relocation list, and any mask that extends
   past `size` (section 10.2).
+  Offset and width name the bytes that are zeroed, which a writer may make
+  wider than the relocated field: names-only images from ELF libraries cover
+  every byte that a linker may rewrite ([names from ELF](FKB_NAMES_ELF.md)).
 - **Mask group.** `mask_group` is `NONE` when `relocations` or
   `normalized_code_sha256` is absent. Such an implementation can match by
   its raw hash only, as in the in-memory resolver. Otherwise its

@@ -1,4 +1,7 @@
-//! Names-only FPK3 images built from a user's own libraries.
+//! Names-only FPK3 images built from a user's own libraries: x86-64 COFF
+//! libraries for Windows programs, and x86-64 or AArch64 ELF objects and
+//! static archives for Linux programs (`docs/FKB_NAMES_ELF.md`). One image has
+//! one target.
 //!
 //! The image holds, for every function of the input libraries that has enough
 //! code to tell functions apart, its name and the digests of its bytes. It
@@ -9,10 +12,13 @@
 //! no lookup can give it, or give its bytes, another name.
 
 pub mod coff;
+pub mod elf;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Cursor;
 
+use object::read::archive::ArchiveFile;
+use object::FileKind;
 use serde_json::{json, Map, Value};
 
 use crate::byte_identification::identifies_by_bytes;
@@ -31,13 +37,10 @@ use crate::identity::{
 use crate::resolver::{code_sample, FunctionMatch, KnowledgeResolver};
 use crate::target::{ConsumerContext, TargetContext};
 use crate::trust::max_consumer_policy;
-use coff::{read_library, CoffFunction};
 
 const IDENTITY_RULESET: &str = "1.1.0";
 /// Registered in `schemas/common/provenance-authorities.toml`.
 const AUTHORITY: &str = "fkb-names-builder";
-/// A C function is as good in a C++ program.
-const LANGUAGES: [&str; 2] = ["c", "cpp"];
 const ORIGIN: &str = "identified";
 
 /// One library file.
@@ -72,19 +75,267 @@ pub struct Built {
     /// Evidence and attestations that the records refer to.
     pub provenance: Vec<Value>,
     pub report: Report,
+    /// The target of the functions in the image.
+    pub target: TargetContext,
+}
+
+/// One field that the linker may rewrite.
+#[derive(Debug, Clone, Copy)]
+pub struct Relocation {
+    /// From the start of the function.
+    pub offset: u32,
+    /// `IMAGE_REL_AMD64_*` for COFF, `R_X86_64_*` or `R_AARCH64_*` for ELF.
+    pub kind: u16,
+    pub width: u8,
+}
+
+/// The programs that the code of an image is linked into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Platform {
+    WindowsX64,
+    LinuxX64,
+    LinuxAarch64,
+}
+
+impl Platform {
+    fn name(self) -> &'static str {
+        match self {
+            Self::WindowsX64 => "x86_64 Windows",
+            Self::LinuxX64 => "x86_64 Linux",
+            Self::LinuxAarch64 => "aarch64 Linux",
+        }
+    }
+
+    fn target(self) -> TargetContext {
+        let (architecture, os, binary_format, data_model) = match self {
+            Self::WindowsX64 => ("x86_64", "windows", "pe", "LLP64"),
+            Self::LinuxX64 => ("x86_64", "linux", "elf", "LP64"),
+            Self::LinuxAarch64 => ("aarch64", "linux", "elf", "LP64"),
+        };
+        TargetContext {
+            architecture: architecture.into(),
+            os: os.into(),
+            binary_format: binary_format.into(),
+            endianness: "little".into(),
+            pointer_width: 64,
+            data_model: data_model.into(),
+            abi_ref: format!("abi:{}", self.abi()),
+        }
+    }
+
+    fn abi(self) -> &'static str {
+        match self {
+            Self::WindowsX64 => "ms-x64",
+            Self::LinuxX64 => "sysv-amd64",
+            Self::LinuxAarch64 => "aapcs64",
+        }
+    }
+
+    /// Whether a function has enough code for its name to be told from
+    /// others.
+    fn identifiable(self, code: &[u8], masked: u64) -> bool {
+        match self {
+            Self::WindowsX64 => identifies_by_bytes(code.len() as u64, masked),
+            Self::LinuxX64 => elf::Machine::X86_64.identifiable(code, masked),
+            Self::LinuxAarch64 => elf::Machine::Aarch64.identifiable(code, masked),
+        }
+    }
+
+    /// The languages of the programs that may hold the code, whatever
+    /// language it was written in: a C function is as good in a C++ program.
+    fn languages(self) -> &'static [&'static str] {
+        match self {
+            Self::WindowsX64 => &["c", "cpp"],
+            Self::LinuxX64 | Self::LinuxAarch64 => &["c", "cpp", "rust"],
+        }
+    }
+
+    /// Language and mangling scheme of a symbol of this platform's libraries.
+    fn mangling(self, name: &str) -> (&'static str, &'static str) {
+        if self == Self::WindowsX64 {
+            // MSVC decorates C++ names with a leading question mark.
+            return if name.starts_with('?') {
+                ("cpp", "msvc")
+            } else {
+                ("c", "c-plain")
+            };
+        }
+        if is_rust_v0(name) {
+            ("rust", "rust-v0")
+        } else if is_rust_legacy(name) {
+            ("rust", "rust-legacy")
+        } else if name.starts_with("_Z") {
+            ("cpp", "itanium")
+        } else {
+            ("c", "c-plain")
+        }
+    }
+}
+
+/// `_R`, an optional version number and the tag of a path.
+fn is_rust_v0(name: &str) -> bool {
+    name.strip_prefix("_R")
+        .map(|rest| rest.trim_start_matches(|c: char| c.is_ascii_digit()))
+        .is_some_and(|path| path.starts_with(['C', 'M', 'X', 'Y', 'N', 'I', 'B']))
+}
+
+/// An Itanium-like name whose last component is `h` and 16 hex digits, with an
+/// optional LLVM suffix. The path can hold `.` itself (`..` is `::` there), so
+/// the end of the name is found by its hash.
+fn is_rust_legacy(name: &str) -> bool {
+    name.starts_with("_ZN")
+        && name.match_indices("17h").any(|(at, tag)| {
+            let rest = &name[at + tag.len()..];
+            let (Some(hash), Some(end)) = (rest.get(..16), rest.get(16..)) else {
+                return false;
+            };
+            hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+                && end
+                    .strip_prefix('E')
+                    .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('.'))
+        })
 }
 
 /// The target of x86-64 Windows programs.
 #[must_use]
 pub fn windows_x64_target() -> TargetContext {
-    TargetContext {
-        architecture: "x86_64".into(),
-        os: "windows".into(),
-        binary_format: "pe".into(),
-        endianness: "little".into(),
-        pointer_width: 64,
-        data_model: "LLP64".into(),
-        abi_ref: "abi:ms-x64".into(),
+    Platform::WindowsX64.target()
+}
+
+/// The target of x86-64 Linux programs.
+#[must_use]
+pub fn linux_x64_target() -> TargetContext {
+    Platform::LinuxX64.target()
+}
+
+/// The target of AArch64 Linux programs.
+#[must_use]
+pub fn linux_aarch64_target() -> TargetContext {
+    Platform::LinuxAarch64.target()
+}
+
+/// A function of one input, whatever format it was read from.
+struct LibraryFunction {
+    name: String,
+    aliases: Vec<String>,
+    /// `global`, `weak` or `local`.
+    binding: &'static str,
+    /// Archive member, as `name#index`.
+    member: String,
+    section: String,
+    /// Offset in the section.
+    address: u64,
+    code: Vec<u8>,
+    relocations: Vec<Relocation>,
+}
+
+/// What was read from one input.
+struct Library {
+    functions: Vec<LibraryFunction>,
+    platforms: BTreeSet<Platform>,
+    skipped: BTreeMap<String, u64>,
+}
+
+fn mixed(platforms: impl IntoIterator<Item = String>) -> Error {
+    Error::Generation(format!(
+        "the libraries are of mixed targets ({}): build one image for each",
+        platforms.into_iter().collect::<Vec<_>>().join(", ")
+    ))
+}
+
+fn from_coff(data: &[u8]) -> Result<Library> {
+    let read = coff::read_library(data)?;
+    let platforms = read
+        .functions
+        .iter()
+        .map(|_| Platform::WindowsX64)
+        .collect();
+    let functions = read
+        .functions
+        .into_iter()
+        .map(|function| LibraryFunction {
+            name: function.name,
+            aliases: Vec::new(),
+            binding: if function.global { "global" } else { "local" },
+            member: function.member,
+            section: ".text".to_owned(),
+            address: function.address,
+            code: function.code,
+            relocations: function.relocations,
+        })
+        .collect();
+    Ok(Library {
+        functions,
+        platforms,
+        skipped: read.skipped,
+    })
+}
+
+fn from_elf(data: &[u8]) -> Result<Library> {
+    let read = elf::read_library(data)?;
+    let platforms = read
+        .machines
+        .iter()
+        .map(|machine| match machine {
+            elf::Machine::X86_64 => Platform::LinuxX64,
+            elf::Machine::Aarch64 => Platform::LinuxAarch64,
+        })
+        .collect();
+    let functions = read
+        .functions
+        .into_iter()
+        .map(|function| LibraryFunction {
+            name: function.name,
+            aliases: function.aliases,
+            binding: match function.binding {
+                elf::Binding::Global => "global",
+                elf::Binding::Weak => "weak",
+                elf::Binding::Local => "local",
+            },
+            member: function.member,
+            section: function.section,
+            address: function.address,
+            code: function.code,
+            relocations: function.relocations,
+        })
+        .collect();
+    Ok(Library {
+        functions,
+        platforms,
+        skipped: read.skipped,
+    })
+}
+
+/// Read an input with the reader of its object format: ELF if it is an ELF
+/// object or an archive with ELF members, else COFF. An archive with neither
+/// goes to the ELF reader if it holds what that one counts by name, thin
+/// members or LLVM bitcode.
+fn read_input(data: &[u8]) -> Result<Library> {
+    if elf::is_object(data) {
+        return from_elf(data);
+    }
+    let invalid = |error| Error::Generation(format!("not a readable library: {error}"));
+    let (mut coff, mut elf, mut counted_by_elf) = (false, false, false);
+    let archive = ArchiveFile::parse(data).map_err(invalid)?;
+    for member in archive.members() {
+        let member = member.map_err(invalid)?;
+        // A thin member has no bytes to tell its format by.
+        if member.is_thin() {
+            counted_by_elf = true;
+            continue;
+        }
+        let content = member.data(data).map_err(invalid)?;
+        match FileKind::parse(content) {
+            Ok(FileKind::Coff | FileKind::CoffBig | FileKind::CoffImport) => coff = true,
+            Ok(FileKind::Elf32 | FileKind::Elf64) => elf = true,
+            _ => counted_by_elf |= elf::is_bitcode(content),
+        }
+    }
+    match (coff, elf) {
+        (true, true) => Err(mixed(["COFF".to_owned(), "ELF".to_owned()])),
+        (false, true) => from_elf(data),
+        (false, false) if counted_by_elf => from_elf(data),
+        _ => from_coff(data),
     }
 }
 
@@ -101,7 +352,9 @@ struct Source {
 
 struct Function {
     source: usize,
-    function: CoffFunction,
+    function: LibraryFunction,
+    language: &'static str,
+    scheme: &'static str,
     normalized_sha256: String,
     code_sha256: String,
     sample: [u8; 8],
@@ -118,28 +371,11 @@ impl Function {
     }
 }
 
-fn language(name: &str) -> &'static str {
-    // MSVC decorates C++ names with a leading question mark.
-    if name.starts_with('?') {
-        "cpp"
-    } else {
-        "c"
-    }
-}
-
-fn scheme(name: &str) -> &'static str {
-    if name.starts_with('?') {
-        "msvc"
-    } else {
-        "c-plain"
-    }
-}
-
-fn linkage_scope(function: &CoffFunction) -> &'static str {
-    if function.global {
-        "exported"
-    } else {
+fn linkage_scope(function: &LibraryFunction) -> &'static str {
+    if function.binding == "local" {
         "local"
+    } else {
+        "exported"
     }
 }
 
@@ -153,21 +389,64 @@ fn check_segment(value: &str, what: &str) -> Result<()> {
     Ok(())
 }
 
-fn declaration_scope(source: &Source, function: &CoffFunction, object: &str) -> Value {
-    if function.global {
-        json!({"library": source.library, "module": "external"})
-    } else {
+fn declaration_scope(source: &Source, function: &LibraryFunction, object: &str) -> Value {
+    if function.binding == "local" {
         json!({"library": source.library, "module": "object", "object": object})
+    } else {
+        json!({"library": source.library, "module": "external"})
     }
 }
 
-/// Read the libraries and keep the functions that can be identified.
-fn catalog(inputs: &[Input], report: &mut Report) -> Result<(Vec<Source>, Vec<Function>)> {
+/// Read every input and find the one target they are for.
+fn read_inputs(inputs: &[Input], report: &mut Report) -> Result<(Platform, Vec<Library>)> {
+    let mut libraries = Vec::with_capacity(inputs.len());
+    let mut platforms = BTreeSet::new();
+    for input in inputs {
+        let mut library = read_input(&input.data)
+            .map_err(|error| Error::Generation(format!("{}: {error}", input.file)))?;
+        for (reason, count) in std::mem::take(&mut library.skipped) {
+            *report.skipped.entry(reason).or_default() += count;
+        }
+        platforms.append(&mut library.platforms);
+        libraries.push(library);
+    }
+    if platforms.len() > 1 {
+        return Err(mixed(platforms.iter().map(|p| p.name().to_owned())));
+    }
+    match platforms.first() {
+        Some(platform) => Ok((*platform, libraries)),
+        None => Err(nothing_to_identify(report)),
+    }
+}
+
+fn nothing_to_identify(report: &Report) -> Error {
+    let skipped: Vec<String> = report
+        .skipped
+        .iter()
+        .map(|(reason, count)| format!("{reason}: {count}"))
+        .collect();
+    Error::Generation(format!(
+        "the libraries have no function that can be identified (skipped: {})",
+        if skipped.is_empty() {
+            "nothing".to_owned()
+        } else {
+            skipped.join(", ")
+        }
+    ))
+}
+
+/// Keep the functions of the inputs that can be identified.
+fn catalog(
+    inputs: &[Input],
+    platform: Platform,
+    libraries: Vec<Library>,
+    report: &mut Report,
+) -> Result<(Vec<Source>, Vec<Function>)> {
     let mut sources = Vec::new();
     let mut functions = Vec::new();
     let mut seen_files = BTreeSet::new();
     let mut occurrences: HashMap<(String, String, String), u64> = HashMap::new();
-    for input in inputs {
+    for (input, read) in inputs.iter().zip(libraries) {
         check_segment(&input.library, "library name")?;
         check_segment(&input.version, "library version")?;
         let (library, version) = (&input.library, &input.version);
@@ -179,11 +458,11 @@ fn catalog(inputs: &[Input], report: &mut Report) -> Result<(Vec<Source>, Vec<Fu
             )));
         }
         let spec = json!({
-            "abi": "ms-x64",
+            "abi": platform.abi(),
             "archive": input.file,
             "archive_sha256": sha256,
             "build_role": "library",
-            "target": windows_x64_target(),
+            "target": platform.target(),
         });
         let payload = json!({
             "file": input.file,
@@ -203,11 +482,6 @@ fn catalog(inputs: &[Input], report: &mut Report) -> Result<(Vec<Source>, Vec<Fu
             evidence,
         };
 
-        let read = read_library(&input.data)
-            .map_err(|error| Error::Generation(format!("{}: {error}", input.file)))?;
-        for (reason, count) in read.skipped {
-            *report.skipped.entry(reason).or_default() += count;
-        }
         for function in read.functions {
             report.functions += 1;
             let intervals = relocation_mask(
@@ -217,7 +491,7 @@ fn catalog(inputs: &[Input], report: &mut Report) -> Result<(Vec<Source>, Vec<Fu
                     .map(|r| (r.offset, u32::from(r.width))),
             );
             let masked: u64 = intervals.iter().map(|(_, len)| u64::from(*len)).sum();
-            if !identifies_by_bytes(function.code.len() as u64, masked) {
+            if !platform.identifiable(&function.code, masked) {
                 continue;
             }
             let mut normalized = function.code.clone();
@@ -226,14 +500,14 @@ fn catalog(inputs: &[Input], report: &mut Report) -> Result<(Vec<Source>, Vec<Fu
             }
             let code_sha256 = sha256_hex(&function.code);
             let normalized_sha256 = sha256_hex(&normalized);
-            let language = language(&function.name);
+            let (language, scheme) = platform.mangling(&function.name);
             let object = format!("{}:{}", source.file, function.member);
 
             let symbol_id = Symbol {
-                scheme: scheme(&function.name),
+                scheme,
                 canonical_name: &function.name,
                 linkage_scope: linkage_scope(&function),
-                tu_scope: (!function.global).then_some(&object),
+                tu_scope: (function.binding == "local").then_some(&object),
                 enclosing_scope: None,
             }
             .id(library, version)?;
@@ -263,9 +537,9 @@ fn catalog(inputs: &[Input], report: &mut Report) -> Result<(Vec<Source>, Vec<Fu
                 &source.build_id,
                 &json!({
                     "object": object,
-                    "section": ".text",
+                    "section": function.section,
                     "symbol": function.name,
-                    "binding": if function.global { "global" } else { "local" },
+                    "binding": function.binding,
                     "occurrence": *occurrence,
                     "code_sha256": code_sha256,
                     "normalized_code_sha256": normalized_sha256,
@@ -274,6 +548,8 @@ fn catalog(inputs: &[Input], report: &mut Report) -> Result<(Vec<Source>, Vec<Fu
             *occurrence += 1;
             functions.push(Function {
                 source: sources.len(),
+                language,
+                scheme,
                 sample: code_sample(&function.code, &intervals),
                 symbol_id,
                 definition_id,
@@ -303,7 +579,11 @@ struct Draft {
 }
 
 /// The entities of the catalog, by id.
-fn drafts(sources: &[Source], functions: &[Function]) -> BTreeMap<String, Draft> {
+fn drafts(
+    platform: Platform,
+    sources: &[Source],
+    functions: &[Function],
+) -> BTreeMap<String, Draft> {
     let mut drafts = BTreeMap::new();
     let mut add = |id: String, source: usize, draft: &dyn Fn() -> Draft| {
         drafts
@@ -340,21 +620,21 @@ fn drafts(sources: &[Source], functions: &[Function]) -> BTreeMap<String, Draft>
                 "build",
                 "multi",
                 json!({
-                    "abi": "ms-x64",
+                    "abi": platform.abi(),
                     "archive": source.file,
                     "archive_sha256": source.sha256,
                     "build_role": "library",
                 }),
             )
         });
-        let language = language(&function.name);
+        let language = item.language;
         add(item.symbol_id.clone(), item.source, &|| {
             draft(
                 "symbol",
                 "symbol",
                 language,
                 json!({
-                    "scheme": scheme(&function.name),
+                    "scheme": item.scheme,
                     "canonical_name": function.name,
                     "linkage_scope": linkage_scope(function),
                 }),
@@ -382,30 +662,30 @@ fn drafts(sources: &[Source], functions: &[Function]) -> BTreeMap<String, Draft>
                 .iter()
                 .map(|r| json!({"offset": r.offset, "type": r.kind, "width": r.width}))
                 .collect();
+            let mut payload = json!({
+                "instance_ref": item.instance_id,
+                "symbol_ref": item.symbol_id,
+                "object": item.object(sources),
+                "address": function.address,
+                "size": function.code.len(),
+                "binding": function.binding,
+                "code_sha256": item.code_sha256,
+                "normalized_code_sha256": item.normalized_sha256,
+                "normalized_code_sample": item
+                    .sample
+                    .iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>(),
+                "relocation_count": relocations.len(),
+                "relocations": relocations,
+            });
+            // The other names of the same code. A lookup gives `symbol_ref`.
+            if !function.aliases.is_empty() {
+                payload["aliases"] = json!(function.aliases);
+            }
             Draft {
                 build_ref: Some(source.build_id.clone()),
-                ..draft(
-                    "function",
-                    "implementation",
-                    language,
-                    json!({
-                        "instance_ref": item.instance_id,
-                        "symbol_ref": item.symbol_id,
-                        "object": item.object(sources),
-                        "address": function.address,
-                        "size": function.code.len(),
-                        "binding": if function.global { "global" } else { "local" },
-                        "code_sha256": item.code_sha256,
-                        "normalized_code_sha256": item.normalized_sha256,
-                        "normalized_code_sample": item
-                            .sample
-                            .iter()
-                            .map(|byte| format!("{byte:02x}"))
-                            .collect::<String>(),
-                        "relocation_count": relocations.len(),
-                        "relocations": relocations,
-                    }),
-                )
+                ..draft("function", "implementation", language, payload)
             }
         });
     }
@@ -431,11 +711,12 @@ fn written(error: WriteError) -> Error {
 
 /// Build an image in which the implementations in `trusted` are `tested`.
 fn assemble(
+    platform: Platform,
     sources: &[Source],
     drafts: &BTreeMap<String, Draft>,
     trusted: &BTreeSet<&str>,
 ) -> Result<Assembled> {
-    let target = windows_x64_target();
+    let target = platform.target();
     let mut builder =
         ImageBuilder::new(&WriterOptions::default(), &ScratchSpace::Memory).map_err(written)?;
     let mut records = Vec::with_capacity(drafts.len());
@@ -455,7 +736,7 @@ fn assemble(
             .collect();
         evidence_refs.sort_unstable();
         evidence_refs.dedup();
-        let mut applicability = json!({"languages": LANGUAGES, "targets": [target]});
+        let mut applicability = json!({"languages": platform.languages(), "targets": [target]});
         if let Some(build_ref) = &draft.build_ref {
             applicability["build_refs"] = json!([build_ref]);
         }
@@ -614,8 +895,9 @@ fn names_of<'a>(matches: impl IntoIterator<Item = &'a FunctionMatch>) -> BTreeSe
 fn self_identify<'a>(
     resolver: &KnowledgeResolver,
     functions: &'a [Function],
+    target: TargetContext,
 ) -> Result<BTreeSet<&'a str>> {
-    let context = ConsumerContext::new("c", windows_x64_target());
+    let context = ConsumerContext::new("c", target);
     let mut trusted: BTreeSet<&str> = functions
         .iter()
         .map(|item| item.implementation_id.as_str())
@@ -642,8 +924,9 @@ fn check(
     resolver: &KnowledgeResolver,
     functions: &[Function],
     trusted: &BTreeSet<&str>,
+    target: TargetContext,
 ) -> Result<()> {
-    let context = ConsumerContext::new("c", windows_x64_target());
+    let context = ConsumerContext::new("c", target);
     for item in functions {
         let found = resolver.identify_function_bytes(&item.function.code, &context)?;
         let names = names_of(found.iter().filter(|one| one.is_analysis_usable()));
@@ -659,26 +942,25 @@ fn check(
     Ok(())
 }
 
-/// Build a names-only image from COFF libraries.
+/// Build a names-only image from the libraries of one target.
 pub fn build(inputs: &[Input]) -> Result<Built> {
     let mut report = Report::default();
-    let (sources, functions) = catalog(inputs, &mut report)?;
+    let (platform, libraries) = read_inputs(inputs, &mut report)?;
+    let (sources, functions) = catalog(inputs, platform, libraries, &mut report)?;
     if functions.is_empty() {
-        return Err(Error::Generation(
-            "the libraries have no x86-64 function that can be identified".into(),
-        ));
+        return Err(nothing_to_identify(&report));
     }
-    let drafts = drafts(&sources, &functions);
+    let drafts = drafts(platform, &sources, &functions);
     let candidates = functions
         .iter()
         .map(|item| item.implementation_id.as_str())
         .collect();
-    let trial = assemble(&sources, &drafts, &candidates)?;
-    let trusted = self_identify(&open(&trial)?, &functions)?;
+    let trial = assemble(platform, &sources, &drafts, &candidates)?;
+    let trusted = self_identify(&open(&trial)?, &functions, platform.target())?;
     drop(trial);
 
-    let image = assemble(&sources, &drafts, &trusted)?;
-    check(&open(&image)?, &functions, &trusted)?;
+    let image = assemble(platform, &sources, &drafts, &trusted)?;
+    check(&open(&image)?, &functions, &trusted, platform.target())?;
     validate_deep(&image.image, &Limits::default())?;
     report.usable = trusted.len() as u64;
     report.confusable = report.identifiable - report.usable;
@@ -688,5 +970,6 @@ pub fn build(inputs: &[Input]) -> Result<Built> {
         records: image.records,
         provenance: image.provenance,
         report,
+        target: platform.target(),
     })
 }

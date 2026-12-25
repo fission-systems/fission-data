@@ -17,6 +17,8 @@ use fission_data::semantic_commands::{self, Citation, Line, ReviewRequest};
 use fission_data::sources::{self, fetch_sources};
 use fission_data::{catalog, compile, functiondb, typedb, validate, Options};
 
+mod names_eval;
+
 #[derive(Parser)]
 #[command(name = "xtask", bin_name = "cargo xtask", about)]
 struct Cli {
@@ -63,6 +65,9 @@ enum Command {
     /// Probe the pinned toolchains and build the CompilerDB dataset.
     #[command(subcommand)]
     Compilerdb(CompilerdbCommand),
+    /// Measure what a names-only image of musl names in stripped static
+    /// programs (needs Docker).
+    NamesEval(NamesEvalArgs),
 }
 
 #[derive(clap::Args)]
@@ -353,6 +358,26 @@ struct BuildScaleGenerationArgs {
     force: bool,
 }
 
+#[derive(clap::Args)]
+struct NamesEvalArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Directory of the builds and reports [default: target/names-eval].
+    #[arg(long, value_name = "DIR")]
+    work: Option<PathBuf>,
+    /// Architecture to measure; repeat for more [default: all of them].
+    #[arg(
+        long = "arch",
+        value_name = "ARCH",
+        value_parser = PossibleValuesParser::new(names_eval::ARCHITECTURES),
+    )]
+    architectures: Vec<String>,
+    /// Measure what a previous run built, without Docker.
+    #[arg(long)]
+    no_build: bool,
+}
+
 /// An absolute path with symbolic links resolved as far as they exist.
 fn resolve(path: &Path) -> PathBuf {
     path.canonicalize()
@@ -585,6 +610,24 @@ fn run_measure(command: MeasureCommand) -> Result<()> {
     Ok(())
 }
 
+fn run_names_eval(args: NamesEvalArgs) -> Result<()> {
+    let root = repository(args.root);
+    let work = args
+        .work
+        .map_or_else(|| root.join("target/names-eval"), |work| resolve(&work));
+    let architectures = if args.architectures.is_empty() {
+        names_eval::ARCHITECTURES.map(str::to_owned).to_vec()
+    } else {
+        args.architectures
+    };
+    let options = names_eval::Options {
+        work,
+        architectures,
+        build: !args.no_build,
+    };
+    names_eval::run(&root, &options)
+}
+
 /// Reports the failure of a builder.
 fn exit(result: Result<()>) -> ExitCode {
     match result {
@@ -653,5 +696,6 @@ fn main() -> ExitCode {
         Command::Pins(args) => exit(run_pins(args)),
         Command::Measure(command) => exit(run_measure(command)),
         Command::Compilerdb(command) => exit(run_compilerdb(command)),
+        Command::NamesEval(args) => exit(run_names_eval(args)),
     }
 }

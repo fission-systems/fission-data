@@ -59,9 +59,12 @@ FPK3 runtime images (`docs/FPK3_SPEC.md`, FKB-PERF-04) live in `src/fpk3/`:
 
 ## Names-only images
 
-`fpk3 names` (feature `writer`, `src/names/`) builds an image from x86-64 COFF
-libraries that you already have, such as the static MSVC runtime, so that
-Fission can name those functions in Windows programs:
+`fpk3 names` (feature `writer`, `src/names/`) builds an image from libraries
+that you already have, so that Fission can name their functions in the programs
+that link them: x86-64 COFF libraries, such as the static MSVC runtime, for
+Windows programs, and ELF objects and static archives, such as musl's `libc.a`
+or Rust rlibs, for x86-64 and AArch64 Linux programs
+([`docs/FKB_NAMES_ELF.md`](../../docs/FKB_NAMES_ELF.md)).
 
 ```sh
 cargo run --release --features writer --bin fpk3 -- names --output msvc.fpk3 \
@@ -72,20 +75,24 @@ FISSION_FKB_GENERATION=msvc.fpk3 fission_cli ...
 The image holds names and digests of function bytes; it holds no types and no
 semantics. Beside it the command writes `<image>.records.jsonl` and
 `<image>.provenance.jsonl`, and it prints the root digest, which can be pinned
-with `FISSION_FKB_IMAGE_ROOT`.
-Fission also has to query the knowledge base for PE programs; versions that do
-so only for ELF ignore the image.
+with `FISSION_FKB_IMAGE_ROOT`. The target of the image comes from the
+libraries, and libraries of two targets are refused.
+Fission also has to query the knowledge base for the program at hand: versions
+that query it only for ELF ignore a Windows image, and versions that query it
+only for x86-64 C programs on Linux ignore the rest of a Linux image.
 
 - Knowledge read from a binary is `identified`, so it reaches `hint` at most
   ([ADR 0003](../../docs/adr/0003-identified-origin-reaches-hint.md)). A
   function is `tested` only after a self-identification test: its own bytes,
   looked up in the built image, give its name and no other.
 - Functions with too little code to tell apart are left out
-  (`identifies_by_bytes`). Functions whose code is the same under several names,
-  such as many template instantiations, stay in the image but are blocked. The
-  report counts them as `confusable`.
-- Import entries and objects of link-time code generation hold no code to read;
-  the report counts them under `skipped`.
+  (`identifies_by_bytes`; 12 bytes at least on AArch64; no bare system call on
+  Linux). Functions whose code is the same under several names, such as many
+  template instantiations, stay in the image but are blocked. The report counts
+  them as `confusable`.
+- Import entries, objects of link-time code generation and LLVM bitcode hold no
+  code to read; they, and functions that cannot be read, are counted under
+  `skipped`.
 - The image is derived from your libraries and their license applies to it. This
   repository publishes no such image.
 

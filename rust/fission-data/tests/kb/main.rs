@@ -1,5 +1,6 @@
 //! The rules and builders of the FKB knowledge base.
 
+mod checks;
 #[path = "../common/mod.rs"]
 mod common;
 mod contracts;

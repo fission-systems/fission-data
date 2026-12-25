@@ -17,9 +17,9 @@ variant, pinned catalog/provenance metadata, and real captured fixture artifacts
 | SymbolDB | 23 | Existing ELF symbols reconciled into C symbol records with definition/instance relations |
 | LibraryDB | 24 | zlib 1.3.1 package, license, object components and 94 public API symbols |
 | CompilerDB | 25 | GCC 13.3.0 descriptor plus two distinct variant build specs: library build and runtime-fixture build |
-| ProvenanceDB | 26 | Content-addressed source archive, toolchain, license, semantic citations, runtime observation and pattern fixture evidence |
+| ProvenanceDB | 26 | Content-addressed source archive, toolchain, license, semantic citations, runtime observation, pattern fixture and check result evidence, and attestations |
 | RuntimeDB | 27 | One captured execution observation per variant from `fixtures/phase1/zlib_fixture.c` linked against pinned zlib built at the variant optimization, bound to that variant's runtime-fixture CompilerDB build |
-| PatternDB | 28 | Positive/negative function-start byte pattern validation from a real gcc:13.3.0-compiled standalone fixture object (no target), plus one metadata-tier toolchain rule: the ELF `.comment` string `GCC: (GNU) 13.3.0`, captured from the linked runtime fixtures (positive) and absent from the `-fno-ident` pattern object (negative), targeting the CompilerDB `compiler` descriptor |
+| PatternDB | 28 | A function-start byte pattern taken from a real gcc:13.3.0-compiled standalone fixture object (no target), plus one metadata-tier toolchain rule: the ELF `.comment` string `GCC: (GNU) 13.3.0`, targeting the CompilerDB `compiler` descriptor. Both are tested by [executed checks](#executed-checks) |
 | Compatibility | 29 | Dataset-scoped legacy alias table (`compatibility.{jsonl,fpk}`): `function:` -> `fnimpl:` and `type:` -> `typelayout:` with record-level `legacy_ids`, validated for exact bidirectional equality, dataset alignment, namespace prefix and target domain/kind |
 
 Record counts by variant: O0 = 152 functions / 202 structural+layout type pairs
@@ -130,16 +130,46 @@ cargo xtask capture-fixtures --inputs upstream/inputs          # write them
 cargo xtask capture-fixtures --inputs upstream/inputs --check  # compare only
 ```
 
-`--out-root <dir>` writes the captures, or compares them, below another
-directory, and `capture-phase1` is another name of the command.
+`--out-root <dir>` writes the captures and the check results, or compares them,
+below another directory; the lookups of the self-identification check still
+build from the repository. `capture-phase1` is another name of the command.
 
 The command verifies the pinned source archive, builds `libz.a` as the
-FunctionDB build of each optimization level does, links and runs the zlib
-fixture, and compiles the pattern fixture. A runtime observation holds what was
-measured: the exit status, standard output and standard error of the run, the
-digest of the executable, and the kernel name, machine, C library and compiler
-that the container reports. Builders derive normalized records from these files
-and refuse a capture of another toolchain, library build or source file.
+FunctionDB build of each optimization level does, links the zlib fixture with it
+and runs the program twice. It compiles the pattern fixture and links it into a
+program, and it builds the library and the zlib fixture with gcc 14.4.0 as well.
+A runtime capture holds what was measured: the exit status, standard output and
+standard error of the run, the digest of the executable, and the kernel name,
+machine, C library and compiler that the container reports. Last, the command
+looks up the code of every function in a build of the knowledge base and writes
+`fixtures/phase1/checks/function_self_identification.json`. Builders derive
+normalized records from these files and refuse a capture of another toolchain,
+library build or source file.
+
+## Executed checks
+
+A `test` attestation of a function implementation, a pattern rule or a runtime
+record says that a check ran on that claim and passed. The result is
+`test-result` evidence, which names the check, the claim and the files it comes
+from, and the attestation cites it. A check that fails or does not run leaves no
+attestation, so the record is `unverified` and `blocked`; a failed result stays
+in ProvenanceDB. Verification of a record refuses a test attestation of these
+kinds without such a result.
+
+| Records | Check | Passes if |
+|---|---|---|
+| function implementations | `function-self-identification` | looking up the function's bytes in a generation of all three builds, through the reader that consumers use, gives that implementation, and no lookup gives it, or gives its bytes, another name |
+| function-start rule | `pattern-match` | in the linked program the target function and no other starts with the rule, and in the gcc 14.4.0 program no function does |
+| toolchain rule | `pattern-match` | the `.comment` of every fixture linked by the pinned toolchain matches, and that of the gcc 14.4.0 fixture does not |
+| runtime plan and observation | `runtime-contract-replay` | a second run of the same executable in a new container satisfies the contract, with the same exit status, standard output and error, executable digest and environment |
+
+The self-identification results are committed, because computing them needs the
+compiled code. `capture-fixtures --check` computes them again. The builder
+refuses results that do not cover the FunctionDB dataset of every build, and
+does not use a result of a claim that has changed since. In the committed
+results 360 of 419 function implementations pass. Of the 59 that fail, 44 have too little code to
+identify, and 15 have code that a lookup cannot tell from that of a function
+with another name, such as `gztell` and `gztell64`.
 
 The builder takes the catalog entries of exactly its library, version,
 platform, compiler and optimization level; other entries in the catalog do not
@@ -149,18 +179,18 @@ exists and has the recorded digest.
 
 ## Remaining limitations
 
-- Deterministic generated records (FunctionDB/TypeDB/SymbolDB/LibraryDB/
-  CompilerDB/PatternDB) and runtime observations carry content-addressed test
-  attestations from registered tool authorities (`fkb-zlib-builder`,
-  `fkb-zlib-runtime-fixture`) and materialize as `source_verified` + `tested` +
-  `strong_hint`. Origin and derivation are now verified independently from
-  referenced provenance evidence/domain content, not read from stored trust.
-  SemanticDB records/facts still remain `unverified` + `blocked` until
-  independent human review; no semantic review is fabricated.
+- Function definitions and instances, symbol, type, library, compiler and build
+  records still carry a test attestation of `fkb-zlib-builder` that no executed
+  check backs. Like the records that pass their check, they materialize as
+  `source_verified` + `tested` + `strong_hint`. Origin and derivation are
+  verified independently from referenced provenance evidence/domain content,
+  not read from stored trust. SemanticDB records/facts remain `unverified` +
+  `blocked` until independent human review; no semantic review is fabricated.
 - The deterministic rebuild test re-packages committed v1 datasets and preserved
   raw fixtures; it does not re-run a full GCC build/extraction from the source
   archive. `capture-fixtures --check` does build the library again, in the
-  pinned container, and compares the captures.
+  pinned container, compares the captures and runs the self-identification
+  check again.
 - Full language-pack type ASTs and v2 layout-hash recomputation are still
   planned; TypeDB structural identity currently uses the existing real v1
   structural hash plus qualified name.

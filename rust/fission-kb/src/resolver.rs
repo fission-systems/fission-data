@@ -572,6 +572,23 @@ fn section_strings(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
+fn rule_matches(kind: &str, text: &str, strings: &[String]) -> bool {
+    match kind {
+        "substring" => strings.iter().any(|item| item.contains(text)),
+        "exact" => strings.iter().any(|item| item == text),
+        _ => false,
+    }
+}
+
+/// Whether a toolchain rule of `kind` (`substring` or `exact`) for `text`
+/// matches the contents of a section, as
+/// [`KnowledgeResolver::detect_toolchain`] matches it. The builder of a rule
+/// checks it with this.
+#[must_use]
+pub fn toolchain_rule_matches(kind: &str, text: &str, section: &[u8]) -> bool {
+    rule_matches(kind, text, &section_strings(section))
+}
+
 impl KnowledgeResolver {
     /// Load and verify a generation plus all of its physical shards.
     pub fn open(directory: &Path) -> Result<Self> {
@@ -1073,12 +1090,8 @@ impl KnowledgeResolver {
             let Some(text) = string_field(rule, "text") else {
                 continue;
             };
-            let matched = match string_field(rule, "kind").as_deref() {
-                Some("substring") => strings.iter().any(|item| item.contains(&text)),
-                Some("exact") => strings.contains(&text),
-                _ => false,
-            };
-            if !matched {
+            let kind = string_field(rule, "kind").unwrap_or_default();
+            if !rule_matches(&kind, &text, &strings) {
                 continue;
             }
             for target in string_array(&payload, "targets") {

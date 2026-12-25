@@ -19,5 +19,411 @@
       "bytes_hex": "8d447f07c366662e0f1f840000000000",
       "sha256": "863c8d2c6675d990fd12e4bf3776a85e2210f17c20714ff96c92ac9d1af6d320"
     }
+  },
+  "linked": {
+    "artifact": "pattern_program",
+    "fixture": "fixtures/phase1/pattern_main.c",
+    "fixture_sha256": "81793ffaacda6d4f8ab5bd6634006c3af26c51ded99e1ad675435542da24617c",
+    "function_starts": [
+      {
+        "bytes_hex": "53e80a01000089c3",
+        "name": "main"
+      },
+      {
+        "bytes_hex": "31ed4989d15e4889",
+        "name": "_start"
+      },
+      {
+        "bytes_hex": "c3662e0f1f840000",
+        "name": "_dl_relocate_static_pie"
+      },
+      {
+        "bytes_hex": "b810404000483d10",
+        "name": "deregister_tm_clones"
+      },
+      {
+        "bytes_hex": "be104040004881ee",
+        "name": "register_tm_clones"
+      },
+      {
+        "bytes_hex": "f30f1efa803d152f",
+        "name": "__do_global_dtors_aux"
+      },
+      {
+        "bytes_hex": "f30f1efaeb8a662e",
+        "name": "frame_dummy"
+      },
+      {
+        "bytes_hex": "8d447f07c366662e",
+        "name": "phase1_pattern_target"
+      },
+      {
+        "bytes_hex": "31c0c3",
+        "name": "phase1_pattern_negative"
+      }
+    ],
+    "image": "docker.io/library/gcc:13.3.0@sha256:1d71f0f3450214bef38fe09e6f610fb6cca90cf97b43f4ce845bfc32a4168818"
+  },
+  "other_toolchain": {
+    "artifact": "zlib_fixture-O2-gcc-14.4.0",
+    "compiler": "gcc (GCC) 14.4.0",
+    "fixture": "fixtures/phase1/zlib_fixture.c",
+    "fixture_sha256": "3df0ca2848cc2eb5e2458766bab971f573674e8a816b7203e122e89de88d0504",
+    "function_starts": [
+      {
+        "bytes_hex": "415641b801000000",
+        "name": "main"
+      },
+      {
+        "bytes_hex": "31ed4989d15e4889",
+        "name": "_start"
+      },
+      {
+        "bytes_hex": "c3662e0f1f840000",
+        "name": "_dl_relocate_static_pie"
+      },
+      {
+        "bytes_hex": "b840304100483d40",
+        "name": "deregister_tm_clones"
+      },
+      {
+        "bytes_hex": "be403041004881ee",
+        "name": "register_tm_clones"
+      },
+      {
+        "bytes_hex": "f30f1efa803da51d",
+        "name": "__do_global_dtors_aux"
+      },
+      {
+        "bytes_hex": "f30f1efaeb8a662e",
+        "name": "frame_dummy"
+      },
+      {
+        "bytes_hex": "b840e34000c3662e",
+        "name": "get_crc_table"
+      },
+      {
+        "bytes_hex": "4885f60f84610400",
+        "name": "crc32_z"
+      },
+      {
+        "bytes_hex": "89d2e979fbffff66",
+        "name": "crc32"
+      },
+      {
+        "bytes_hex": "4989f24885d27468",
+        "name": "crc32_combine64"
+      },
+      {
+        "bytes_hex": "4989f24885d27478",
+        "name": "crc32_combine"
+      },
+      {
+        "bytes_hex": "b8000000804885ff",
+        "name": "crc32_combine_gen64"
+      },
+      {
+        "bytes_hex": "b8000000804885ff",
+        "name": "crc32_combine_gen"
+      },
+      {
+        "bytes_hex": "31c041b800000080",
+        "name": "crc32_combine_op"
+      },
+      {
+        "bytes_hex": "4157660fefc04989",
+        "name": "compress2"
+      },
+      {
+        "bytes_hex": "41b8ffffffffe9e5",
+        "name": "compress"
+      },
+      {
+        "bytes_hex": "4889f84889fa48c1",
+        "name": "compressBound"
+      },
+      {
+        "bytes_hex": "41574989f7415649",
+        "name": "uncompress2"
+      },
+      {
+        "bytes_hex": "4883ec1848894c24",
+        "name": "uncompress"
+      },
+      {
+        "bytes_hex": "8bb784000000488b",
+        "name": "slide_hash"
+      },
+      {
+        "bytes_hex": "415789f131d24156",
+        "name": "longest_match"
+      },
+      {
+        "bytes_hex": "415455538b470839",
+        "name": "read_buf"
+      },
+      {
+        "bytes_hex": "4157415641554154",
+        "name": "fill_window"
+      },
+      {
+        "bytes_hex": "4155415455534889",
+        "name": "flush_pending"
+      },
+      {
+        "bytes_hex": "4157415641554154",
+        "name": "deflate_slow"
+      },
+      {
+        "bytes_hex": "4157415641554154",
+        "name": "deflate_fast"
+      },
+      {
+        "bytes_hex": "415741564989fe41",
+        "name": "deflate_stored"
+      },
+      {
+        "bytes_hex": "488b4738ba010000",
+        "name": "deflateStateCheck.part.0"
+      },
+      {
+        "bytes_hex": "4885ff745b48837f",
+        "name": "deflateStateCheck"
+      },
+      {
+        "bytes_hex": "4157415641554154",
+        "name": "deflateSetDictionary"
+      },
+      {
+        "bytes_hex": "415455534885ff74",
+        "name": "deflateGetDictionary"
+      },
+      {
+        "bytes_hex": "415455534885ff0f",
+        "name": "deflateResetKeep"
+      },
+      {
+        "bytes_hex": "554889fd534883ec",
+        "name": "deflateReset"
+      },
+      {
+        "bytes_hex": "4885ff742b48837f",
+        "name": "deflateSetHeader"
+      },
+      {
+        "bytes_hex": "4889d14885ff7438",
+        "name": "deflatePending"
+      },
+      {
+        "bytes_hex": "4155415455534883",
+        "name": "deflatePrime"
+      },
+      {
+        "bytes_hex": "4189f24189d14885",
+        "name": "deflateTune"
+      },
+      {
+        "bytes_hex": "4889f04889f24c8d",
+        "name": "deflateBound"
+      },
+      {
+        "bytes_hex": "4157415641554154",
+        "name": "deflate"
+      },
+      {
+        "bytes_hex": "4156415541544189",
+        "name": "deflateParams"
+      },
+      {
+        "bytes_hex": "415455534889fbe8",
+        "name": "deflateEnd"
+      },
+      {
+        "bytes_hex": "4157415641554154",
+        "name": "deflateInit2_"
+      },
+      {
+        "bytes_hex": "4883ec084531c941",
+        "name": "deflateInit_"
+      },
+      {
+        "bytes_hex": "4154554889fd4889",
+        "name": "deflateCopy"
+      },
+      {
+        "bytes_hex": "41554889f84989f5",
+        "name": "updatewindow"
+      },
+      {
+        "bytes_hex": "4885ff744348837f",
+        "name": "inflateStateCheck"
+      },
+      {
+        "bytes_hex": "4883ec08e8a7ffff",
+        "name": "inflateResetKeep"
+      },
+      {
+        "bytes_hex": "4885ff741c48837f",
+        "name": "inflateReset"
+      },
+      {
+        "bytes_hex": "4155415455534883",
+        "name": "inflateReset2"
+      },
+      {
+        "bytes_hex": "4885d20f84c70000",
+        "name": "inflateInit2_"
+      },
+      {
+        "bytes_hex": "89d14889f2be0f00",
+        "name": "inflateInit_"
+      },
+      {
+        "bytes_hex": "89f14885ff747148",
+        "name": "inflatePrime"
+      },
+      {
+        "bytes_hex": "4157415641554154",
+        "name": "inflate"
+      },
+      {
+        "bytes_hex": "55534889fb4883ec",
+        "name": "inflateEnd"
+      },
+      {
+        "bytes_hex": "4885ff0f849f0000",
+        "name": "inflateGetDictionary"
+      },
+      {
+        "bytes_hex": "415541545589d553",
+        "name": "inflateSetDictionary"
+      },
+      {
+        "bytes_hex": "4885ff745b48837f",
+        "name": "inflateGetHeader"
+      },
+      {
+        "bytes_hex": "41544889fe555348",
+        "name": "inflateSync"
+      },
+      {
+        "bytes_hex": "4885ff744b48837f",
+        "name": "inflateSyncPoint"
+      },
+      {
+        "bytes_hex": "415541544989fc48",
+        "name": "inflateCopy"
+      },
+      {
+        "bytes_hex": "4885ff744b48837f",
+        "name": "inflateUndermine"
+      },
+      {
+        "bytes_hex": "4885ff745b48837f",
+        "name": "inflateValidate"
+      },
+      {
+        "bytes_hex": "4885ff746b48837f",
+        "name": "inflateMark"
+      },
+      {
+        "bytes_hex": "4885ff745b48837f",
+        "name": "inflateCodesUsed"
+      },
+      {
+        "bytes_hex": "4157660fefc04d89",
+        "name": "inflate_table"
+      },
+      {
+        "bytes_hex": "8b873417000083f8",
+        "name": "bi_windup"
+      },
+      {
+        "bytes_hex": "41574c63c201d248",
+        "name": "pqdownheap"
+      },
+      {
+        "bytes_hex": "4157415641554154",
+        "name": "build_tree"
+      },
+      {
+        "bytes_hex": "440fb746024889f9",
+        "name": "scan_tree"
+      },
+      {
+        "bytes_hex": "41564889f8415541",
+        "name": "send_tree"
+      },
+      {
+        "bytes_hex": "41564889f84989f2",
+        "name": "compress_block"
+      },
+      {
+        "bytes_hex": "488d87d400000048",
+        "name": "_tr_init"
+      },
+      {
+        "bytes_hex": "554889d589ca4989",
+        "name": "_tr_stored_block"
+      },
+      {
+        "bytes_hex": "8b873417000083f8",
+        "name": "_tr_flush_bits"
+      },
+      {
+        "bytes_hex": "8b8f34170000ba02",
+        "name": "_tr_align"
+      },
+      {
+        "bytes_hex": "41574989f7415649",
+        "name": "_tr_flush_block"
+      },
+      {
+        "bytes_hex": "4889f889f1488bbf",
+        "name": "_tr_tally"
+      },
+      {
+        "bytes_hex": "b82ac04000c3662e",
+        "name": "zlibVersion"
+      },
+      {
+        "bytes_hex": "b8a9000000c3662e",
+        "name": "zlibCompileFlags"
+      },
+      {
+        "bytes_hex": "8d5706b811c04000",
+        "name": "zError"
+      },
+      {
+        "bytes_hex": "89f70faffae9f665",
+        "name": "zcalloc"
+      },
+      {
+        "bytes_hex": "4889f7e99865ffff",
+        "name": "zcfree"
+      },
+      {
+        "bytes_hex": "41574889f84889f1",
+        "name": "adler32_z"
+      },
+      {
+        "bytes_hex": "89d2e989fbffff66",
+        "name": "adler32"
+      },
+      {
+        "bytes_hex": "4889f14989d0b8ff",
+        "name": "adler32_combine"
+      },
+      {
+        "bytes_hex": "4889f14989d0b8ff",
+        "name": "adler32_combine64"
+      },
+      {
+        "bytes_hex": "415741b901000000",
+        "name": "inflate_fast"
+      }
+    ],
+    "image": "docker.io/library/gcc@sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b",
+    "toolchain": "gcc-14.4.0"
   }
 }

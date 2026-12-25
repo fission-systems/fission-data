@@ -511,7 +511,11 @@ semantic accuracy:
     claim scope; else `tested` if a valid test attestation covers the full
     claim scope; else `reviewed` if an independent human review covers the
     full claim scope; else `unverified`. Partial-scope attestations never
-    promote the uncovered scope.
+    promote the uncovered scope. A test attestation of a function
+    implementation, a pattern rule or a runtime record is accepted only if it
+    cites passing `test-result` evidence of that record's check on the same
+    claim hash ([executed checks](PHASE1_ZLIB.md#executed-checks)); a check
+    that fails or does not run leaves the claim without a test attestation.
   - `consumer_policy`: apply the verification mapping below, then cap by
     origin. `origin` `unknown` caps at `blocked`; `identified` caps at
     `hint` ([ADR 0003](adr/0003-identified-origin-reaches-hint.md));

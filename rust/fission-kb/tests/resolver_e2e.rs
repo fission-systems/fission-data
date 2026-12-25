@@ -42,7 +42,15 @@ fn function_identification_recovers_all_real_zlib_o2_functions() {
         &root.join("databases/functions/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2/functions.jsonl"),
     );
     assert_eq!(v1_functions.len(), 130);
-    let mut recovered = 0;
+    // The self-identification check that the dataset was built with.
+    let checks: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            root.join("fixtures/phase1/checks/function_self_identification.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let (mut recovered, mut usable) = (0, 0);
     for row in &v1_functions {
         let context = ConsumerContext::new("c", target_from_v1(row));
         let fingerprint = FunctionFingerprint {
@@ -71,10 +79,28 @@ fn function_identification_recovers_all_real_zlib_o2_functions() {
         assert!(o2_match.instance_ref.is_some());
         assert!(o2_match.definition_ref.is_some());
         assert!(!o2_match.build_refs.is_empty());
-        // Deterministic FunctionDB knowledge is tested but still only a strong hint.
-        assert_eq!(o2_match.trust.verification, "tested");
-        assert_eq!(o2_match.trust.consumer_policy, "strong_hint");
-        assert!(o2_match.is_analysis_usable());
+        // Deterministic FunctionDB knowledge is tested, and still only a strong
+        // hint, exactly if its own bytes identify it. The rest is blocked.
+        let passed = match checks["implementations"][&o2_match.entity_id]["result"].as_str() {
+            Some("pass") => true,
+            Some("fail") => false,
+            other => panic!("{}: {other:?}", o2_match.entity_id),
+        };
+        let outcome = if passed {
+            ("tested", "strong_hint")
+        } else {
+            ("unverified", "blocked")
+        };
+        assert_eq!(
+            (
+                o2_match.trust.verification.as_str(),
+                o2_match.trust.consumer_policy.as_str()
+            ),
+            outcome,
+            "{expected_symbol}"
+        );
+        assert_eq!(o2_match.is_analysis_usable(), passed, "{expected_symbol}");
+        usable += usize::from(passed);
         // A mismatched size must not match.
         let wrong_size = FunctionFingerprint {
             code_sha256: fingerprint.code_sha256.clone(),
@@ -88,7 +114,7 @@ fn function_identification_recovers_all_real_zlib_o2_functions() {
             .is_empty());
         recovered += 1;
     }
-    assert_eq!(recovered, 130);
+    assert_eq!((recovered, usable), (130, 107));
 }
 
 #[test]

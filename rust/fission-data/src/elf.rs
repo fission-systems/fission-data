@@ -29,6 +29,8 @@ pub struct Section {
     pub kind: u32,
     /// `sh_flags`.
     pub flags: u64,
+    /// Where the section is loaded, zero in a relocatable object.
+    pub address: u64,
     pub offset: u64,
     pub size: u64,
     pub link: u32,
@@ -137,6 +139,7 @@ impl<'a> Object<'a> {
                 name: String::new(),
                 kind: u32_at(&raw, 4),
                 flags: u64_at(&raw, 8),
+                address: u64_at(&raw, 16),
                 offset: u64_at(&raw, 24),
                 size: u64_at(&raw, 32),
                 link: u32_at(&raw, 40),

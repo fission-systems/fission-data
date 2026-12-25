@@ -61,15 +61,23 @@ The runtime archive holds exactly:
 
 ```text
 fission-kb.json               internal generation manifest
-signatures/generation.fpk3    all nine domains and the legacy aliases
+signatures/generation.fpk3    the image of the generation
 NOTICE
 SHA256SUMS                    covers signatures/generation.fpk3 and NOTICE
 ```
 
-The metadata archive holds the complete generation directory (manifest, entity
-and alias indexes, shard manifests, JSONL and FPK2 tables, including the kind
-29 compatibility table), the catalogs, evidence, schemas, reports and licence
+The image holds the legacy aliases and the entities of eight of the nine
+domains. It holds no provenance records, only the references that claims make
+to evidence and attestations. The metadata archive holds the complete
+generation directory (manifest, entity and alias indexes, shard manifests,
+JSONL and FPK2 tables, including the provenance records and the kind 29
+compatibility table), the catalogs, evidence, schemas, reports and licence
 texts.
+
+**Maintainer choice: provenance records.** Default: as above. An installed
+release names the evidence behind a claim but cannot show it. Alternative: the
+image holds the records too, which makes it larger and needs them in the
+generation's entity index.
 
 **Maintainer choice: legacy FPK1 tables.** Default: the FKB archives carry no
 `signatures/functions`, `types` or `semantics` tree. `functiondb-1`, with the
@@ -109,13 +117,27 @@ entry that FPK3 specification section 9 requires:
 }
 ```
 
-It lists every other archive member with size and digest. The distribution
-manifest records, for each target, the archive names, sizes and SHA-256
-digests, `manifest_sha256` and a copy of `root_sha256`.
+It lists every other archive member with size and digest, and gives a record
+count for each domain. For eight domains the count is the number of entities in
+the image, which installation checks. For `provenance` it is the number of
+records in the generation, which nothing in the runtime archive can confirm.
+The distribution manifest records, for each target, the archive names, sizes
+and SHA-256 digests, `manifest_sha256` and a copy of `root_sha256`.
 
 Digests stay one-way: image, then `fission-kb.json`, then archive, then
 distribution manifest, then `SHA256SUMS` and attestation. The image commits to
 `generation.json`, so neither of them contains the image digest.
+
+The two manifests have the schemas `fission-kb/release-manifest/1` and
+`fission-kb/distribution-manifest/1`. Parsing is strict: no duplicate keys or
+floating-point numbers, and exactly the fields of the schema, in their shapes.
+A new field needs a new schema version.
+
+**Maintainer choice: coverage and packs.** Design section 12 names both without
+a shape. Default: `packs` maps a language to a version string, and `coverage`
+gives for each domain and language `supported`, `in_progress` or
+`not_supported`. Alternative: a fuller summary of the readiness ledger, defined
+before the first release.
 
 ### 3. Where the consumer pins the release
 
@@ -132,6 +154,18 @@ it, and Fission would have to take a new one for every release.
 Alternatives: no compiled pin, the user always gives the digest; or trust
 `SHA256SUMS` and the attestation found at download time. The second trusts
 whoever can edit the release.
+
+**Pinned and user-supplied digests.** Fission gives the installer the pinned
+digest, version and image root, and the installer refuses a release that
+differs. With a digest from the user it verifies in the same way and cannot
+tell the two apart, so an installed release is not by itself a pinned one. The
+store records the archive digest but cannot compute it again, because it does
+not keep the archive; the image that it keeps is checked against the root.
+
+**Maintainer choice: what counts as pinned.** Default: the image root and the
+archive digest of the installed release both equal the pin's, and the image is
+opened with that root. Alternative: the root alone, which also accepts the same
+image from a recompressed archive.
 
 ### 4. Install, verify, activate and roll back
 
@@ -152,27 +186,106 @@ the release artifacts in this repository.
 | No installer; users set the two environment variables | Cannot meet completion gates 6 to 8 |
 | Embed the image in the binary | Only at today's size. ADR 0002 projects 3.0 GB for x86-64 at the size of the FID databases |
 
+**Maintainer choice: decoder.** Default: libzstd, the reference
+implementation, compiled into the `install` feature through the `zstd` crate,
+which Fission already depends on. The feature then needs a C compiler; the
+default features do not. Alternative: a pure-Rust decoder. `ruzstd` below 0.9.1
+is open to memory exhaustion (RUSTSEC-2026-0344), and 0.9.1 needs Rust 1.87,
+above the minimum of 1.85 that this workspace declares.
+
 Installation order. A failure at any step leaves the active generation as it
 is.
 
-1. The SHA-256 of the archive equals the expected digest.
-2. Extract into a staging directory: regular files only, relative paths
-   without `..`, no links, bounded sizes.
-3. Parse `fission-kb.json` and check schema, pack versions, target and format
-   version.
-4. Check size and digest of every member. Reject unlisted members.
-5. Open the image with `root_sha256` as the expected root, then run the
-   reference-integrity quick check of design section 9 and a smoke query.
-6. Move the directory to `<data root>/<target>/releases/fkb-X.Y.Z/`, which is
-   never modified afterwards.
-7. Replace `<data root>/<target>/current.json` atomically. It records the
-   version, `manifest_sha256`, the root digest and the previous version.
+1. The SHA-256 of the archive equals the expected digest. The installer copies
+   the archive into a staging directory, checks the digest of the copy and
+   decodes only the copy.
+2. Extract into that directory. The archive has to be as "What the installer
+   accepts" below describes.
+3. Parse `fission-kb.json` and check schema, target, format version and any
+   pinned version and image root.
+4. Check size and digest of every member, and that `SHA256SUMS` agrees. Reject
+   unlisted members.
+5. Open the image with `root_sha256` as the expected root and verify every
+   page. Check that it was compiled from the manifest's generation, and run a
+   smoke query: each domain but `provenance` has the listed number of entities,
+   and an entity of each kind present can be read.
+6. Write `installed.json` and move the directory to
+   `<data root>/<target>/releases/fkb-X.Y.Z/`, which is never modified
+   afterwards.
+7. Replace `<data root>/<target>/current.json` atomically.
 
-Reinstalling the active pin does nothing. Rollback activates the previous
-directory again. Installation does not run `Deep` validation: the release
-pipeline runs it, and the equivalence check, before publication. At one million
-functions `Deep` took 66 s and 6.8 GB of memory
-([FKB-PERF-08](../FKB_PERF_08_SIZE.md)).
+Installation does not run `Deep` validation: the release pipeline runs it, and
+the equivalence check, before publication. At one million functions `Deep` took
+66 s and 6.8 GB of memory ([FKB-PERF-08](../FKB_PERF_08_SIZE.md)).
+
+**Checks that are not defined.** Design section 9 asks for a
+reference-integrity quick check and a pack version check before activation.
+Nothing says what the first reads in an image opened with a pinned root, or
+which pack versions an installer accepts; only the shape of a pack version is
+checked. Gate 7 (design section 13) names both, so it cannot be passed yet.
+**Maintainer choice.** Default: define both before 1.0.0. Alternative: take
+them out of gate 7, which is a gate change and needs explicit approval.
+
+**What the store records.**
+
+| File | Schema | Content |
+|---|---|---|
+| `releases/fkb-X.Y.Z/installed.json` | `fission-kb/installed/1` | `version`, `manifest_sha256`, `root_sha256` and `archive_sha256` of the install that wrote the directory |
+| `current.json` | `fission-kb/current/1` | The same four for the active release, and `previous`: the four for the release of another version that was active before it, or `null` |
+
+For a release that `current.json` does not name, the digests come from its
+`installed.json`.
+
+Installing the archive of the active release again verifies the release and
+writes nothing. Any other archive whose version is installed with the same
+manifest, such as that of an older release or a recompressed one, is verified
+and activated, and `current.json` records its digest. Other content for an
+installed version is refused. Activation and rollback verify a release in full
+before they switch to it.
+
+**Locking.** Install, activate and rollback hold an advisory lock on
+`<data root>/<target>/lock` and fail at once when it is held. Status,
+verification and opening an image take no lock: release directories never
+change, and `current.json` is replaced as a whole.
+
+**Repair and removal.** A release that no longer passes verification is
+reported and never replaced. Verification accepts a member only as a regular
+file, reached from the release directory on without links, and does not look
+for files added to the directory. A `current.json` that cannot be read stops
+install, verification, activation and rollback. Nothing removes old releases,
+and an install needs room for a copy of the archive and the unpacked release
+besides them.
+
+**Maintainer choice.** Default for 1.0.0: repair and removal are manual. To
+repair, delete the damaged release directory, or the unreadable `current.json`,
+and install the archive again. To free space, delete release directories other
+than the active one and the one that rollback would return to. Alternative:
+`resources repair` and `resources prune` commands.
+
+**What the installer accepts,** and so what the release builder has to produce:
+
+- One zstd frame of the standard format with nothing before or after it, not
+  even a skippable frame.
+- A zstd window of at most 64 MiB. Compression levels up to 21 stay within it;
+  level 22 and `--long` can exceed it.
+- A tar file of regular files only: no directory, link or device entries, and
+  no PAX or GNU long-name headers. Only zeros follow its end.
+- Member paths of ASCII letters, digits, `.`, `_`, `-` and `/`, without `.` or
+  `..` components, Windows device names or a trailing dot, and no two that
+  differ only in case.
+- Exactly the members of section 1, within the size limits.
+
+The release workflow installs every runtime archive with this installer before
+publication.
+
+**Maintainer choice: window limit.** Default: 64 MiB, which bounds what
+decoding holds whatever an archive says. Alternative: 128 MiB, which admits
+level 22 and the default window of `--long`, and doubles that bound.
+
+**Maintainer choice: size limits.** Default: archive 8 GiB, unpacked 32 GiB,
+one member 16 GiB, manifest 16 MiB, 16 members. Alternative: limits close to
+the sizes of the first release, which a much larger release would have to
+raise.
 
 The consumer picks, in this order: the path in `FISSION_FKB_GENERATION`, the
 active installed generation for the target of the analysed binary, nothing. It
@@ -182,11 +295,13 @@ is the opt-in that FPK3 specification section 8.4 requires.
 
 **Trust anchor.** The reader reports `ReleaseAuthenticated` for whatever
 expected root it is given. That state means something only if the consumer
-takes the root from a release it has pinned. A root that the user sets in
-`FISSION_FKB_IMAGE_ROOT` is the user's statement, not a release. **Maintainer
-choice.** Default: `resources status` and provenance output say where the root
-came from, an installed release or the user. Alternative: the reader gets a
-separate state for a root that does not come from an installed release.
+takes the root from a release it has pinned. A release installed with a digest
+from the user, and a root that the user sets in `FISSION_FKB_IMAGE_ROOT`, are
+the user's statement, not a pinned release. **Maintainer choice.** Default:
+`resources status` and provenance output say which of the three the root came
+from: a pinned release, a release installed with a user's digest, or the user's
+root. Alternative: the reader gets a separate state for a root that does not
+come from a pinned release.
 
 **Ablation masks.** Design section 9 lets an ablation leave out the tables of
 masked domains. A single image has no tables to leave out. The installation
@@ -247,8 +362,12 @@ No other gate changes.
   and `resources.lock`. Where they point here, their requirements stay as they
   are until this ADR is accepted.
 - Fission needs: the lock file, the two commands, discovery of the installed
-  generation and a newer `fission-kb` revision.
-- `fission-kb` would gain optional dependencies for tar and zstd.
+  generation, the comparison of an installed release with its pin and a newer
+  `fission-kb` revision.
+- `fission-kb` would gain optional dependencies for tar, zstd and file locking.
+  The zstd one compiles C.
+- A runtime installation has no provenance records, so it cannot follow an
+  evidence or attestation reference.
 - A Fission without these changes cannot install an FKB release. That it
   rejects one cleanly has not been tested.
 - Only C on `linux-x86_64` with zlib has data today, so this ADR would settle
@@ -265,4 +384,5 @@ No other gate changes.
   opens one at a time.
 - What the reference-integrity quick check reads in an image that is opened
   with a pinned root.
+- Which pack versions an installer accepts.
 - Signing and attestation tooling.

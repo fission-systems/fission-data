@@ -1,0 +1,58 @@
+{
+  "binary": "unstripped",
+  "bytes": 16080,
+  "case": "clang-20.1.8-c",
+  "commands": [
+    [
+      "clang",
+      "-O2",
+      "-o",
+      "unstripped",
+      "hello.c"
+    ],
+    [
+      "strip",
+      "--strip-all",
+      "-o",
+      "stripped",
+      "unstripped"
+    ]
+  ],
+  "facts": {
+    "architecture": "x86_64",
+    "format": "elf",
+    "linker_version": null,
+    "required_versions": [
+      "GLIBC_2.2.5",
+      "GLIBC_2.34"
+    ],
+    "rich_header": null,
+    "sections": [
+      {
+        "name": ".comment",
+        "strings": [
+          "GCC: (Debian 14.2.0-19) 14.2.0",
+          "clang version 20.1.8 (https://github.com/llvm/llvm-project 87f0227cb60147a26a1eeb4fb06e3b505e9c7261)"
+        ]
+      }
+    ]
+  },
+  "image": "docker.io/library/gcc@sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b",
+  "needles_sha256": "442cd10c25a2d5956ac36a87857696f4763837c347b2779c7577be12de11b44d",
+  "platform": "linux/amd64",
+  "schema": "fission-data/detection-fixture/1",
+  "sha256": "5161876f66bc6f6c1ca0c32dc12a21c7f18a2fcebe77e9db830db64ada3e099d",
+  "sources": {
+    "hello.c": "6c9c15584f97616d4faf43700652c537ec4167ab31406b97d576bba9fa71e98f"
+  },
+  "toolchains": [
+    {
+      "archives": [
+        "1ead36b3dfcb774b57be530df42bec70ab2d239fbce9889447c7a29a4ddc1ae6"
+      ],
+      "family": "clang",
+      "id": "clang-20.1.8",
+      "version": "20.1.8"
+    }
+  ]
+}

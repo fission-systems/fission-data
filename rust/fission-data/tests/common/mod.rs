@@ -78,8 +78,15 @@ impl Repo {
         }
         copy_tree(&source.join("toolchains"), &repo.path("toolchains"));
         copy_toolchain_declarations(&source.join("datasets"), &repo.path("datasets"));
-        // The CompilerDB dataset is rebuilt from its observations.
-        for directory in ["fixtures/compilerdb", "datasets/fkb/compilerdb"] {
+        // The CompilerDB dataset is rebuilt from its observations, the
+        // detection dataset and image from the rules and their fixtures.
+        for directory in [
+            "fixtures/compilerdb",
+            "datasets/fkb/compilerdb",
+            "fixtures/detection",
+            "datasets/fkb/detection",
+            "rust/fission-kb/data",
+        ] {
             if source.join(directory).exists() {
                 copy_tree(&source.join(directory), &repo.path(directory));
             }

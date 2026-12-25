@@ -1,0 +1,76 @@
+{
+  "binary": "stripped",
+  "bytes": 341592,
+  "case": "rustc-1.101.0",
+  "commands": [
+    [
+      "rustc",
+      "-C",
+      "opt-level=2",
+      "-o",
+      "unstripped",
+      "hello.rs"
+    ],
+    [
+      "rustc",
+      "-C",
+      "opt-level=2",
+      "-C",
+      "strip=symbols",
+      "-o",
+      "stripped",
+      "hello.rs"
+    ]
+  ],
+  "facts": {
+    "architecture": "x86_64",
+    "format": "elf",
+    "linker_version": null,
+    "required_versions": [
+      "GCC_3.0",
+      "GCC_3.3",
+      "GCC_4.2.0",
+      "GLIBC_2.2.5",
+      "GLIBC_2.3",
+      "GLIBC_2.3.4",
+      "GLIBC_2.14",
+      "GLIBC_2.16",
+      "GLIBC_2.18",
+      "GLIBC_2.28",
+      "GLIBC_2.30",
+      "GLIBC_2.32",
+      "GLIBC_2.33",
+      "GLIBC_2.34",
+      "GLIBC_2.3"
+    ],
+    "rich_header": null,
+    "sections": [
+      {
+        "name": ".comment",
+        "strings": [
+          "GCC: (GNU) 14.4.0",
+          "rustc version 1.101.0 (4fe83d837 2026-12-22)"
+        ]
+      }
+    ]
+  },
+  "image": "docker.io/library/gcc@sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b",
+  "needles_sha256": "442cd10c25a2d5956ac36a87857696f4763837c347b2779c7577be12de11b44d",
+  "platform": "linux/amd64",
+  "schema": "fission-data/detection-fixture/1",
+  "sha256": "9bf60ee0185b71fe5eb76981623b0d0d36412e88aacd16c95eacb7b6dc6a0b9e",
+  "sources": {
+    "hello.rs": "4dcbd40ad9668e8087e06695bd3df4bbd9a4aefda6261707586c380a89e5af76"
+  },
+  "toolchains": [
+    {
+      "archives": [
+        "e4b015cbd2cc8abd44ab79e97f813e9f6053069ef1cb3093829d2f25e1a6baed",
+        "6114df92459b012144a6cdefd7779549344a115cb145d55541a51cba7719b3b4"
+      ],
+      "family": "rustc",
+      "id": "rustc-1.101.0",
+      "version": "1.101.0"
+    }
+  ]
+}

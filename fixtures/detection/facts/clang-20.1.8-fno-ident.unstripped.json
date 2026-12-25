@@ -1,0 +1,58 @@
+{
+  "binary": "unstripped",
+  "bytes": 15976,
+  "case": "clang-20.1.8-fno-ident",
+  "commands": [
+    [
+      "clang",
+      "-O2",
+      "-fno-ident",
+      "-o",
+      "unstripped",
+      "hello.c"
+    ],
+    [
+      "strip",
+      "--strip-all",
+      "-o",
+      "stripped",
+      "unstripped"
+    ]
+  ],
+  "facts": {
+    "architecture": "x86_64",
+    "format": "elf",
+    "linker_version": null,
+    "required_versions": [
+      "GLIBC_2.2.5",
+      "GLIBC_2.34"
+    ],
+    "rich_header": null,
+    "sections": [
+      {
+        "name": ".comment",
+        "strings": [
+          "GCC: (Debian 14.2.0-19) 14.2.0"
+        ]
+      }
+    ]
+  },
+  "image": "docker.io/library/gcc@sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b",
+  "needles_sha256": "442cd10c25a2d5956ac36a87857696f4763837c347b2779c7577be12de11b44d",
+  "platform": "linux/amd64",
+  "schema": "fission-data/detection-fixture/1",
+  "sha256": "22fd144a6500066a0e8e9ecbefa1f76f65fd42c5420be8800b706da60e19b97f",
+  "sources": {
+    "hello.c": "6c9c15584f97616d4faf43700652c537ec4167ab31406b97d576bba9fa71e98f"
+  },
+  "toolchains": [
+    {
+      "archives": [
+        "1ead36b3dfcb774b57be530df42bec70ab2d239fbce9889447c7a29a4ddc1ae6"
+      ],
+      "family": "clang",
+      "id": "clang-20.1.8",
+      "version": "20.1.8"
+    }
+  ]
+}

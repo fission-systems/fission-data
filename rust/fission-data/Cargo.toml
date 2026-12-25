@@ -11,14 +11,17 @@ publish = false
 [dependencies]
 # Unicode case folding for the reviewer/author self-approval check.
 caseless = "0.2"
-# The reader: canonical JSON, the FPK2 reader, target contexts and trust rules.
-fission-kb = { path = "../fission-kb" }
+# The reader: canonical JSON, the FPK2 reader, target contexts and trust rules;
+# the writer builds the embedded detection image.
+fission-kb = { path = "../fission-kb", features = ["writer"] }
 # The source archives are gzip-compressed tar files, and committed FPK packs are
 # compressed with C zlib: the Rust backends do not reproduce its bytes.
 flate2 = { workspace = true, features = ["zlib"] }
 # Build the bundled zlib so that the bytes do not depend on the system's.
 libz-sys = { version = "1", default-features = false, features = ["static"] }
 indexmap = "2"
+# Reads the binaries that detection fixtures are captured from.
+object = { version = "0.37", default-features = false, features = ["read_core", "elf", "pe", "std"] }
 regex = "1"
 serde_json = "1.0"
 sha2.workspace = true

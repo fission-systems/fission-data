@@ -1,0 +1,304 @@
+# The binaries that detection fixtures are captured from, and what is true of
+# each. `cargo xtask capture-detection` builds them in the pinned containers of
+# toolchains/toolchains.toml and records what the rules can look at below
+# facts/; the binaries themselves are not kept.
+#
+# `compilers` and `libraries` say what is true, from how the binary is built.
+# `limit` marks a configuration where detection is known to report something
+# else; `reports` is what it reports.
+schema = "fission-data/detection-cases/1"
+
+# GCC
+
+[[case]]
+name = "gcc-11.5.0-c"
+toolchain = "gcc-11.5.0"
+sources = ["hello.c"]
+build = [
+  ["gcc", "-O2", "-o", "unstripped", "hello.c"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["gcc"]
+
+[[case]]
+name = "gcc-13.3.0-c"
+toolchain = "gcc-13.3.0"
+sources = ["hello.c"]
+build = [
+  ["gcc", "-O2", "-o", "unstripped", "hello.c"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["gcc"]
+
+[[case]]
+name = "gcc-14.4.0-c"
+toolchain = "gcc-14.4.0"
+sources = ["hello.c"]
+build = [
+  ["gcc", "-O2", "-o", "unstripped", "hello.c"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["gcc"]
+
+[[case]]
+name = "gcc-15.3.0-c"
+toolchain = "gcc-15.3.0"
+sources = ["hello.c"]
+build = [
+  ["gcc", "-O2", "-o", "unstripped", "hello.c"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["gcc"]
+
+[[case]]
+name = "gcc-16.2.0-c"
+toolchain = "gcc-16.2.0"
+sources = ["hello.c"]
+build = [
+  ["gcc", "-O2", "-o", "unstripped", "hello.c"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["gcc"]
+
+[[case]]
+name = "gcc-14.4.0-cpp"
+toolchain = "gcc-14.4.0"
+sources = ["hello.cpp"]
+build = [
+  ["g++", "-O2", "-o", "unstripped", "hello.cpp"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["gcc"]
+
+[[case]]
+name = "gcc-14.4.0-shared"
+toolchain = "gcc-14.4.0"
+sources = ["library.c"]
+build = [
+  ["gcc", "-O2", "-shared", "-fPIC", "-o", "unstripped", "library.c"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["gcc"]
+
+[[case]]
+name = "gcc-14.4.0-static"
+toolchain = "gcc-14.4.0"
+sources = ["hello.c"]
+build = [
+  ["gcc", "-O2", "-static", "-o", "unstripped", "hello.c"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["gcc"]
+
+[[case]]
+name = "gcc-14.4.0-decoy"
+toolchain = "gcc-14.4.0"
+sources = ["decoy.c"]
+build = [
+  ["gcc", "-O2", "-o", "unstripped", "decoy.c"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["gcc"]
+
+# Clang
+
+[[case]]
+name = "clang-20.1.8-c"
+toolchain = "clang-20.1.8"
+sources = ["hello.c"]
+build = [
+  ["clang", "-O2", "-o", "unstripped", "hello.c"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["clang"]
+
+[[case]]
+name = "clang-23.1.8-c"
+toolchain = "clang-23.1.8"
+sources = ["hello.c"]
+build = [
+  ["clang", "-O2", "-o", "unstripped", "hello.c"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["clang"]
+
+[[case]]
+name = "clang-20.1.8-cpp"
+toolchain = "clang-20.1.8"
+sources = ["hello.cpp"]
+build = [
+  ["clang++", "-O2", "-o", "unstripped", "hello.cpp"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["clang"]
+
+[[case]]
+name = "clang-20.1.8-decoy"
+toolchain = "clang-20.1.8"
+sources = ["decoy.c"]
+build = [
+  ["clang", "-O2", "-o", "unstripped", "decoy.c"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["clang"]
+
+# Rust
+
+[[case]]
+name = "rustc-1.97.1"
+toolchain = "rustc-1.97.1"
+sources = ["hello.rs"]
+build = [
+  ["rustc", "-C", "opt-level=2", "-o", "unstripped", "hello.rs"],
+  ["rustc", "-C", "opt-level=2", "-C", "strip=symbols", "-o", "stripped", "hello.rs"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["rustc"]
+
+[[case]]
+name = "rustc-1.101.0"
+toolchain = "rustc-1.101.0"
+sources = ["hello.rs"]
+build = [
+  ["rustc", "-C", "opt-level=2", "-o", "unstripped", "hello.rs"],
+  ["rustc", "-C", "opt-level=2", "-C", "strip=symbols", "-o", "stripped", "hello.rs"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["rustc"]
+
+# Go
+
+[[case]]
+name = "go-1.23.12"
+toolchain = "go-1.23.12"
+sources = ["hello.go"]
+build = [
+  ["env", "CGO_ENABLED=0", "go", "build", "-o", "unstripped", "hello.go"],
+  ["env", "CGO_ENABLED=0", "go", "build", "-ldflags=-s -w", "-o", "stripped", "hello.go"],
+  ["strip", "--strip-all", "-o", "strip-tool", "unstripped"],
+]
+binaries = ["unstripped", "stripped", "strip-tool"]
+compilers = ["go"]
+
+[[case]]
+name = "go-1.25.14"
+toolchain = "go-1.25.14"
+sources = ["hello.go"]
+build = [
+  ["env", "CGO_ENABLED=0", "go", "build", "-o", "unstripped", "hello.go"],
+  ["env", "CGO_ENABLED=0", "go", "build", "-ldflags=-s -w", "-o", "stripped", "hello.go"],
+  ["strip", "--strip-all", "-o", "strip-tool", "unstripped"],
+]
+binaries = ["unstripped", "stripped", "strip-tool"]
+compilers = ["go"]
+
+[[case]]
+name = "go-1.26.12"
+toolchain = "go-1.26.12"
+sources = ["hello.go"]
+build = [
+  ["env", "CGO_ENABLED=0", "go", "build", "-o", "unstripped", "hello.go"],
+  ["env", "CGO_ENABLED=0", "go", "build", "-ldflags=-s -w", "-o", "stripped", "hello.go"],
+  ["strip", "--strip-all", "-o", "strip-tool", "unstripped"],
+]
+binaries = ["unstripped", "stripped", "strip-tool"]
+compilers = ["go"]
+
+[[case]]
+name = "go-1.27.5"
+toolchain = "go-1.27.5"
+sources = ["hello.go"]
+build = [
+  ["env", "CGO_ENABLED=0", "go", "build", "-o", "unstripped", "hello.go"],
+  ["env", "CGO_ENABLED=0", "go", "build", "-ldflags=-s -w", "-o", "stripped", "hello.go"],
+  ["strip", "--strip-all", "-o", "strip-tool", "unstripped"],
+]
+binaries = ["unstripped", "stripped", "strip-tool"]
+compilers = ["go"]
+
+[[case]]
+name = "go-1.27.5-cgo"
+toolchain = "go-1.27.5"
+sources = ["cgo.go"]
+build = [
+  ["env", "CGO_ENABLED=1", "go", "build", "-o", "unstripped", "cgo.go"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["go"]
+
+# Configurations in which the answer is known to be wrong or missing.
+
+[[case]]
+name = "gcc-14.4.0-nocomment"
+toolchain = "gcc-14.4.0"
+sources = ["hello.c"]
+build = [
+  ["gcc", "-O2", "-o", "unstripped", "hello.c"],
+  ["objcopy", "-R", ".comment", "unstripped", "nocomment"],
+]
+binaries = ["nocomment"]
+compilers = ["gcc"]
+limit = { reports = [], reason = "The .comment section was removed, and no other mark of GCC is read." }
+
+[[case]]
+name = "clang-20.1.8-nocomment"
+toolchain = "clang-20.1.8"
+sources = ["hello.c"]
+build = [
+  ["clang", "-O2", "-o", "unstripped", "hello.c"],
+  ["objcopy", "-R", ".comment", "unstripped", "nocomment"],
+]
+binaries = ["nocomment"]
+compilers = ["clang"]
+limit = { reports = [], reason = "The .comment section was removed, and no other mark of Clang is read." }
+
+[[case]]
+name = "rustc-1.101.0-nocomment"
+toolchain = "rustc-1.101.0"
+sources = ["hello.rs"]
+build = [
+  ["rustc", "-C", "opt-level=2", "-o", "unstripped", "hello.rs"],
+  ["objcopy", "-R", ".comment", "unstripped", "nocomment"],
+]
+binaries = ["nocomment"]
+compilers = ["rustc"]
+limit = { reports = [], reason = "The .comment section was removed, and no other mark of rustc is read." }
+
+[[case]]
+name = "clang-20.1.8-fno-ident"
+toolchain = "clang-20.1.8"
+sources = ["hello.c"]
+build = [
+  ["clang", "-O2", "-fno-ident", "-o", "unstripped", "hello.c"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["clang"]
+limit = { reports = ["gcc"], reason = "Built with -fno-ident, so that only the mark of the GCC that built the C runtime start files is left." }
+
+[[case]]
+name = "clang-20.1.8-gcc-object"
+toolchain = "clang-20.1.8"
+sources = ["main_with_part.c", "part.c"]
+build = [
+  ["gcc", "-O2", "-c", "-o", "part.o", "part.c"],
+  ["clang", "-O2", "-o", "unstripped", "main_with_part.c", "part.o"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["clang", "gcc"]
+limit = { reports = ["clang"], reason = "An object of GCC linked by Clang: the mark of the GCC code cannot be told from that of the start files." }

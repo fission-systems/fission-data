@@ -24,6 +24,10 @@ Debian base.
 `cargo xtask compilerdb probe` measures what a pinned GCC or Clang does and
 records it in CompilerDB ([`docs/COMPILERDB.md`](../docs/COMPILERDB.md)).
 
+`cargo xtask capture-detection` builds the fixture programs of the detection
+rules with the pinned GCC, Clang, rustc and Go toolchains
+([`docs/DETECTION_RULES.md`](../docs/DETECTION_RULES.md)).
+
 `checksum_origin` says who states the SHA-256:
 
 | Value | Statement |

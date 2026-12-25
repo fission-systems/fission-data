@@ -1,0 +1,54 @@
+{
+  "schema": "fission-kb/detection-rules/1",
+  "rules": [
+    {
+      "id": "go-elf",
+      "target": { "compiler": "go" },
+      "binary_format": "elf",
+      "requires": [
+        { "section_string": { "section": ".go.buildinfo", "equals": " Go buildinf:" } },
+        { "section_string": { "section": ".go.buildinfo", "contains": "go1." } }
+      ],
+      "version": { "in_string_after": "go" }
+    },
+    {
+      "id": "rust-elf",
+      "target": { "compiler": "rustc" },
+      "binary_format": "elf",
+      "requires": [
+        { "section_string": { "section": ".comment", "contains": "rustc version " } }
+      ],
+      "excludes": [
+        { "section_string": { "section": ".go.buildinfo", "equals": " Go buildinf:" } }
+      ],
+      "version": { "in_string_after": "rustc version " }
+    },
+    {
+      "id": "clang-elf",
+      "target": { "compiler": "clang" },
+      "binary_format": "elf",
+      "requires": [
+        { "section_string": { "section": ".comment", "contains": "clang version " } }
+      ],
+      "excludes": [
+        { "section_string": { "section": ".go.buildinfo", "equals": " Go buildinf:" } },
+        { "section_string": { "section": ".comment", "contains": "rustc version " } }
+      ],
+      "version": { "in_string_after": "clang version " }
+    },
+    {
+      "id": "gcc-elf",
+      "target": { "compiler": "gcc" },
+      "binary_format": "elf",
+      "requires": [
+        { "section_string": { "section": ".comment", "contains": "GCC: (" } }
+      ],
+      "excludes": [
+        { "section_string": { "section": ".go.buildinfo", "equals": " Go buildinf:" } },
+        { "section_string": { "section": ".comment", "contains": "rustc version " } },
+        { "section_string": { "section": ".comment", "contains": "clang version " } }
+      ],
+      "version": { "in_string_after": ") " }
+    }
+  ]
+}

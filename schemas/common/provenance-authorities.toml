@@ -39,3 +39,11 @@ name = "fkb-compilerdb-probe"
 kind = "tool"
 roles = ["test"]
 scope = { languages = ["c"] }
+
+# The rule matrix of the detection fixtures (`cargo xtask build-detection`).
+[[authorities]]
+id = "fkb-detection-builder"
+name = "fkb-detection-builder"
+kind = "tool"
+roles = ["test"]
+scope = { languages = ["c", "cpp", "go", "rust"] }

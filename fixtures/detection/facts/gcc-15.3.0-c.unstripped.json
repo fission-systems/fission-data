@@ -1,0 +1,55 @@
+{
+  "binary": "unstripped",
+  "bytes": 15792,
+  "case": "gcc-15.3.0-c",
+  "commands": [
+    [
+      "gcc",
+      "-O2",
+      "-o",
+      "unstripped",
+      "hello.c"
+    ],
+    [
+      "strip",
+      "--strip-all",
+      "-o",
+      "stripped",
+      "unstripped"
+    ]
+  ],
+  "facts": {
+    "architecture": "x86_64",
+    "format": "elf",
+    "linker_version": null,
+    "required_versions": [
+      "GLIBC_2.2.5",
+      "GLIBC_2.34"
+    ],
+    "rich_header": null,
+    "sections": [
+      {
+        "name": ".comment",
+        "strings": [
+          "GCC: (GNU) 15.3.0"
+        ]
+      }
+    ]
+  },
+  "image": "docker.io/library/gcc@sha256:d7ba5f5bf309d1cc95c1b9513ed347af37cc999388ec0834e323a3390d27a356",
+  "needles_sha256": "442cd10c25a2d5956ac36a87857696f4763837c347b2779c7577be12de11b44d",
+  "platform": "linux/amd64",
+  "schema": "fission-data/detection-fixture/1",
+  "sha256": "55671b985ca5dab4ac516860f1b714699c06565d9b550e0823291a9b588cfe2b",
+  "sources": {
+    "hello.c": "6c9c15584f97616d4faf43700652c537ec4167ab31406b97d576bba9fa71e98f"
+  },
+  "toolchains": [
+    {
+      "archives": [],
+      "family": "gcc",
+      "id": "gcc-15.3.0",
+      "version": "15.3.0"
+    }
+  ]
+}

@@ -1,0 +1,67 @@
+{
+  "binary": "stripped",
+  "bytes": 1511584,
+  "case": "go-1.27.5",
+  "commands": [
+    [
+      "env",
+      "CGO_ENABLED=0",
+      "go",
+      "build",
+      "-o",
+      "unstripped",
+      "hello.go"
+    ],
+    [
+      "env",
+      "CGO_ENABLED=0",
+      "go",
+      "build",
+      "-ldflags=-s -w",
+      "-o",
+      "stripped",
+      "hello.go"
+    ],
+    [
+      "strip",
+      "--strip-all",
+      "-o",
+      "strip-tool",
+      "unstripped"
+    ]
+  ],
+  "facts": {
+    "architecture": "x86_64",
+    "format": "elf",
+    "linker_version": null,
+    "required_versions": [],
+    "rich_header": null,
+    "sections": [
+      {
+        "name": ".go.buildinfo",
+        "strings": [
+          " Go buildinf:",
+          "go1.27.5"
+        ]
+      }
+    ]
+  },
+  "image": "docker.io/library/gcc@sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b",
+  "needles_sha256": "442cd10c25a2d5956ac36a87857696f4763837c347b2779c7577be12de11b44d",
+  "platform": "linux/amd64",
+  "schema": "fission-data/detection-fixture/1",
+  "sha256": "2b951b33663a93608ea35ff73362623debbc004fad4d9a0f4ba2fd87234e879f",
+  "sources": {
+    "hello.go": "b78fe934aa1cd881fa3032ae34a3c93bdae9ff18b2b551b01f0ea0fc3c958472"
+  },
+  "toolchains": [
+    {
+      "archives": [
+        "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+      ],
+      "family": "go",
+      "id": "go-1.27.5",
+      "version": "1.27.5"
+    }
+  ]
+}

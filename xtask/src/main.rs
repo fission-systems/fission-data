@@ -10,6 +10,7 @@ use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
 use fission_data::compilerdb::{dataset, probe};
 use fission_data::container::Docker;
+use fission_data::detection::{capture, dataset as detection_dataset};
 use fission_data::error::Result;
 use fission_data::kb::{generation, scale, zlib};
 use fission_data::semantic_commands::{self, Citation, Line, ReviewRequest};
@@ -50,6 +51,39 @@ enum Command {
     /// Probe the pinned toolchains and build the CompilerDB dataset.
     #[command(subcommand)]
     Compilerdb(CompilerdbCommand),
+    /// Build the binaries of fixtures/detection/cases.toml in the pinned
+    /// containers and record their facts (needs Docker and downloads).
+    CaptureDetection(CaptureDetectionArgs),
+    /// Run the detection rules against the fixtures and build the records
+    /// and the image that fission-kb embeds.
+    BuildDetection(BuildDetectionArgs),
+}
+
+#[derive(clap::Args)]
+struct BuildDetectionArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Directory the files are written below, at their repository paths
+    /// [default: the repository root].
+    #[arg(long, value_name = "DIR", conflicts_with = "check")]
+    out_root: Option<PathBuf>,
+    /// Compare with the committed files without writing anything.
+    #[arg(long)]
+    check: bool,
+}
+
+#[derive(clap::Args)]
+struct CaptureDetectionArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Name of a case; may be repeated [default: every case].
+    #[arg(long, value_name = "NAME")]
+    case: Vec<String>,
+    /// Compare with the committed fixtures without writing anything.
+    #[arg(long)]
+    check: bool,
 }
 
 #[derive(Subcommand)]
@@ -459,6 +493,32 @@ fn run_compilerdb(command: CompilerdbCommand) -> Result<()> {
     }
 }
 
+fn run_capture_detection(args: CaptureDetectionArgs) -> Result<()> {
+    let request = capture::Request {
+        cases: args.case,
+        check: args.check,
+    };
+    capture::run(&repository(args.root), &request, &mut |line| {
+        println!("{line}");
+    })
+}
+
+fn run_build_detection(args: BuildDetectionArgs) -> Result<bool> {
+    let root = repository(args.root);
+    if !args.check {
+        let out_root = args
+            .out_root
+            .map_or_else(|| root.clone(), |out| resolve(&out));
+        println!("{}", detection_dataset::write(&root, &out_root)?);
+        return Ok(true);
+    }
+    let differences = detection_dataset::check(&root)?;
+    for difference in &differences {
+        eprintln!("error: {difference}");
+    }
+    Ok(differences.is_empty())
+}
+
 /// Reports the failure of a builder.
 fn exit(result: Result<()>) -> ExitCode {
     match result {
@@ -519,5 +579,7 @@ fn main() -> ExitCode {
         Command::CompileNative(args) => exit(run_compile_native(args)),
         Command::BuildFunctiondb(args) => exit(run_build_functiondb(args)),
         Command::Compilerdb(command) => exit(run_compilerdb(command)),
+        Command::CaptureDetection(args) => exit(run_capture_detection(args)),
+        Command::BuildDetection(args) => exit_status(run_build_detection(args)),
     }
 }

@@ -43,13 +43,15 @@ milestones; nothing from FKB v2 is released before `fkb-1.0.0`.
 | C++, Rust and Go Knowledge Packs (Phases 2–4) | no | no | no | no |
 | Single `fkb-*` packaging and release pipeline (Phase 5) | no | no | no | no |
 
-`datasets/fkb/` is checked by the Rust tests (`rust/fission-data/tests/kb/` and
-`rust/fission-kb/tests/`). `cargo xtask validate` covers
-the v1 `databases/` tree, the toolchains that every dataset names and the
-CompilerDB dataset against its observations, and the reproducibility workflow
-rebuilds only v1 from source; the FKB v2 rebuild test
-re-packages the committed v1 datasets and raw fixtures (see
-`docs/PHASE1_ZLIB.md`).
+`cargo xtask validate` covers the v1 `databases/` tree, the toolchains that
+every dataset names and `datasets/fkb/`: each dataset and generation against
+its rules (digests, FPK2 equal to JSONL, envelope schema, references and
+recomputed trust) and against what the builders write from the committed
+inputs, so hand-edited records are rejected. The reproducibility workflow
+rebuilds only v1 from source; the FKB v2 rebuild re-packages the committed v1
+datasets and raw fixtures (see `docs/PHASE1_ZLIB.md`). `datasets/fkb/` is also
+checked by the Rust tests (`rust/fission-data/tests/kb/` and
+`rust/fission-kb/tests/`).
 
 ## Legacy FID
 

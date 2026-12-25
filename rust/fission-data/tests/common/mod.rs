@@ -3,6 +3,7 @@
 //! Each test binary uses its own part of this module.
 #![allow(dead_code)]
 
+pub mod forge;
 pub mod semantic;
 
 use std::fs;
@@ -78,11 +79,9 @@ impl Repo {
         }
         copy_tree(&source.join("toolchains"), &repo.path("toolchains"));
         copy_toolchain_declarations(&source.join("datasets"), &repo.path("datasets"));
-        // The CompilerDB dataset is rebuilt from its observations.
-        for directory in ["fixtures/compilerdb", "datasets/fkb/compilerdb"] {
-            if source.join(directory).exists() {
-                copy_tree(&source.join(directory), &repo.path(directory));
-            }
+        // The FKB datasets are checked and rebuilt from their inputs.
+        for directory in ["fixtures/compilerdb", "fixtures/phase1", "datasets/fkb"] {
+            copy_tree(&source.join(directory), &repo.path(directory));
         }
         repo
     }

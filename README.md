@@ -115,7 +115,7 @@ Validation and the FKB v2 builders need the Rust toolchain pinned in
 (standard library only; no third-party packages).
 
 ```sh
-cargo xtask validate                   # catalogs, native datasets, FPK digests, schemas, toolchain pins, CompilerDB
+cargo xtask validate                   # catalogs, native datasets, FPK digests, schemas, toolchain pins, FKB datasets
 cargo xtask validate --release         # also enforces policy and license texts in NOTICE
 cargo xtask validate --inputs upstream/inputs        # also checks SemanticDB citations
 cargo test --locked --all-features     # reader, validator and their tests
@@ -123,8 +123,12 @@ python3 tools/schema_check.py          # catalog TOML vs public JSON Schemas
 python3 -m unittest discover -s tests -v
 ```
 
-The Rust tests also cover the FKB v2 datasets under `datasets/fkb/`, which
-`cargo xtask build-zlib` and `cargo xtask build-generation` rebuild (see
+`cargo xtask validate` also checks every FKB v2 dataset and generation under
+`datasets/fkb/`: digests, FPK2 tables against the JSONL files, the record
+envelope, references and recomputed trust. The directory must be exactly what
+the builders (`cargo xtask build-zlib`, `build-generation` and
+`compilerdb build`) write from the committed inputs, so a record edited by hand
+is rejected even when all its digests are consistent (see
 [`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)). The Rust reader is checked
 against the same committed tables:
 

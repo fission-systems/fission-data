@@ -20,7 +20,7 @@ use crate::compilerdb::dataset;
 use crate::error::{Error, Kind, Result};
 use crate::fpk::{self, sha256_hex};
 use crate::json::{self, canonical};
-use crate::kb::generation::Validators;
+use crate::kb::committed;
 use crate::pattern;
 use crate::policy::check_review;
 use crate::repr::repr_str;
@@ -1627,28 +1627,13 @@ impl Validator<'_> {
         Ok(())
     }
 
-    /// That the CompilerDB dataset passes the shard checks and is the rebuild
-    /// of the committed observations.
-    fn compilerdb(&mut self) -> Result<()> {
-        let manifest = format!("{}/dataset.json", dataset::DATASET_ROOT);
-        self.enter(manifest.as_str());
-        if !self.root.join(&manifest).exists() {
-            self.error(format!("missing {manifest}"));
-            return Ok(());
-        }
-        let shard = Validators::load(self.root)?.load_shard(&self.root.join(dataset::DATASET_ROOT));
-        match shard.and_then(|_| dataset::check(self.root)) {
-            Ok(differences) => {
-                for difference in differences {
-                    self.error(difference);
-                }
-            }
-            // A broken record or observation is reported, and the other
-            // checks still run.
-            Err(error) if error.kind == Kind::Os || error.is_value() => {
-                self.error(format!("{}: {error}", dataset::DATASET_ROOT));
-            }
-            Err(error) => return Err(error),
+    /// That the FKB datasets and generations keep their rules and are what the
+    /// builders write.
+    fn knowledge_base(&mut self) -> Result<()> {
+        self.enter(committed::DATASETS_ROOT);
+        let errors = committed::check(self.root)?;
+        for error in errors {
+            self.error(error);
         }
         Ok(())
     }
@@ -1657,8 +1642,8 @@ impl Validator<'_> {
         let licenses = self.licenses()?;
         let provenance = self.provenance(&licenses)?;
         self.sources(&provenance)?;
+        self.knowledge_base()?;
         self.toolchains()?;
-        self.compilerdb()?;
         // The catalog builders look provenance records up by name.
         let named = by_name(&provenance);
         let functions = self.functions(&provenance, &named)?;
@@ -1752,13 +1737,19 @@ fn summary(root: &Path, options: &Options) -> Result<Vec<String>> {
         domains.at("compiler")?.at("record_count")?,
         manifest.at("toolchains")?.length()?
     ));
+    let (datasets, generations) = committed::inventory(root)?;
+    lines.push(format!(
+        "ok: FKB: {datasets} datasets and {generations} generation under {}, \
+         equal to what the builders write",
+        committed::DATASETS_ROOT
+    ));
     if options.release {
         lines.push("ok: all datasets cleared for redistribution".to_owned());
     }
     Ok(lines)
 }
 
-fn describe(context: &str, error: &Error) -> String {
+pub(crate) fn describe(context: &str, error: &Error) -> String {
     match error.kind {
         Kind::Key => format!("{context}: missing key {error}"),
         _ => format!("{context}: {error}"),

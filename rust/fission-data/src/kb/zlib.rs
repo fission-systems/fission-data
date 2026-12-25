@@ -18,8 +18,8 @@ use crate::kb::fpk2::pack_fpk2;
 use crate::kb::generation::Validators;
 use crate::kb::identity::{self, Plan, SymbolName};
 use crate::kb::provenance::{
-    make_attestation, make_evidence, verify_attestations, verify_record_provenance, Approval,
-    Verification,
+    make_attestation, make_evidence, verify_attestations, verify_evidence,
+    verify_record_provenance, Approval, Verification,
 };
 use crate::kb::references::{
     normalize_references, validate_legacy_aliases, validate_reference_closure, KnownIds,
@@ -35,6 +35,8 @@ pub const VARIANTS: [&str; 3] = ["O0", "O2", "Os"];
 pub const DEFAULT_VARIANT: &str = "O2";
 /// The directory of the committed variants, below the repository root.
 pub const VERSION_ROOT: &str = "datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0";
+/// The id of the generation of the committed variants.
+pub const GENERATION_ID: &str = "phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0";
 /// The row block size of the committed tables.
 pub const BLOCK_TARGET: u32 = 4096;
 
@@ -103,8 +105,8 @@ pub fn dataset_id(variant: &str) -> String {
 /// its records.
 #[derive(Debug, Default)]
 pub struct Sealer {
-    evidence: Vec<Value>,
-    evidence_ids: BTreeSet<String>,
+    /// The evidence by id.
+    evidence: BTreeMap<String, Value>,
     attestations: BTreeMap<String, Value>,
     base_evidence_refs: Vec<String>,
     /// The tool authority that attests, instead of the zlib builders.
@@ -118,6 +120,7 @@ impl Sealer {
     pub fn with_evidence(records: impl IntoIterator<Item = Value>) -> Result<Self> {
         let mut sealer = Self::default();
         for record in records {
+            verify_evidence(&record)?;
             sealer.insert_evidence(record)?;
         }
         Ok(sealer)
@@ -139,9 +142,7 @@ impl Sealer {
 
     fn insert_evidence(&mut self, record: Value) -> Result<String> {
         let id = text_at(&record, "id")?.to_owned();
-        if self.evidence_ids.insert(id.clone()) {
-            self.evidence.push(record);
-        }
+        self.evidence.entry(id.clone()).or_insert(record);
         Ok(id)
     }
 
@@ -158,7 +159,7 @@ impl Sealer {
     /// Evidence and attestations by id, the rows of the provenance table.
     pub(crate) fn provenance_rows(&self) -> Result<Vec<Value>> {
         let mut rows = BTreeMap::new();
-        for row in self.evidence.iter().chain(self.attestations.values()) {
+        for row in self.evidence.values().chain(self.attestations.values()) {
             rows.insert(text_at(row, "id")?.to_owned(), row.clone());
         }
         Ok(rows.into_values().collect())
@@ -215,7 +216,13 @@ impl Sealer {
         record
             .as_map_mut()?
             .insert("evidence_refs".to_owned(), strings(&refs));
-        let (origin, derived) = verify_record_provenance(&record, &self.evidence)?;
+        // Only the cited evidence, so that sealing a dataset is not quadratic.
+        let cited: Vec<Value> = refs
+            .iter()
+            .filter_map(|id| self.evidence.get(id))
+            .cloned()
+            .collect();
+        let (origin, derived) = verify_record_provenance(&record, &cited)?;
         if origin != "source_verified" {
             return Err(invalid(format!(
                 "record origin must be source_verified, got {origin}"
@@ -260,7 +267,7 @@ impl Sealer {
         let verified = verify_attestations(
             &active,
             &Verification {
-                evidence_records: &self.evidence,
+                evidence_records: &cited,
                 claim_sha256s: std::slice::from_ref(&claim),
                 rulesets: &rulesets,
                 claim_authors: None,
@@ -1524,7 +1531,7 @@ impl<'a> Builder<'a> {
 
         let all_records = by_entity(self.records.values().flatten())?;
         let known = KnownIds {
-            evidence: self.sealer.evidence_ids.clone(),
+            evidence: self.sealer.evidence.keys().cloned().collect(),
             attestations: self.sealer.attestations.keys().cloned().collect(),
             ..KnownIds::default()
         };

@@ -75,9 +75,11 @@ compatibility table), the catalogs, evidence, schemas, reports and licence
 texts.
 
 **Maintainer choice: provenance records.** Default: as above. An installed
-release names the evidence behind a claim but cannot show it. Alternative: the
-image holds the records too, which makes it larger and needs them in the
-generation's entity index.
+release names the evidence behind a claim but cannot show it, so it does not
+meet consumer operation 6 of design section 9, which resolves the evidence and
+attestations that a record references. With this default that requirement has
+to change. Alternative: the image holds the records too, which makes it larger
+and needs them in the generation's entity index.
 
 **Maintainer choice: legacy FPK1 tables.** Default: the FKB archives carry no
 `signatures/functions`, `types` or `semantics` tree. `functiondb-1`, with the
@@ -194,7 +196,8 @@ is open to memory exhaustion (RUSTSEC-2026-0344), and 0.9.1 needs Rust 1.87,
 above the minimum of 1.85 that this workspace declares.
 
 Installation order. A failure at any step leaves the active generation as it
-is.
+is, with one exception: after the rename of step 7 the directory is flushed,
+and if that fails an error is reported although the switch has happened.
 
 1. The SHA-256 of the archive equals the expected digest. The installer copies
    the archive into a staging directory, checks the digest of the copy and
@@ -221,8 +224,9 @@ the equivalence check, before publication. At one million functions `Deep` took
 **Checks that are not defined.** Design section 9 asks for a
 reference-integrity quick check and a pack version check before activation.
 Nothing says what the first reads in an image opened with a pinned root, or
-which pack versions an installer accepts; only the shape of a pack version is
-checked. Gate 7 (design section 13) names both, so it cannot be passed yet.
+which pack versions an installer accepts; the installer checks only that each
+pack is of a known language and that its version is not empty. Gate 7 (design
+section 13) names both, so it cannot be passed yet.
 **Maintainer choice.** Default: define both before 1.0.0. Alternative: take
 them out of gate 7, which is a gate change and needs explicit approval.
 
@@ -270,13 +274,13 @@ than the active one and the one that rollback would return to. Alternative:
   level 22 and `--long` can exceed it.
 - A tar file of regular files only: no directory, link or device entries, and
   no PAX or GNU long-name headers. Only zeros follow its end.
-- Member paths of ASCII letters, digits, `.`, `_`, `-` and `/`, without `.` or
-  `..` components, Windows device names or a trailing dot, and no two that
-  differ only in case.
+- Member paths of ASCII letters, digits, `.`, `_`, `-` and `/`, without empty,
+  `.` or `..` components, Windows device names or a trailing dot, and no two
+  that differ only in case.
 - Exactly the members of section 1, within the size limits.
 
-The release workflow installs every runtime archive with this installer before
-publication.
+The workflow of section 6 has to install every runtime archive with this
+installer before publication.
 
 **Maintainer choice: window limit.** Default: 64 MiB, which bounds what
 decoding holds whatever an archive says. Alternative: 128 MiB, which admits

@@ -23,6 +23,7 @@ pub mod fpk;
 pub mod functiondb;
 pub mod json;
 pub mod kb;
+pub mod measure;
 mod pattern;
 pub mod policy;
 mod repr;

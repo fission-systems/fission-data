@@ -14,7 +14,7 @@ worst case: almost no two functions share a mask.
 ### Hashes per lookup on real code
 
 3,000 functions of the 159 static libraries, looked up among all of them
-(`benchmarks/relocation_masks.py`):
+(`cargo xtask measure relocation-masks`):
 
 | Functions | Mean `M_n` | Hashes before | Hashes now |
 |---:|---:|---:|---:|

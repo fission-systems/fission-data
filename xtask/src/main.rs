@@ -12,6 +12,7 @@ use fission_data::compilerdb::{dataset, probe};
 use fission_data::container::{Docker, Toolchain};
 use fission_data::error::Result;
 use fission_data::kb::{generation, scale, zlib};
+use fission_data::measure;
 use fission_data::semantic_commands::{self, Citation, Line, ReviewRequest};
 use fission_data::sources::{self, fetch_sources};
 use fission_data::{catalog, compile, functiondb, typedb, validate, Options};
@@ -50,9 +51,55 @@ enum Command {
     /// Build the TypeDB datasets: compile in the toolchain container and read
     /// the DWARF of the objects. The FunctionDB datasets must be built first.
     BuildTypedb(BuildNativeArgs),
+    /// Measure identification by bytes over x86-64 static libraries.
+    #[command(subcommand)]
+    Measure(MeasureCommand),
     /// Probe the pinned toolchains and build the CompilerDB dataset.
     #[command(subcommand)]
     Compilerdb(CompilerdbCommand),
+}
+
+#[derive(Subcommand)]
+enum MeasureCommand {
+    /// Report the relocation masks and lookup hashes of growing subsets of
+    /// the archives, as JSON.
+    RelocationMasks(RelocationMasksArgs),
+    /// Count functions of other libraries that the implementations of a
+    /// knowledge base match by bytes, under limits on identifying code.
+    IdentificationCollisions(IdentificationCollisionsArgs),
+}
+
+#[derive(clap::Args)]
+struct RelocationMasksArgs {
+    /// Searched for *.a files.
+    #[arg(long, value_name = "DIR")]
+    directory: PathBuf,
+    /// Order in which the archives are added.
+    #[arg(long, default_value_t = 1, allow_negative_numbers = true)]
+    seed: i64,
+    /// Corpus sizes to report, besides the whole corpus.
+    #[arg(
+        long,
+        value_name = "N",
+        num_args = 0..,
+        default_values_t = [10_000, 20_000, 50_000, 100_000, 200_000],
+        allow_negative_numbers = true,
+    )]
+    steps: Vec<i64>,
+}
+
+#[derive(clap::Args)]
+struct IdentificationCollisionsArgs {
+    /// Directory of a generation, with generation-entities.jsonl.
+    #[arg(long, value_name = "DIR")]
+    generation: PathBuf,
+    /// Searched for *.a files; may be repeated. They must hold none of the
+    /// knowledge base's own libraries.
+    #[arg(long, value_name = "DIR", required = true)]
+    archives: Vec<PathBuf>,
+    /// File name of an archive to skip; may be repeated.
+    #[arg(long, value_name = "NAME")]
+    exclude: Vec<String>,
 }
 
 #[derive(Subcommand)]
@@ -470,6 +517,21 @@ fn run_compilerdb(command: CompilerdbCommand) -> Result<()> {
     }
 }
 
+fn run_measure(command: MeasureCommand) -> Result<()> {
+    match command {
+        MeasureCommand::RelocationMasks(args) => {
+            let report = measure::relocation_masks(&args.directory, args.seed, &args.steps)?;
+            println!("{report}");
+        }
+        MeasureCommand::IdentificationCollisions(args) => {
+            for line in measure::collisions(&args.generation, &args.archives, &args.exclude)? {
+                println!("{line}");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Reports the failure of a builder.
 fn exit(result: Result<()>) -> ExitCode {
     match result {
@@ -534,6 +596,7 @@ fn main() -> ExitCode {
         Command::BuildTypedb(args) => {
             exit(run_build_native(args, compile::type_plan, typedb::build))
         }
+        Command::Measure(command) => exit(run_measure(command)),
         Command::Compilerdb(command) => exit(run_compilerdb(command)),
     }
 }

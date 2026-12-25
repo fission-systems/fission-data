@@ -22,9 +22,12 @@ jobs:
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
       - name: Fetch and verify pinned source archives
         run: cargo xtask fetch-sources --dest upstream/inputs
+      # The committed datasets are removed before they are rebuilt, so that a
+      # file the builder no longer writes shows as a difference.
       - name: Rebuild native FunctionDB and verify byte-identical outputs
         run: |
           set -euo pipefail
+          rm -rf databases/functions
           cargo xtask build-functiondb --inputs upstream/inputs
           cargo xtask generate-catalog
           git diff --exit-code -- databases/functions catalog/functions.toml
@@ -41,6 +44,7 @@ jobs:
       - name: Rebuild native TypeDB and verify byte-identical outputs
         run: |
           set -euo pipefail
+          rm -rf databases/types
           cargo xtask build-typedb --inputs upstream/inputs
           cargo xtask generate-catalog
           git diff --exit-code -- databases/types catalog/types.toml

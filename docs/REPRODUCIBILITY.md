@@ -16,7 +16,9 @@ is rebuilt byte for byte:
 
 `.github/workflows/reproducibility.yml` runs these steps on branch push, pull
 request, manual dispatch and a weekly schedule, and fails if `git diff` shows
-any change. It is also a reusable workflow: `release.yml` calls it as a
+any change. It removes the FunctionDB and TypeDB files before it rebuilds them,
+so a file that a builder no longer writes is such a change. It is also a
+reusable workflow: `release.yml` calls it as a
 dependency of the release job, so an archive can only be published after the
 same commit's rebuild succeeds. `validate --release` also requires the full
 text of every used license in `NOTICE`, the only license-bearing archive member

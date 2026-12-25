@@ -22,8 +22,10 @@
 //!
 //! The digests are only as good as their source: an image opened with a root
 //! is authenticated against that root, not against a publisher. A consumer
-//! that pins releases should compare [`Release::archive_sha256`] or
-//! [`Release::root_sha256`] with its own pin.
+//! that pins releases has to compare [`Release::root_sha256`] with its pinned
+//! image root, because verification checks that one against the image.
+//! [`Release::archive_sha256`] alone proves nothing: the store keeps no
+//! archive, so it only reads back what it recorded.
 //!
 //! ```no_run
 //! # fn main() -> Result<(), fission_kb::install::InstallError> {

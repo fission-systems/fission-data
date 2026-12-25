@@ -118,18 +118,25 @@ install leaves the active release as it was.
   without switching. `status` is cheap and does not read the image.
 - Open `Release::image` with `Release::root_sha256` as the expected root. That
   authenticates the image against the installed release, not against a
-  publisher: a consumer that pins releases should also compare
-  `Release::archive_sha256` with its pin.
+  publisher: a consumer that pins releases has to compare
+  `Release::root_sha256` with its pinned image root, because verification checks
+  that one against the image. `Release::archive_sha256` alone proves nothing:
+  the store keeps no archive, so it only reads back what it recorded, and
+  whoever can write the data root can put another release under it.
 - A damaged release is reported (`InstallError::Corrupt`) and never replaced.
   To repair it, delete its directory and install it again.
+- A `current.json` that cannot be read stops install, verification, activation
+  and rollback. Delete it and install the active archive again; which release
+  to roll back to is then forgotten.
 - Old releases are not removed.
 
 **The decoder** is libzstd, the reference implementation, through the `zstd`
-crate. `zstd-sys` builds it from the C sources it ships. The crate's default
-features are off, which leaves out the dictionary builder and the formats older
-than zstd 0.8; another dependency of a consumer can turn them on, so the
-installer itself accepts only the standard format. An archive does not decide
-how much memory decoding takes:
+crate. `zstd-sys` builds it from the C sources it ships, unless the build asks
+for the system's libzstd (`ZSTD_SYS_USE_PKG_CONFIG` or the `pkg-config`
+feature). The crate's default features are off, which leaves out the dictionary
+builder and the formats older than zstd 0.8; another dependency of a consumer
+can turn them on, so the installer itself accepts only the standard format. An
+archive does not decide how much memory decoding takes:
 
 - the window that a frame header asks for is limited to 64 MiB, set explicitly,
   and a frame that asks for more is refused before the window is allocated;

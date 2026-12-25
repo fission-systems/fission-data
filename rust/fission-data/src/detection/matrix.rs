@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use fission_kb::detection::{RuleMatch, RuleSet, RuleTarget};
+use fission_kb::detection::{BinaryFormat, RuleMatch, RuleSet, RuleTarget};
 
 use crate::detection::fixtures::Fixture;
 use crate::error::{Error, Result};
@@ -26,10 +26,13 @@ pub struct RuleCount {
     pub id: String,
     /// The compiler family or library it reports.
     pub name: String,
+    /// Whether it reports a library, not a compiler.
+    pub library: bool,
+    pub format: BinaryFormat,
     /// The fixtures of its format whose truth it names.
     pub positives: Vec<String>,
-    /// How many fixtures it must not hold for.
-    pub negatives: usize,
+    /// The fixtures of its format that it must not hold for.
+    pub negatives: Vec<String>,
     /// Fixtures it holds for although it must not, all of them known limits.
     pub false_positives: Vec<String>,
     /// Positives it does not hold for, all of them known limits.
@@ -60,7 +63,9 @@ pub struct Matrix {
     pub outcomes: Vec<Outcome>,
 }
 
-fn listed(names: &BTreeSet<String>) -> String {
+/// The names, for a message or a report.
+#[must_use]
+pub fn listed(names: &BTreeSet<String>) -> String {
     if names.is_empty() {
         "nothing".to_owned()
     } else {
@@ -71,7 +76,13 @@ fn listed(names: &BTreeSet<String>) -> String {
 /// The version a true answer has to state.
 fn expected_version(fixture: &Fixture<'_>, target: &RuleTarget) -> Option<Result<String>> {
     match target {
-        RuleTarget::Library(name) => fixture.case.libraries.get(name).cloned().map(Ok),
+        RuleTarget::Library(name) => fixture
+            .case
+            .libraries
+            .get(name)
+            .filter(|version| !version.is_empty())
+            .cloned()
+            .map(Ok),
         _ if !fixture.case.versions => None,
         _ => {
             let family = target_name(target);
@@ -183,26 +194,30 @@ pub fn run(rules: &RuleSet, fixtures: &[Fixture<'_>]) -> Result<Matrix> {
             let name = target_name(rule.target()).to_owned();
             let mut count = RuleCount {
                 id: rule.id().to_owned(),
+                library: matches!(rule.target(), RuleTarget::Library(_)),
+                format: rule.binary_format(),
                 positives: Vec::new(),
-                negatives: 0,
+                negatives: Vec::new(),
                 false_positives: Vec::new(),
                 misses: Vec::new(),
                 name,
             };
-            for outcome in &outcomes {
-                let positive = outcome.truth.contains(&count.name)
-                    && formats.get(outcome.fixture.as_str()) == Some(&rule.binary_format());
+            // A rule never holds for a binary of another format, so only
+            // those of its own say something about it.
+            for outcome in outcomes.iter().filter(|outcome| {
+                formats.get(outcome.fixture.as_str()) == Some(&rule.binary_format())
+            }) {
                 let held = outcome
                     .matches
                     .iter()
                     .any(|matched| matched.rule_id == count.id);
-                if positive {
+                if outcome.truth.contains(&count.name) {
                     count.positives.push(outcome.fixture.clone());
                     if !held {
                         count.misses.push(outcome.fixture.clone());
                     }
-                } else if !outcome.truth.contains(&count.name) {
-                    count.negatives += 1;
+                } else {
+                    count.negatives.push(outcome.fixture.clone());
                     if held {
                         count.false_positives.push(outcome.fixture.clone());
                     }

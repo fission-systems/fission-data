@@ -6,7 +6,7 @@ mod common;
 use std::collections::BTreeSet;
 
 use common::{assert_clean, assert_rejected, repository_root, Repo};
-use fission_data::detection::dataset::{self, DATASET_ROOT, IMAGE};
+use fission_data::detection::dataset::{self, DATASET_ROOT, IMAGE, REPORT};
 use fission_data::json::{indented, parse};
 use fission_data::value::Value;
 use fission_data::{validate, Options};
@@ -65,21 +65,149 @@ fn the_committed_outputs_are_the_rebuild_of_the_rules_and_the_fixtures() {
 fn every_rule_has_stripped_and_unstripped_positives_and_no_unknown_wrong_answer() {
     let built = dataset::build(&repository_root()).unwrap();
     let names: BTreeSet<&str> = built.rules.iter().map(|rule| rule.name.as_str()).collect();
-    for name in ["clang", "gcc", "go", "rustc"] {
+    for name in ["clang", "gcc", "glibc", "go", "mingw-w64", "rustc"] {
         assert!(names.contains(name), "no rule reports {name}");
     }
     for rule in &built.rules {
-        for binary in [".unstripped", ".stripped"] {
+        for binary in ["unstripped", "stripped"] {
             assert!(
                 rule.positives
                     .iter()
-                    .any(|fixture| fixture.ends_with(binary)),
+                    .any(|fixture| fixture.split('.').any(|part| part == binary)),
                 "{} has no {binary} positive",
                 rule.id
             );
         }
-        assert!(rule.negatives > 0, "{} has no negative", rule.id);
+        assert!(!rule.negatives.is_empty(), "{} has no negative", rule.id);
     }
+}
+
+#[test]
+fn every_rule_is_tried_against_every_other_toolchain_of_its_format() {
+    let built = dataset::build(&repository_root()).unwrap();
+    let toolchains = || built.rules.iter().filter(|rule| !rule.library);
+    for rule in toolchains() {
+        for other in toolchains() {
+            if other.format != rule.format || other.name == rule.name {
+                continue;
+            }
+            assert!(
+                other
+                    .positives
+                    .iter()
+                    .any(|fixture| rule.negatives.contains(fixture)),
+                "{} is not tried against {}",
+                rule.id,
+                other.name
+            );
+        }
+    }
+}
+
+/// A wrong answer is added to the case list only on purpose. These are all of
+/// them; every other rule holds for no binary that is not its own.
+#[test]
+fn the_false_positives_are_these_and_no_more() {
+    let built = dataset::build(&repository_root()).unwrap();
+    let wrong: BTreeSet<&str> = built
+        .rules
+        .iter()
+        .flat_map(|rule| rule.false_positives.iter().map(String::as_str))
+        .collect();
+    assert_eq!(
+        wrong,
+        BTreeSet::from([
+            "clang-20.1.8-fno-ident.stripped",
+            "clang-20.1.8-fno-ident.unstripped",
+            "mingw-12.0.0-gcc-decoy.stripped.exe",
+            "mingw-12.0.0-gcc-decoy.unstripped.exe",
+            "mingw-12.0.0-gcc-go-data.stripped.exe",
+            "mingw-12.0.0-gcc-go-data.unstripped.exe",
+        ])
+    );
+}
+
+#[test]
+fn the_report_lists_the_wrong_and_missing_answers_and_what_is_not_measured() {
+    let built = dataset::build(&repository_root()).unwrap();
+    let report = std::str::from_utf8(&built.files[REPORT]).unwrap();
+    let section = |title: &str| {
+        let from = report
+            .find(title)
+            .unwrap_or_else(|| panic!("no {title} in {report}"));
+        let rest = &report[from + title.len()..];
+        &rest[..rest.find("\n## ").unwrap_or(rest.len())]
+    };
+    assert!(section("## Matrix").contains("`mingw-pe`"));
+    let false_positives = section("## False positives");
+    for fixture in [
+        "clang-20.1.8-fno-ident",
+        "mingw-12.0.0-gcc-decoy",
+        "mingw-12.0.0-gcc-go-data",
+    ] {
+        assert!(
+            false_positives.contains(fixture),
+            "{fixture}: {false_positives}"
+        );
+    }
+    let false_negatives = section("## False negatives");
+    for fixture in [
+        "gcc-14.4.0-nocomment",
+        "gcc-14.4.0-static",
+        "mingw-12.0.0-gcc-decoy",
+        "mingw-12.0.0-gcc-freestanding",
+        "mingw-12.0.0-gcc-gc-sections",
+        "gcc-14.4.0-rust-path-data",
+        "rustc-1.72.1",
+        "rustc-1.101.0-staticlib-in-c",
+        "go-1.27.5-c-archive-in-c",
+    ] {
+        assert!(
+            false_negatives.contains(fixture),
+            "{fixture}: {false_negatives}"
+        );
+    }
+    assert!(section("## Not measured").contains("MSVC"));
+}
+
+#[test]
+fn the_glibc_record_names_no_version_and_its_rule_points_at_it() {
+    let built = dataset::build(&repository_root()).unwrap();
+    let rows = |file: &str| -> Vec<Value> {
+        std::str::from_utf8(&built.files[&format!("{DATASET_ROOT}/{file}")])
+            .unwrap()
+            .lines()
+            .map(|line| parse(line).unwrap())
+            .collect()
+    };
+    let libraries = rows("libraries.jsonl");
+    let [library] = libraries.as_slice() else {
+        panic!("{} library records", libraries.len());
+    };
+    assert_eq!(
+        library.at("entity_id").unwrap().as_str().unwrap(),
+        "library:native:glibc:any"
+    );
+    assert_eq!(
+        library.at("payload").unwrap(),
+        &Value::table([
+            ("name", Value::str("glibc")),
+            ("references", Value::List(Vec::new())),
+            ("version", Value::str("any"))
+        ])
+    );
+    let patterns = rows("patterns.jsonl");
+    let rule = patterns
+        .iter()
+        .find(|record| {
+            record.at("entity_id").unwrap().as_str().unwrap()
+                == "pattern:c:binary-detection:glibc-elf"
+        })
+        .expect("no record of the glibc rule");
+    assert_eq!(
+        rule.at("payload").unwrap().at("targets").unwrap(),
+        &Value::List(vec![Value::str("library:native:glibc:any")])
+    );
 }
 
 #[test]
@@ -155,8 +283,8 @@ fn a_known_limit_has_to_be_listed_and_to_hold() {
     repo.replace_after(
         CASES,
         "clang-20.1.8-fno-ident",
-        "limit = { reports = [\"gcc\"]",
-        "limit = { reports = [\"clang\"]",
+        "limit = { reports = [\"gcc\", \"glibc\"]",
+        "limit = { reports = [\"clang\", \"glibc\"]",
     );
     assert_refused(&repo, &["clang-20.1.8-fno-ident", "limit"]);
 
@@ -193,10 +321,12 @@ fn compiler_records_are_family_level_and_patterns_point_at_them() {
     }
     assert_eq!(
         families.iter().map(String::as_str).collect::<Vec<_>>(),
-        ["clang", "gcc", "go", "rustc"]
+        ["clang", "gcc", "go", "mingw-w64", "rustc"]
     );
+    let libraries = rows("libraries.jsonl");
     let ids: BTreeSet<&str> = compilers
         .iter()
+        .chain(&libraries)
         .map(|record| record.at("entity_id").unwrap().as_str().unwrap())
         .collect();
     let patterns = rows("patterns.jsonl");

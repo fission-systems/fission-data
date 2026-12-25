@@ -44,6 +44,28 @@ fn a_case_is_read_with_its_expectation() {
 }
 
 #[test]
+fn what_no_fixture_measures_is_read_from_the_case_list() {
+    let listed = format!("{GOOD}\n[[not_covered]]\nwhat = \"A.\"\nwhy = \"B.\"\n");
+    let entries = cases::not_covered(repo(&listed).root()).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        (entries[0].what.as_str(), entries[0].why.as_str()),
+        ("A.", "B.")
+    );
+
+    for broken in [
+        format!("{GOOD}\n[[not_covered]]\nwhat = \"A.\"\n"),
+        format!("{GOOD}\n[[not_covered]]\nwhat = \"A.\"\nwhy = \" \"\n"),
+        format!("{GOOD}\n[[not_covered]]\nwhat = \"A.\"\nwhy = \"B.\"\nnote = \"C\"\n"),
+    ] {
+        assert!(
+            cases::not_covered(repo(&broken).root()).is_err(),
+            "{broken}"
+        );
+    }
+}
+
+#[test]
 fn a_broken_case_list_is_refused() {
     let broken = [
         (GOOD.repeat(2), "twice"),

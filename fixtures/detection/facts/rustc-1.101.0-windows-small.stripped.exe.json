@@ -1,0 +1,96 @@
+{
+  "binary": "stripped.exe",
+  "bytes": 240128,
+  "case": "rustc-1.101.0-windows-small",
+  "commands": [
+    [
+      "env",
+      "SOURCE_DATE_EPOCH=0",
+      "rustc",
+      "-C",
+      "opt-level=z",
+      "-C",
+      "panic=abort",
+      "-C",
+      "lto=fat",
+      "-C",
+      "codegen-units=1",
+      "-C",
+      "strip=symbols",
+      "--target",
+      "x86_64-pc-windows-gnu",
+      "-C",
+      "linker=x86_64-w64-mingw32-gcc-win32",
+      "-o",
+      "stripped.exe",
+      "hello.rs"
+    ]
+  ],
+  "facts": {
+    "architecture": "x86_64",
+    "format": "pe",
+    "linker_version": {
+      "major": 2,
+      "minor": 44
+    },
+    "required_versions": [],
+    "rich_header": false,
+    "sections": [
+      {
+        "name": ".data",
+        "strings": []
+      },
+      {
+        "name": ".rdata",
+        "strings": [
+          "/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/alloc\\src\\io\\buffered\\bufwriter.rs",
+          "/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/alloc\\src\\raw_vec\\mod.rs",
+          "/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core\\src\\str\\mod.rs",
+          "/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core\\src\\wtf8.rs",
+          "/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core\\src\\fmt\\mod.rs",
+          "called `Option::unwrap()` on a `None` value/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core\\src\\panicking.rs",
+          "/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core\\src\\slice\\memchr.rs",
+          "user-provided comparison function does not correctly implement a total order/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core\\src\\slice\\sort\\shared\\smallsort.rs",
+          "Mingw-w64 runtime failure:"
+        ]
+      }
+    ]
+  },
+  "image": "docker.io/library/gcc@sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b",
+  "needles_sha256": "fd9ab7270b0fa3e45755eba9fda7a2c4f532b7c66a95abeaf024ba070b0f0484",
+  "platform": "linux/amd64",
+  "schema": "fission-data/detection-fixture/1",
+  "sha256": "acd0d78a95d4e4bec78cd63834d2d99321578169c935b2bb88b9b4da45b80a5b",
+  "sources": {
+    "hello.rs": "4dcbd40ad9668e8087e06695bd3df4bbd9a4aefda6261707586c380a89e5af76"
+  },
+  "toolchains": [
+    {
+      "archives": [
+        "e4b015cbd2cc8abd44ab79e97f813e9f6053069ef1cb3093829d2f25e1a6baed",
+        "6114df92459b012144a6cdefd7779549344a115cb145d55541a51cba7719b3b4",
+        "5ea6ae34ad54afa4a0c1a754777b1158672b4dba4e6f903f50c8e4d4616b306d"
+      ],
+      "family": "rustc",
+      "id": "rustc-1.101.0",
+      "version": "1.101.0"
+    },
+    {
+      "archives": [
+        "b53f4a091b16a0d0952b8e3bd6027931641386258f96b37db1f0c62c787221d3",
+        "8d2c64b886ab4a435a78ddc4cd3b510f149b65fbd6be8472e8f460627562718a",
+        "e32d24cfd1482394f16d9a84c1d0a9f5aa08ee826a79acc383c70cc8c23c4fe5",
+        "c898d96177574a8a7238564a1e799d8ddfed5a3d2ea005510305f9ad466a6f59",
+        "a4d7abc5c9c97380eeac348d3b94d522a04e80028bb825cd44df09d9ba90092f",
+        "73a27ee935bec4c81331c3e92c2399e11f161e75fe27898524dcf2bae77f97cb",
+        "cfa1773c2d0184819050138e587a81606d04a5f92e278b521b72b776d2c256c1",
+        "9d84ad232f7e63ac297287b273653b443a3cd7a0613c43a30b3de9f9e20b6425",
+        "97dce5d0d8aff1cade4786ad4ef5078345477a598829afcac2e7f2fbc5399990",
+        "0bf89cf7454cccb49cd2a46a6f7b33896f6ae3a1a2fe33e02c40be6155bbb385"
+      ],
+      "family": "mingw-w64",
+      "id": "mingw-w64-12.0.0-gcc-14.2.0",
+      "version": "12.0.0"
+    }
+  ]
+}

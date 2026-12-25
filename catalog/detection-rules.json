@@ -51,6 +51,49 @@
         { "section_string": { "section": ".rodata", "contains": "library/core/src/" } }
       ],
       "version": { "in_string_after": ") " }
+    },
+    {
+      "id": "go-pe",
+      "target": { "compiler": "go" },
+      "binary_format": "pe",
+      "requires": [
+        { "section_string": { "section": ".data", "equals": " Go buildinf:" } },
+        { "section_string": { "section": ".data", "contains": "go1." } }
+      ],
+      "version": { "in_string_after": "go" }
+    },
+    {
+      "id": "rust-pe",
+      "target": { "compiler": "rustc" },
+      "binary_format": "pe",
+      "requires": [
+        { "section_string": { "section": ".rdata", "contains": "/rustc/", "followed_by": { "hex_digits": 40, "then": "/" } } }
+      ],
+      "excludes": [
+        { "section_string": { "section": ".data", "equals": " Go buildinf:" } }
+      ]
+    },
+    {
+      "id": "mingw-pe",
+      "target": { "compiler": "mingw-w64" },
+      "binary_format": "pe",
+      "requires": [
+        { "section_string": { "section": ".rdata", "contains": "Mingw-w64 runtime failure:" } },
+        { "section_string": { "section": ".rdata", "contains": "GCC: (" } }
+      ],
+      "excludes": [
+        { "section_string": { "section": ".data", "equals": " Go buildinf:" } },
+        { "section_string": { "section": ".rdata", "contains": "/rustc/", "followed_by": { "hex_digits": 40, "then": "/" } } }
+      ]
+    },
+    {
+      "id": "glibc-elf",
+      "target": { "library": "glibc" },
+      "binary_format": "elf",
+      "requires": [
+        { "required_version": { "starts_with": "GLIBC_" } }
+      ],
+      "version": { "newest_required_after": "GLIBC_" }
     }
   ]
 }

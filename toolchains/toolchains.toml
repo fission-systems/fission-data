@@ -279,6 +279,12 @@ sha256 = "1c1e704ae80126b7de34f72ea2825f7fd01736dec20732faed47374b95282fba"
 bytes = 30108400
 checksum_origin = "publisher-manifest"
 
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-07-16/rust-std-1.97.1-x86_64-pc-windows-gnu.tar.xz"
+sha256 = "513ed4875d5a3726d02c5872034f0673593ae343ea62a70939213e894c274be3"
+bytes = 27028872
+checksum_origin = "publisher-manifest"
+
 [[toolchain.platform]]
 platform = "linux/arm64"
 target = "aarch64-unknown-linux-gnu"
@@ -394,6 +400,12 @@ checksum_origin = "publisher-manifest"
 url = "https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-x86_64-unknown-linux-gnu.tar.xz"
 sha256 = "6114df92459b012144a6cdefd7779549344a115cb145d55541a51cba7719b3b4"
 bytes = 31844388
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-x86_64-pc-windows-gnu.tar.xz"
+sha256 = "5ea6ae34ad54afa4a0c1a754777b1158672b4dba4e6f903f50c8e4d4616b306d"
+bytes = 28403580
 checksum_origin = "publisher-manifest"
 
 [[toolchain.platform]]

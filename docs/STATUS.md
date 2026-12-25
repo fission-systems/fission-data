@@ -37,7 +37,7 @@ milestones; nothing from FKB v2 is released before `fkb-1.0.0`.
 | Phase 1 zlib slices: nine domains plus compatibility table for `O0`/`O2`/`Os` | yes (`datasets/fkb/`, `docs/PHASE1_ZLIB.md`) | yes | no | no |
 | Compiler toolchain pins and held-out versions (`toolchains/`), checked by `cargo xtask validate` | yes (GCC, Clang, rustc, Go, mingw-w64; MSVC recorded as unpinnable) | no | no | no |
 | CompilerDB ABI and default-flag probes of pinned toolchains (`datasets/fkb/compilerdb/`, [`COMPILERDB.md`](COMPILERDB.md)) | yes (GCC 11.5.0 to 16.2.0 on x86_64 and aarch64, Clang 20.1.8 on x86_64; C only) | no | no | no |
-| Binary detection rules (GCC, Clang, Go and Rust on x86_64 ELF) with fixtures from pinned toolchains, embedded in `fission-kb` (`datasets/fkb/detection/`, [`DETECTION_RULES.md`](DETECTION_RULES.md)); attested by tests, not reviewed | yes | no | no | n/a |
+| Binary detection rules (GCC, Clang, Go, Rust and glibc on x86_64 ELF; Go, Rust and MinGW on x86_64 PE) with fixtures from pinned toolchains, embedded in `fission-kb` (`datasets/fkb/detection/`, [`DETECTION_RULES.md`](DETECTION_RULES.md)); attested by tests, not reviewed | yes | no | no | n/a |
 | Fission use of the detection rules | no (separate Fission change) | no | no | no |
 | Generation assembler and composite alias index | yes (`cargo xtask build-generation`, `generation.json`) | yes | no | no |
 | Rust reference reader and `KnowledgeResolver` (function, type and prototype queries; semantic, toolchain, library-membership and runtime queries) | yes (`rust/fission-kb`) | yes | no (consumed as a git dependency) | n/a |

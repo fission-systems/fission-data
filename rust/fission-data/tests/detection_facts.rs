@@ -1,7 +1,7 @@
 //! What is read from a binary, and what a fixture keeps of it.
 
 use fission_data::detection::facts::{Binary, Needles};
-use fission_kb::detection::{BinaryFormat, RuleSet};
+use fission_kb::detection::{BinaryFormat, LinkerVersion, RuleSet};
 
 const SHT_PROGBITS: u32 = 1;
 const SHT_STRTAB: u32 = 3;
@@ -168,7 +168,7 @@ fn an_elf_file_gives_its_sections_and_required_versions() {
 
 #[test]
 fn a_file_that_is_no_supported_binary_is_refused() {
-    for data in [&b"not a binary"[..], &[0_u8; 100], b"\x7fELF"] {
+    for data in [&b"not a binary"[..], &[0_u8; 100], b"\x7fELF", b"MZ"] {
         assert!(Binary::parse(data).is_err(), "{data:?}");
     }
 }
@@ -260,4 +260,143 @@ fn facts_survive_the_fixture_form() {
     let pruned = binary.pruned(&Needles::of(&comment_rules()).unwrap());
     let value = pruned.to_value().unwrap();
     assert_eq!(Binary::from_value(&value).unwrap(), pruned);
+}
+
+/// Rules that look at the sections a PE rule reads.
+fn pe_rules() -> RuleSet {
+    rules(
+        r#"[{"id":"mingw-pe","target":{"compiler":"mingw-w64"},"binary_format":"pe",
+             "requires":[{"section_string":{"section":".rdata","contains":"abc"}}]}]"#,
+    )
+}
+
+/// A 64-bit x86 PE image with the sections, the linker version and, if asked
+/// for, a Rich header between the DOS header and the NT headers.
+fn pe(rich: bool, linker: (u8, u8), sections: &[(&str, &[u8])]) -> Vec<u8> {
+    const NT: usize = 0x100;
+    const HEADERS: usize = 0x400;
+    let align = |length: usize, to: usize| length.div_ceil(to) * to;
+    let mut file = vec![0_u8; HEADERS];
+    file[..2].copy_from_slice(b"MZ");
+    file[0x3c..0x40].copy_from_slice(&(NT as u32).to_le_bytes());
+    if rich {
+        let key = 0x1234_5678_u32;
+        // "DanS" and three zeroes, one entry, then "Rich" and the key.
+        let words = [0x536e_6144 ^ key, key, key, key, 0x0105_6000 ^ key, 3 ^ key];
+        let mut at = 0x80;
+        for word in words {
+            file[at..at + 4].copy_from_slice(&word.to_le_bytes());
+            at += 4;
+        }
+        file[at..at + 4].copy_from_slice(b"Rich");
+        file[at + 4..at + 8].copy_from_slice(&key.to_le_bytes());
+    }
+    let mut put = |at: usize, bytes: &[u8]| file[at..at + bytes.len()].copy_from_slice(bytes);
+    put(NT, b"PE\0\0");
+    put(NT + 4, &0x8664_u16.to_le_bytes()); // machine
+    put(NT + 6, &(sections.len() as u16).to_le_bytes());
+    put(NT + 20, &240_u16.to_le_bytes()); // size of the optional header
+    put(NT + 22, &0x22_u16.to_le_bytes()); // executable, large addresses
+    let optional = NT + 24;
+    put(optional, &0x20b_u16.to_le_bytes()); // PE32+
+    put(optional + 2, &[linker.0, linker.1]);
+    put(optional + 24, &0x1_4000_0000_u64.to_le_bytes()); // image base
+    put(optional + 32, &0x1000_u32.to_le_bytes()); // section alignment
+    put(optional + 36, &0x200_u32.to_le_bytes()); // file alignment
+    put(
+        optional + 56,
+        &(0x1000 * (sections.len() as u32 + 1)).to_le_bytes(),
+    );
+    put(optional + 60, &(HEADERS as u32).to_le_bytes());
+    put(optional + 68, &3_u16.to_le_bytes()); // console subsystem
+    put(optional + 108, &16_u32.to_le_bytes()); // data directories
+    let mut offset = HEADERS;
+    for (index, (name, data)) in sections.iter().enumerate() {
+        let header = optional + 240 + 40 * index;
+        put(header, name.as_bytes());
+        put(header + 8, &(data.len() as u32).to_le_bytes());
+        put(header + 12, &(0x1000 * (index as u32 + 1)).to_le_bytes());
+        put(
+            header + 16,
+            &(align(data.len(), 0x200) as u32).to_le_bytes(),
+        );
+        put(header + 20, &(offset as u32).to_le_bytes());
+        put(header + 36, &0x4000_0040_u32.to_le_bytes()); // readable data
+        offset += align(data.len(), 0x200);
+    }
+    for (_, data) in sections {
+        file.extend_from_slice(data);
+        file.resize(align(file.len(), 0x200), 0);
+    }
+    file
+}
+
+#[test]
+fn a_pe_file_gives_its_sections_linker_version_and_rich_header() {
+    let rdata = b"Mingw-w64 runtime failure:\0GCC: (GNU) 14-win32\0";
+    let data = b"\xff Go buildinf:\x08\x02\x08go1.27.5";
+    for rich in [false, true] {
+        let file = pe(rich, (2, 44), &[(".rdata", rdata), (".data", data)]);
+        let binary = Binary::parse(&file).unwrap();
+        assert_eq!(binary.format, BinaryFormat::Pe);
+        assert_eq!(binary.architecture, "x86_64");
+        assert!(binary.required_versions.is_empty());
+        assert_eq!(binary.rich_header, Some(rich));
+        assert_eq!(
+            binary.linker_version,
+            Some(LinkerVersion {
+                major: 2,
+                minor: 44
+            })
+        );
+        let sections: Vec<(&str, &[u8])> = binary
+            .sections
+            .iter()
+            .map(|section| (section.name.as_str(), section.bytes.as_slice()))
+            .collect();
+        assert_eq!(sections, [(".rdata", &rdata[..]), (".data", &data[..])]);
+    }
+}
+
+#[test]
+fn facts_of_a_pe_file_survive_the_fixture_form() {
+    let binary = Binary::parse(&pe(false, (2, 44), &[(".rdata", b"abc\0")])).unwrap();
+    let pruned = binary.pruned(&Needles::of(&pe_rules()).unwrap());
+    assert_eq!(pruned.sections.len(), 1);
+    assert_eq!(
+        Binary::from_value(&pruned.to_value().unwrap()).unwrap(),
+        pruned
+    );
+}
+
+/// The strings that are kept for a condition are those it holds for, however
+/// many before them only have its text.
+#[test]
+fn pruning_asks_for_the_hex_digits_of_a_condition() {
+    let rules = rules(
+        r#"[{"id":"rust-pe","target":{"compiler":"rustc"},"binary_format":"pe",
+             "requires":[{"section_string":{"section":".rdata","contains":"/rustc/",
+                          "followed_by":{"hex_digits":4,"then":"/"}}}]}]"#,
+    );
+    let mut bytes = Vec::new();
+    for index in 0..20 {
+        bytes.extend_from_slice(format!("/rustc/x{index}\0").as_bytes());
+        // One hex digit too many.
+        bytes.extend_from_slice(format!("/rustc/0abcd/{index}\0").as_bytes());
+    }
+    bytes.extend_from_slice(b"/rustc/0abc/library\0");
+    let binary = Binary {
+        format: BinaryFormat::Pe,
+        architecture: "x86_64".to_owned(),
+        sections: vec![fission_data::detection::facts::Section {
+            name: ".rdata".to_owned(),
+            bytes,
+        }],
+        required_versions: Vec::new(),
+        rich_header: Some(false),
+        linker_version: None,
+    };
+    let pruned = binary.pruned(&Needles::of(&rules).unwrap());
+    assert_eq!(pruned.sections[0].bytes, b"/rustc/0abc/library\0");
+    assert_eq!(rules.matches(&pruned.facts()).unwrap().len(), 1);
 }

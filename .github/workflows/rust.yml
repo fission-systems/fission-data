@@ -50,3 +50,16 @@ jobs:
         run: cargo clippy --locked -p fission-kb --features install,writer --lib --test install --test install_memory --test release_manifest -- -D warnings
       - name: Test installing releases
         run: cargo test --locked -p fission-kb --features install,writer --test install --test install_memory --test release_manifest
+
+  # Known security advisories against the versions in Cargo.lock. cargo-audit is
+  # built from its published sources, so the job needs no third-party action.
+  advisories:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --version 0.22.2 --locked
+      - name: Audit Cargo.lock
+        run: cargo audit --deny warnings

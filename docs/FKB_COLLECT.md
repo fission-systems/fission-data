@@ -114,5 +114,15 @@ combined image, so it depends on the other packages of the manifest: code that
 two of them have under different names is named by neither. It is not a
 measurement of precision or recall in linked programs.
 
+Two limits show in real packages:
+
+- Versions of the Rust standard library block each other. v0 symbol names carry
+  a hash of the build of the crate, so the same code has two names. With the
+  x86-64 Linux `rust-std`, 1.98.1 alone named 1,328 of 1,946 identifiable
+  functions and 1.100.1 alone 1,291 of 1,998, but both together named 1,019 of
+  3,944.
+- Debian removes `.comment` from most of its static libraries, so compiler
+  strings come mostly from MinGW and Rust libraries.
+
 Images of earlier runs in `<out>` for platforms that the manifest no longer has
 are left in place; the report does not list them.

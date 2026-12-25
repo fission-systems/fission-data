@@ -475,6 +475,18 @@ versions = false
 limit = { reports = [], reason = "Built with -ffunction-sections, -fdata-sections, --gc-sections and -s: the result keeps the runtime message of mingw-w64 but no GCC identification string, one of the two marks of the rule." }
 
 [[case]]
+name = "mingw-12.0.0-gcc-gc-sections-only"
+toolchain = "mingw-w64-12.0.0-gcc-14.2.0"
+sources = ["hello.c"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-gcc-win32", "-O2", "-Wl,--gc-sections", "-o", "unstripped.exe", "hello.c"],
+]
+binaries = ["unstripped.exe"]
+compilers = ["mingw-w64"]
+versions = false
+limit = { reports = [], reason = "Linked with --gc-sections alone: the linker drops the GCC identification strings, one of the two marks of the rule." }
+
+[[case]]
 name = "mingw-12.0.0-clang-20.1.8-c"
 toolchain = "clang-20.1.8"
 with = ["mingw-w64-12.0.0-gcc-14.2.0"]
@@ -643,7 +655,7 @@ why = "32-bit x86, Arm, AArch64 and Mach-O binaries get no candidate at all."
 
 [[not_covered]]
 what = "Compilers that are not pinned."
-why = "A program of another compiler that is linked with the start files of GCC is expected to be reported as GCC, or as MinGW."
+why = "A program of another compiler that is linked with the start files of GCC is expected to be reported as GCC, or as MinGW, and as Clang when it also holds objects that Clang compiled: release programs of LDC 1.41.0 are reported as GCC or Clang."
 
 [[not_covered]]
 what = "Distribution builds of GCC and Clang."
@@ -655,7 +667,7 @@ why = "No fixture links musl, uClibc or bionic. The glibc rule needs a required 
 
 [[not_covered]]
 what = "A Rust or Go library linked into a Windows C program."
-why = "Its marks are expected to decide, as they do on Linux."
+why = "Its marks are expected to decide, as they do on Linux. A Rust part that holds no /rustc/ path leaves none, and the program is then expected to be reported as MinGW."
 
 [[not_covered]]
 what = "Rust for Windows without the standard library of a release."

@@ -16,9 +16,9 @@ for a binary of another one.
 | `rust-elf` | ELF | `rustc` | 9 | 3 | 54 | 0 |
 | `clang-elf` | ELF | `clang` | 15 | 3 | 48 | 0 |
 | `gcc-elf` | ELF | `gcc` | 31 | 11 | 32 | 2 |
-| `go-pe` | PE | `go` | 10 | 0 | 22 | 2 |
-| `rust-pe` | PE | `rustc` | 5 | 0 | 27 | 2 |
-| `mingw-pe` | PE | `mingw-w64` | 17 | 7 | 15 | 0 |
+| `go-pe` | PE | `go` | 10 | 0 | 23 | 2 |
+| `rust-pe` | PE | `rustc` | 5 | 0 | 28 | 2 |
+| `mingw-pe` | PE | `mingw-w64` | 18 | 8 | 15 | 0 |
 | `glibc-elf` | ELF | `glibc` | 49 | 2 | 14 | 0 |
 
 ## Matrix
@@ -41,9 +41,9 @@ its own, whatever the compiler.
 
 | Rule | go | mingw-w64 | rustc |
 |---|---|---|---|
-| `go-pe` | 10/10 | 2/17 | 0/5 |
-| `rust-pe` | 0/10 | 2/17 | 5/5 |
-| `mingw-pe` | 0/10 | 10/17 | 0/5 |
+| `go-pe` | 10/10 | 2/18 | 0/5 |
+| `rust-pe` | 0/10 | 2/18 | 5/5 |
+| `mingw-pe` | 0/10 | 10/18 | 0/5 |
 
 ## False positives
 
@@ -80,6 +80,7 @@ its own, whatever the compiler.
 | `go-1.27.5-c-archive-in-c.unstripped` | gcc | gcc, glibc, go | A C program that links a Go archive: the marks of the Go code decide. |
 | `go-1.27.5-c-archive-in-c.stripped` | gcc | gcc, glibc, go | A C program that links a Go archive: the marks of the Go code decide. |
 | `mingw-12.0.0-gcc-gc-sections.stripped.exe` | mingw-w64 | mingw-w64 | Built with -ffunction-sections, -fdata-sections, --gc-sections and -s: the result keeps the runtime message of mingw-w64 but no GCC identification string, one of the two marks of the rule. |
+| `mingw-12.0.0-gcc-gc-sections-only.unstripped.exe` | mingw-w64 | mingw-w64 | Linked with --gc-sections alone: the linker drops the GCC identification strings, one of the two marks of the rule. |
 | `mingw-12.0.0-gcc-decoy.unstripped.exe` | mingw-w64 | mingw-w64 | The program holds the text of a Rust source path as data: the Rust rule cannot tell it from a path of its own, and the MinGW rule stops at it. |
 | `mingw-12.0.0-gcc-decoy.stripped.exe` | mingw-w64 | mingw-w64 | The program holds the text of a Rust source path as data: the Rust rule cannot tell it from a path of its own, and the MinGW rule stops at it. |
 | `mingw-12.0.0-gcc-go-data.unstripped.exe` | mingw-w64 | mingw-w64 | The program keeps the marks of Go build information in writable data: the Go rule reads them there, and the MinGW rule stops at them. |
@@ -92,9 +93,9 @@ its own, whatever the compiler.
 - **Programs that MSVC compiles.** No rule reads a Rich header or a linker version yet, so such a program is expected to get no toolchain candidate.
 - **Rust for Windows linked by the MSVC linker.** The Rust rule for PE files is expected to hold for its source paths; no fixture builds one.
 - **Other architectures and formats.** 32-bit x86, Arm, AArch64 and Mach-O binaries get no candidate at all.
-- **Compilers that are not pinned.** A program of another compiler that is linked with the start files of GCC is expected to be reported as GCC, or as MinGW.
+- **Compilers that are not pinned.** A program of another compiler that is linked with the start files of GCC is expected to be reported as GCC, or as MinGW, and as Clang when it also holds objects that Clang compiled: release programs of LDC 1.41.0 are reported as GCC or Clang.
 - **Distribution builds of GCC and Clang.** Only the pinned toolchains and the start files of their image state versions here; the version strings of other distributions were not measured.
 - **Other C libraries.** No fixture links musl, uClibc or bionic. The glibc rule needs a required version that starts with GLIBC_.
-- **A Rust or Go library linked into a Windows C program.** Its marks are expected to decide, as they do on Linux.
+- **A Rust or Go library linked into a Windows C program.** Its marks are expected to decide, as they do on Linux. A Rust part that holds no /rustc/ path leaves none, and the program is then expected to be reported as MinGW.
 - **Rust for Windows without the standard library of a release.** A program without std, with remapped paths or with a std built locally may hold no /rustc/ path, and then may be reported as MinGW or not at all.
 - **Packed, obfuscated or edited binaries.** No fixture changes a binary after it is linked, except by stripping it or removing .comment.

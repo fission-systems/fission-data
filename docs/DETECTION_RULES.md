@@ -64,7 +64,7 @@ answers (`limit` in `fixtures/detection/cases.toml`). In short:
 | Rust built with rustc 1.72 or older | no toolchain |
 | a C program that holds a path with `library/core/src/` as data | no toolchain |
 | statically linked glibc | no `glibc` |
-| MinGW with `--gc-sections` and `-s` | nothing: no GCC identification string is left |
+| MinGW linked with `--gc-sections` | nothing: the linker drops the GCC identification strings |
 | a Windows C program that holds a Rust source path as data | `rustc`, wrongly |
 | a Windows C program that keeps Go's build information marks in writable data | `go`, wrongly |
 | MinGW without the runtime of mingw-w64 | nothing |

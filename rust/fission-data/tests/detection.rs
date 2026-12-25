@@ -157,6 +157,7 @@ fn the_report_lists_the_wrong_and_missing_answers_and_what_is_not_measured() {
         "mingw-12.0.0-gcc-decoy",
         "mingw-12.0.0-gcc-freestanding",
         "mingw-12.0.0-gcc-gc-sections",
+        "mingw-12.0.0-gcc-gc-sections-only",
         "gcc-14.4.0-rust-path-data",
         "rustc-1.72.1",
         "rustc-1.101.0-staticlib-in-c",

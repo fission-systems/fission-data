@@ -296,6 +296,51 @@ fn a_build_that_names_no_compiler_record_is_rejected() {
     );
 }
 
+fn family_record(id: &str, family: &str, more: &str) -> String {
+    format!(
+        "{{\"entity_id\":\"{id}\",\"payload\":{{\"descriptor\":{{\"scope\":\"family\"{more}}},\
+         \"family\":\"{family}\"}},\"record_kind\":\"compiler\"}}\n"
+    )
+}
+
+/// A detection rule names a compiler family, which says nothing about what
+/// data was built with.
+#[test]
+fn a_family_record_names_no_release_to_pin() {
+    let repo = Repo::copy();
+    repo.write(
+        &format!("{EXTRA}/compilers.jsonl"),
+        family_record("compiler:msvc:a", "msvc", ""),
+    );
+    assert_clean(&validate(repo.root(), &Options::default()));
+}
+
+#[test]
+fn a_build_that_names_a_family_record_is_rejected() {
+    let repo = Repo::copy();
+    repo.write(
+        &format!("{EXTRA}/compilers.jsonl"),
+        family_record("compiler:gcc:a", "gcc", "")
+            + "{\"entity_id\":\"build:x\",\"payload\":{\"compiler_ref\":\"compiler:gcc:a\"},\
+               \"record_kind\":\"build\"}\n",
+    );
+    rejected(
+        &repo,
+        &["build:x: names compiler compiler:gcc:a, which no compiler record describes"],
+    );
+}
+
+/// The scope alone exempts nothing that states a release.
+#[test]
+fn a_family_record_that_states_a_release_is_checked() {
+    let repo = Repo::copy();
+    repo.write(
+        &format!("{EXTRA}/compilers.jsonl"),
+        family_record("compiler:gcc:a", "gcc", ",\"version\":\"12.1.0\""),
+    );
+    rejected(&repo, &["gcc 12.1.0, which is held out"]);
+}
+
 /// The manifest names the file of each domain, so the compiler records need
 /// not be in a file of the usual name.
 #[test]

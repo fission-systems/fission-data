@@ -111,7 +111,7 @@ fission-data/
 ├── datasets/            canonical JSONL, FPK and stats per domain/dataset
 ├── fixtures/            minimal licensed source fixtures and scenario specs
 ├── toolchains/          pinned container/build definitions and digests
-├── tools/               builders, validators, pack framework, packaging
+├── xtask/               builders, validators, pack framework, packaging
 ├── tests/               unit, cross-domain, compatibility, release tests
 ├── benchmarks/          data-quality measurements (not FreshBench)
 ├── migrations/          deterministic v1→v2 and layout migrations
@@ -126,7 +126,7 @@ Mapping from the current layout during migration:
 | `databases/functions/...`, `databases/types/...`, `databases/semantics/...` | `datasets/<domain>/...` with identical record payloads during v2 migration |
 | `catalog/functions.toml`, `types.toml`, `semantics.toml` | Integrated `catalog/` entries; legacy files remain readable until the migration completes |
 | `source/semantics/` | `fixtures/` inputs and evidence sources; review records stay under a provenance-controlled path |
-| `scripts/*-build.sh` and image pins | `toolchains/` definitions invoked by `tools/` |
+| `cargo xtask` builds and image pins | `toolchains/` definitions invoked by `cargo xtask` |
 | `.github/workflows/release.yml` packaging | `packaging/` composition sourced from one manifest |
 | `upstream/inputs` | Unchanged local download cache (not committed) |
 

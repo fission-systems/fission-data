@@ -1,11 +1,11 @@
-//! The TypeDB extractor. The cases of `tests/test_typedb.py` are here under the
-//! same names without the `test_` prefix.
+//! The TypeDB extractor. The cases of the Python extractor's tests
+//! (`test_typedb.py`) are here under the same names without the `test_` prefix.
 //!
 //! `fixtures/typedb/shapes` holds the `readelf` dumps of its three C files,
 //! compiled with `-g -O2 -fno-ident` in the pinned GCC 13.3.0 image, and
 //! `fixtures/typedb/odd` a hand-written dump of cases a compiler rarely
-//! writes. The expected files of both were written by the Python builder,
-//! `tools/build_typedb.py`, which the Rust builder replaced.
+//! writes. The expected files of both were written by the Python builder
+//! (`build_typedb.py`), which the Rust builder replaced.
 
 use std::collections::{BTreeSet, HashMap};
 use std::fs;

@@ -277,9 +277,11 @@ payload store would hold 490 distinct code bodies for them.
 ## Reproduction
 
 Run the following from the repository root, with Docker and GnuPG available.
-The 1.3.1 archive must be in `upstream/inputs/` (`python3
-tools/fetch_sources.py --dest upstream/inputs`). `SCRATCH` must be an empty
-directory outside the repository.
+The sequence uses the Python builders and the measuring tool that produced these
+numbers. They were removed afterwards (ADR 0004), so run it in a checkout of
+commit `a044ade`, which has all of them. The 1.3.1 archive must be in
+`upstream/inputs/` (`python3 tools/fetch_sources.py --dest upstream/inputs` in
+that checkout). `SCRATCH` must be an empty directory outside the repository.
 
 ```sh
 set -eu
@@ -337,8 +339,7 @@ for v in 1.2.13 1.3.1; do
     "$SCRATCH/inputs/zlib-$v.tar.gz" "$SCRATCH/src-$v"
 done
 
-# 5. Measure. The tool was removed after this measurement (ADR 0004): take it
-#    from commit a044ade. ANNOTATIONS defaults to the committed 1.3.1 set.
+# 5. Measure. ANNOTATIONS defaults to the committed 1.3.1 set.
 python3 tools/measure_version_overlap.py \
   --catalog "$SCRATCH/root/catalog/sources.toml" --data-root "$SCRATCH/out" \
   --library zlib --old 1.2.13 --new 1.3.1 --variant linux-x86_64-gcc-13.3.0 \

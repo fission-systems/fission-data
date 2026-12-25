@@ -1,5 +1,4 @@
-//! The verification policy, case by case as `tests/test_semantic_policy.py`
-//! states it.
+//! The verification policy, case by case.
 
 use std::collections::BTreeMap;
 

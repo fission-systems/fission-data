@@ -8,6 +8,7 @@
 //! [`Error`](crate::error::Error) whose message says why.
 
 pub mod authority;
+pub mod capture;
 pub mod common;
 pub mod envelope;
 pub mod extractors;

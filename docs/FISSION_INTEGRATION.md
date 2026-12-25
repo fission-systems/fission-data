@@ -185,7 +185,8 @@ A Fission consumer needs to:
    cross-version and prototype-accuracy generalization remain open evaluation
    items.
 
-The `tests/test_typedb.py` extractor tests cover DWARF alignment provenance,
+The TypeDB extractor tests (`rust/fission-data/tests/native/typedb.rs`) cover
+DWARF alignment provenance,
 canonical structural hashing, schema validity and duplicate merging. The
 Fission TypeDB reader and hint conversions have unit tests; `decomp` receives
 the same prototypes and struct hints as any other signature source. No

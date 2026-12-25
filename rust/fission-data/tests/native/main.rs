@@ -1,6 +1,7 @@
-//! The builders of the native datasets: compiling in the pinned toolchain
-//! and extracting from the objects it produces.
+//! The builders that run the pinned toolchain: the native datasets, compiled
+//! and then extracted from the objects, and the fixtures captured from it.
 
+mod capture;
 mod compile;
 mod elf;
 mod functiondb;

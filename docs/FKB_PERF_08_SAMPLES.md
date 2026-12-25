@@ -62,7 +62,7 @@ They read 5,749 times from disk instead of 1,371,550.
 
 - **Records.** Function implementations have `normalized_code_sample`: eight
   evenly spaced bytes among those that no relocation covers. FunctionDB stores
-  digests and no code, so only `tools/build_functiondb.py`, which reads the
+  digests and no code, so only the FunctionDB builder, which reads the
   object files, can compute it. The zlib datasets were rebuilt.
   - Only the 419 implementations changed. Every entity id stayed the same, and so
     did SemanticDB and TypeDB.

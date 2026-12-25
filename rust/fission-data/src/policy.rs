@@ -1,6 +1,5 @@
 //! Derives each fact's `verification` and `analysis_use` from hash-bound human
-//! reviews and from conflicts between facts; a port of
-//! `tools/semantic_policy.py`. See `docs/SEMANTIC_MODEL.md`.
+//! reviews and from conflicts between facts. See `docs/SEMANTIC_MODEL.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 

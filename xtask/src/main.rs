@@ -11,7 +11,7 @@ use clap::{Parser, Subcommand};
 use fission_data::compilerdb::{dataset, probe};
 use fission_data::container::{Docker, Toolchain};
 use fission_data::error::Result;
-use fission_data::kb::{generation, scale, zlib};
+use fission_data::kb::{capture, generation, scale, zlib};
 use fission_data::measure;
 use fission_data::semantic_commands::{self, Citation, Line, ReviewRequest};
 use fission_data::sources::{self, fetch_sources};
@@ -51,12 +51,38 @@ enum Command {
     /// Build the TypeDB datasets: compile in the toolchain container and read
     /// the DWARF of the objects. The FunctionDB datasets must be built first.
     BuildTypedb(BuildNativeArgs),
+    /// Capture the fixtures under fixtures/phase1/ from pinned zlib in the
+    /// toolchain container.
+    CapturePhase1(CapturePhase1Args),
+    /// Print the pins of catalog/sources.toml that a workflow reads, one
+    /// `name=value` line each.
+    Pins(PinsArgs),
     /// Measure identification by bytes over x86-64 static libraries.
     #[command(subcommand)]
     Measure(MeasureCommand),
     /// Probe the pinned toolchains and build the CompilerDB dataset.
     #[command(subcommand)]
     Compilerdb(CompilerdbCommand),
+}
+
+#[derive(clap::Args)]
+struct CapturePhase1Args {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Pinned upstream inputs (cargo xtask fetch-sources --dest).
+    #[arg(long, value_name = "DIR")]
+    inputs: PathBuf,
+    /// Base directory of the fixtures written [default: the repository root].
+    #[arg(long, value_name = "DIR")]
+    out_root: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct PinsArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -147,7 +173,7 @@ struct BuildNativeArgs {
     /// Repository root [default: the repository this tool was built from].
     #[arg(long, value_name = "DIR")]
     root: Option<PathBuf>,
-    /// Pinned upstream inputs (tools/fetch_sources.py --dest).
+    /// Pinned upstream inputs (cargo xtask fetch-sources --dest).
     #[arg(long, value_name = "DIR")]
     inputs: PathBuf,
     /// Base directory of the generated files [default: the repository root].
@@ -160,7 +186,7 @@ struct CompileNativeArgs {
     /// Repository root [default: the repository this tool was built from].
     #[arg(long, value_name = "DIR")]
     root: Option<PathBuf>,
-    /// Pinned upstream inputs (tools/fetch_sources.py --dest).
+    /// Pinned upstream inputs (cargo xtask fetch-sources --dest).
     #[arg(long, value_name = "DIR")]
     inputs: PathBuf,
     /// Output directory; each build gets a new directory below it, named
@@ -178,7 +204,7 @@ struct ValidateArgs {
     /// provenance, resolved licenses and their full text in NOTICE.
     #[arg(long)]
     release: bool,
-    /// Pinned upstream inputs (tools/fetch_sources.py --dest); enables the
+    /// Pinned upstream inputs (cargo xtask fetch-sources --dest); enables the
     /// SemanticDB citation and public-API checks.
     #[arg(long, value_name = "DIR")]
     inputs: Option<PathBuf>,
@@ -228,7 +254,7 @@ enum SemanticsCommand {
 
 #[derive(clap::Args)]
 struct CiteArgs {
-    /// Pinned upstream inputs (tools/fetch_sources.py --dest).
+    /// Pinned upstream inputs (cargo xtask fetch-sources --dest).
     #[arg(long, value_name = "DIR")]
     inputs: PathBuf,
     /// Id of the source in catalog/sources.toml.
@@ -484,6 +510,33 @@ fn run_build_native(
     )
 }
 
+fn run_capture_phase1(args: CapturePhase1Args) -> Result<()> {
+    let root = repository(args.root);
+    let out_root = args
+        .out_root
+        .as_deref()
+        .map_or_else(|| root.clone(), resolve);
+    let plan = compile::plan(&root)?;
+    let tools = Docker {
+        image: plan.image,
+        platform: plan.platform,
+    };
+    capture::capture_phase1(
+        &root,
+        &resolve(&args.inputs),
+        &out_root,
+        &tools,
+        &mut |line| println!("{line}"),
+    )
+}
+
+fn run_pins(args: PinsArgs) -> Result<()> {
+    for line in sources::pins(&repository(args.root))? {
+        println!("{line}");
+    }
+    Ok(())
+}
+
 fn run_bench(args: &bench::BenchArgs) -> ExitCode {
     match bench::run(&repository(args.root.clone()), args) {
         Ok(()) => ExitCode::SUCCESS,
@@ -596,6 +649,8 @@ fn main() -> ExitCode {
         Command::BuildTypedb(args) => {
             exit(run_build_native(args, compile::type_plan, typedb::build))
         }
+        Command::CapturePhase1(args) => exit(run_capture_phase1(args)),
+        Command::Pins(args) => exit(run_pins(args)),
         Command::Measure(command) => exit(run_measure(command)),
         Command::Compilerdb(command) => exit(run_compilerdb(command)),
     }

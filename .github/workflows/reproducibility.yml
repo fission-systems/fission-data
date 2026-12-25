@@ -21,36 +21,14 @@ jobs:
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal --component rustfmt --component clippy
       - name: Fetch and verify pinned source archives
-        run: python3 tools/fetch_sources.py --dest upstream/inputs
+        run: cargo xtask fetch-sources --dest upstream/inputs
       - name: Rebuild native FunctionDB and verify byte-identical outputs
         run: |
           set -euo pipefail
-          platform=$(python3 - <<'PY'
-          import tomllib
-          with open("catalog/sources.toml", "rb") as f:
-              print(tomllib.load(f)["toolchain"]["function_toolchain_platform"])
-          PY
-          )
-          image=$(python3 - <<'PY'
-          import tomllib
-          with open("catalog/sources.toml", "rb") as f:
-              print(tomllib.load(f)["toolchain"]["function_toolchain_image"])
-          PY
-          )
-          docker run --rm --platform "$platform" \
-            --user "$(id -u):$(id -g)" -e HOME=/tmp \
-            -v "$PWD":/work -w /work "$image" \
-            python3 tools/build_functiondb.py \
-              --inputs upstream/inputs --out-root .
-          python3 tools/generate_catalog.py
+          cargo xtask build-functiondb --inputs upstream/inputs
+          cargo xtask generate-catalog
           git diff --exit-code -- databases/functions catalog/functions.toml
           test -z "$(git status --porcelain -- databases/functions)"
-      - name: Rebuild native FunctionDB with the Rust builder and compare
-        run: |
-          set -euo pipefail
-          cargo xtask build-functiondb --inputs upstream/inputs \
-            --out-root "$RUNNER_TEMP/functiondb-rust"
-          diff -r "$RUNNER_TEMP/functiondb-rust/databases/functions" databases/functions
       - name: Compile twice in the toolchain and verify identical objects
         run: |
           set -euo pipefail
@@ -63,40 +41,20 @@ jobs:
       - name: Rebuild native TypeDB and verify byte-identical outputs
         run: |
           set -euo pipefail
-          platform=$(python3 - <<'PY'
-          import tomllib
-          with open("catalog/sources.toml", "rb") as f:
-              print(tomllib.load(f)["toolchain"]["function_toolchain_platform"])
-          PY
-          )
-          image=$(python3 - <<'PY'
-          import tomllib
-          with open("catalog/sources.toml", "rb") as f:
-              print(tomllib.load(f)["toolchain"]["function_toolchain_image"])
-          PY
-          )
-          docker run --rm --platform "$platform" \
-            --user "$(id -u):$(id -g)" -e HOME=/tmp \
-            -v "$PWD":/work -w /work "$image" \
-            python3 tools/build_typedb.py \
-              --inputs upstream/inputs --out-root .
-          python3 tools/generate_catalog.py
+          cargo xtask build-typedb --inputs upstream/inputs
+          cargo xtask generate-catalog
           git diff --exit-code -- databases/types catalog/types.toml
           test -z "$(git status --porcelain -- databases/types)"
-      - name: Rebuild native TypeDB with the Rust builder and compare
-        run: |
-          set -euo pipefail
-          cargo xtask build-typedb --inputs upstream/inputs \
-            --out-root "$RUNNER_TEMP/functiondb-rust"
-          diff -r "$RUNNER_TEMP/functiondb-rust/databases/types" databases/types
       - name: Rebuild SemanticDB and verify byte-identical outputs
         run: |
           set -euo pipefail
-          python3 tools/build_semanticdb.py build
-          python3 tools/generate_catalog.py
+          cargo xtask semantics build
+          cargo xtask generate-catalog
           git diff --exit-code -- databases/semantics catalog/semantics.toml docs/reviews
           test -z "$(git status --porcelain -- databases/semantics docs/reviews)"
       - name: Validate catalog, policy, citations and tests
         run: |
+          set -euo pipefail
           cargo xtask validate --release --inputs upstream/inputs
-          python3 -m unittest discover -s tests -v
+          cargo test --locked --all-features -p fission-kb
+          cargo test --locked --all-features --workspace --exclude fission-kb

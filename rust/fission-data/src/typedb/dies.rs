@@ -1,8 +1,8 @@
 //! Reading the DWARF dumps of `readelf`: the debugging information entries of
 //! `--debug-dump=info` and the file table of `--debug-dump=rawline`.
 //!
-//! The dumps are read as `tools/build_typedb.py` read them, including what it
-//! did not understand; `docs/TYPEDB.md` lists those limits.
+//! The dumps are read as the first, Python, builder read them, including what
+//! it did not understand; `docs/TYPEDB.md` lists those limits.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;

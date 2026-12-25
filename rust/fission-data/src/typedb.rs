@@ -1,7 +1,6 @@
 //! TypeDB: the named types and function prototypes of the compiled library
 //! objects, read from their DWARF with the toolchain's `readelf`, and the
-//! canonical structure and layout hashes of a record. A port of
-//! `tools/build_typedb.py` and `tools/typedb.py`, with byte-identical output.
+//! canonical structure and layout hashes of a record.
 //!
 //! `structural_sha256` hashes the definition without member names and source
 //! type spellings. `layout_sha256` hashes ABI size, alignment, member offsets

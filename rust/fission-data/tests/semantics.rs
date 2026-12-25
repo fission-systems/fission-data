@@ -111,7 +111,7 @@ fn the_pinned_archive_is_verified() {
         &fixture.check_sources(),
         &[
             "cannot read pinned sources: missing ",
-            "run tools/fetch_sources.py first",
+            "run cargo xtask fetch-sources first",
         ],
     );
 }

@@ -1,8 +1,7 @@
 //! The compile stage of the native datasets. The pinned source archive is
 //! checked here and then unpacked, configured and built in the pinned
 //! toolchain. Extraction reads the objects this stage leaves behind and never
-//! compiles. A port of the first half of `tools/build_functiondb.py`, shared
-//! with the type builds.
+//! compiles. The type builds share it.
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -99,7 +98,7 @@ pub struct Compiled {
 }
 
 /// Rejects members that would be written outside `root` or point elsewhere.
-fn check_members(data: &[u8], root: &str) -> Result<()> {
+pub(crate) fn check_members(data: &[u8], root: &str) -> Result<()> {
     let broken =
         |error: std::io::Error| Error::type_error(format!("broken source archive: {error}"));
     let below = format!("{root}/");
@@ -148,12 +147,12 @@ fn check_members(data: &[u8], root: &str) -> Result<()> {
 }
 
 /// The pinned archive of `source` below `inputs`, verified.
-fn pinned_archive(inputs: &Path, source: &Value) -> Result<(PathBuf, Vec<u8>)> {
+pub(crate) fn pinned_archive(inputs: &Path, source: &Value) -> Result<(PathBuf, Vec<u8>)> {
     let url = source.at("archive_url")?.as_str()?;
     let path = join(inputs, url.rsplit('/').next().unwrap_or(url));
     if !path.is_file() {
         return Err(Error::value(format!(
-            "missing {}; run tools/fetch_sources.py first",
+            "missing {}; run cargo xtask fetch-sources first",
             path.display()
         )));
     }

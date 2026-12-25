@@ -26,7 +26,7 @@ optimization variants, and the FID matcher counts (zero, because this
 repository no longer contains FID tables; the run measures Fission without FID).
 
 Prerequisites: Docker, Python 3.11+, `readelf` (GNU binutils), the pinned zlib
-archive (`python3 tools/fetch_sources.py --dest upstream/inputs`), and a built
+archive (`cargo xtask fetch-sources --dest upstream/inputs`), and a built
 Fission CLI containing the FunctionDB consumer and decompiler naming path.
 
 ```sh

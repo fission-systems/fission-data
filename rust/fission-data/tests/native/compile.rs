@@ -1,5 +1,5 @@
 //! The compile stage: the checks of the pinned archive and the commands run
-//! in the toolchain. Messages are those of `tools/build_functiondb.py`.
+//! in the toolchain.
 
 use std::fs;
 use std::path::Path;
@@ -57,7 +57,7 @@ fn a_missing_archive_is_reported() {
     assert_eq!(
         error.to_string(),
         format!(
-            "missing {}; run tools/fetch_sources.py first",
+            "missing {}; run cargo xtask fetch-sources first",
             inputs.path().join("pkg-1.0.tar.gz").display()
         )
     );

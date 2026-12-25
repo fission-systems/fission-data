@@ -1,5 +1,6 @@
-//! The FunctionDB extractor. The cases of `tests/test_elf_extractor.py` are
-//! here under the same names without the `test_` prefix.
+//! The FunctionDB extractor. The cases of the Python extractor's tests
+//! (`test_elf_extractor.py`) are here under the same names without the `test_`
+//! prefix.
 
 use std::fs;
 use std::path::Path;

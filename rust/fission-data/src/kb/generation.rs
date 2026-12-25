@@ -1186,8 +1186,11 @@ fn write_file(path: &Path, data: &[u8]) -> Result<()> {
     std::fs::write(path, data).map_err(|error| Error::os(&error, path))
 }
 
-/// The index files of a generation by name, the manifest last.
-pub fn generation_files(generation: &Generation) -> Result<(Value, [(&'static str, Vec<u8>); 3])> {
+/// The index files of a generation, each with its name, the manifest last.
+pub type GenerationFiles = [(&'static str, Vec<u8>); 3];
+
+/// The manifest of a generation and its index files.
+pub fn generation_files(generation: &Generation) -> Result<(Value, GenerationFiles)> {
     let entities: Vec<Value> = generation.entities.values().cloned().collect();
     let aliases = alias_entries(&generation.aliases);
     let file = |path: &str, entries: &[Value], data: &[u8]| {

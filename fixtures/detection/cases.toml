@@ -179,6 +179,18 @@ build = [
 binaries = ["unstripped", "stripped"]
 compilers = ["rustc"]
 
+[[case]]
+name = "rustc-1.72.1"
+toolchain = "rustc-1.72.1"
+sources = ["hello.rs"]
+build = [
+  ["rustc", "-C", "opt-level=2", "-o", "unstripped", "hello.rs"],
+  ["rustc", "-C", "opt-level=2", "-C", "strip=symbols", "-o", "stripped", "hello.rs"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["rustc"]
+limit = { reports = [], reason = "rustc 1.72 and older write no version into .comment. The source paths of the Rust standard library stop the rules for C compilers, so no toolchain is named." }
+
 # Go
 
 [[case]]
@@ -302,3 +314,28 @@ build = [
 binaries = ["unstripped", "stripped"]
 compilers = ["clang", "gcc"]
 limit = { reports = ["clang"], reason = "An object of GCC linked by Clang: the mark of the GCC code cannot be told from that of the start files." }
+
+[[case]]
+name = "gcc-14.4.0-rust-path-data"
+toolchain = "gcc-14.4.0"
+sources = ["rust_path_data.c"]
+build = [
+  ["gcc", "-O2", "-o", "unstripped", "rust_path_data.c"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["gcc"]
+limit = { reports = [], reason = "The program holds a path below the source tree of the Rust standard library as data: the GCC rule cannot tell it from a path of Rust code, and stops at it." }
+
+[[case]]
+name = "gcc-14.4.0-clang-object"
+toolchain = "clang-20.1.8"
+sources = ["main_with_part.c", "part.c"]
+build = [
+  ["clang", "-O2", "-c", "-o", "part.o", "part.c"],
+  ["gcc", "-O2", "-o", "unstripped", "main_with_part.c", "part.o"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["clang", "gcc"]
+limit = { reports = ["clang"], reason = "An object of Clang linked by GCC: the mark of Clang takes precedence, and the GCC code is not told from that of the start files." }

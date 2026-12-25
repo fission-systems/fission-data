@@ -31,8 +31,11 @@ ELF.
 
 One toolchain is reported for a binary. A Clang, Rust or Go binary on Linux
 also carries the GCC string of the C startup files, so each rule excludes the
-markers of the rules above it. A GCC version is left out when the strings state
-different ones.
+markers of the rules above it. rustc writes its version into `.comment` from
+1.73 on only. What an older release leaves is the source paths of the Rust
+standard library, so the Clang and GCC rules also stop at `library/core/src/`
+in `.rodata`, and no toolchain is named. A GCC version is left out when the
+strings state different ones.
 
 ### Where the answer is wrong or missing
 
@@ -43,7 +46,9 @@ answer given here (`limit` in `fixtures/detection/cases.toml`).
 |---|---|
 | `.comment` removed (GCC, Clang, Rust) | nothing |
 | Clang with `-fno-ident` | `gcc`, wrongly: only the string of the startup files is left |
-| an object of GCC linked by Clang | `clang` only |
+| an object of GCC linked by Clang, or of Clang linked by GCC | `clang` only |
+| Rust built with rustc 1.72 or older | no toolchain |
+| a C program that holds a path with `library/core/src/` as data | no toolchain |
 
 A compiler that none of the rules knows, and that links the C startup files of
 GCC, would be reported as `gcc`; no fixture measures that.

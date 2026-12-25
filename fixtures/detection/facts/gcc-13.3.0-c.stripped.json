@@ -29,6 +29,10 @@
     "rich_header": null,
     "sections": [
       {
+        "name": ".rodata",
+        "strings": []
+      },
+      {
         "name": ".comment",
         "strings": [
           "GCC: (GNU) 13.3.0"
@@ -37,7 +41,7 @@
     ]
   },
   "image": "docker.io/library/gcc@sha256:50e85821c43ea2fd683bf5ae41f5d6981c41bab0641e7640962759291ceb7f78",
-  "needles_sha256": "442cd10c25a2d5956ac36a87857696f4763837c347b2779c7577be12de11b44d",
+  "needles_sha256": "66023ec2cf66bbc3deeb0898b39cd4ef30bd6a634a32269884388a2de0578369",
   "platform": "linux/amd64",
   "schema": "fission-data/detection-fixture/1",
   "sha256": "21818bd0690201935df7945ab8fa3f7834b1d4295e25645264d95249573198ee",

@@ -154,3 +154,12 @@ fn facts_that_state_nothing_give_no_candidate() {
     other.architecture = "aarch64".to_owned();
     assert_eq!(detect(&other), []);
 }
+
+#[test]
+fn a_rust_binary_that_states_no_version_is_not_reported_as_gcc() {
+    // rustc 1.72 and older write nothing into `.comment`; only the string of
+    // the startup files of GCC is left there.
+    for fixture in ["rustc-1.72.1.unstripped", "rustc-1.72.1.stripped"] {
+        assert_eq!(answer(fixture), [], "{fixture}");
+    }
+}

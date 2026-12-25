@@ -32,7 +32,8 @@
       ],
       "excludes": [
         { "section_string": { "section": ".go.buildinfo", "equals": " Go buildinf:" } },
-        { "section_string": { "section": ".comment", "contains": "rustc version " } }
+        { "section_string": { "section": ".comment", "contains": "rustc version " } },
+        { "section_string": { "section": ".rodata", "contains": "library/core/src/" } }
       ],
       "version": { "in_string_after": "clang version " }
     },
@@ -46,7 +47,8 @@
       "excludes": [
         { "section_string": { "section": ".go.buildinfo", "equals": " Go buildinf:" } },
         { "section_string": { "section": ".comment", "contains": "rustc version " } },
-        { "section_string": { "section": ".comment", "contains": "clang version " } }
+        { "section_string": { "section": ".comment", "contains": "clang version " } },
+        { "section_string": { "section": ".rodata", "contains": "library/core/src/" } }
       ],
       "version": { "in_string_after": ") " }
     }

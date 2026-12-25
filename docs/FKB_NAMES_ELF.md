@@ -52,6 +52,11 @@ What is not read is counted in the report under `skipped`:
 | `relocation_past_end`, `misaligned_relocation` | A relocation that does not fit the function |
 | `unreadable` | A damaged object or symbol |
 
+A library whose archive members, relocations or symbols point at the same bytes
+over and over is refused as a whole, so that reading it cannot take unbounded
+memory: reading copies at most 8 bytes for each byte of input, plus 64 KB. The
+real libraries tried read within 2.
+
 ## Relocation masks
 
 A record's relocations are the bytes that a linker may rewrite, not only the
@@ -108,7 +113,10 @@ relocated instructions; the self-identification test blocks those.
 The reader's limit applies: at least 8 bytes without relocations, or 32 bytes
 outside them ([measurements](FKB_IDENTIFICATION_LIMITS.md), made on x86-64).
 An AArch64 function needs 12 bytes: a stub such as `mov w0, #7; ret` is two
-instructions, 8 bytes. The reader itself is unchanged.
+instructions, 8 bytes. A function that only loads a system call number, makes
+the call and returns is left out on both architectures: a C library, Go and a
+freestanding program hold the same bytes, each under its own name (musl's
+`thrd_yield` is Go's `runtime.osyield`). The reader itself is unchanged.
 
 ## Languages
 
@@ -136,24 +144,24 @@ its linker map give. A name is correct if the program has it at that address.
 The run fails on a wrong name in a program that links musl, or if a linked
 function differs from its library's outside the mask.
 
-### Results (2026-12-25)
+### Results (2026-12-26)
 
 Precision is correct names among all names given. Recall is over the C library
 functions in the program; "identifiable" are those with enough code.
 
 | Program | Precision | Recall | Recall of identifiable | `librelax.a` named |
 |---|---|---|---|---|
-| x86-64, same musl | 566/566 (100%) | 555/840 (66.1%) | 555/621 (89.4%) | 11/15 |
-| x86-64, musl at `-O2` | 146/146 (100%) | 135/840 (16.1%) | 135/632 (21.4%) | 11/15 |
-| x86-64, glibc (control) | 7/8 | - | - | - |
-| AArch64, same musl | 587/587 (100%) | 572/827 (69.2%) | 572/645 (88.7%) | 15/15 |
-| AArch64, musl at `-O2` | 196/196 (100%) | 181/827 (21.9%) | 181/643 (28.1%) | 15/15 |
+| x86-64, same musl | 560/560 (100%) | 549/840 (65.4%) | 549/615 (89.3%) | 11/15 |
+| x86-64, musl at `-O2` | 140/140 (100%) | 129/840 (15.4%) | 129/626 (20.6%) | 11/15 |
+| x86-64, glibc (control) | 1/2 | - | - | - |
+| AArch64, same musl | 581/581 (100%) | 566/827 (68.4%) | 566/639 (88.6%) | 15/15 |
+| AArch64, musl at `-O2` | 190/190 (100%) | 175/827 (21.2%) | 175/637 (27.5%) | 15/15 |
 | AArch64, glibc (control) | 1/1 (100%) | - | - | - |
 
 - **Same library.** Every identifiable function that was not named is blocked:
   its code, relocated bytes aside, does not tell its name from that of another
-  function (66 on x86-64, 73 on AArch64). The rest are too short; so are the 4
-  unnamed functions of `librelax.a`.
+  function (66 on x86-64, 73 on AArch64). The rest are too short or only make a
+  system call; the 4 unnamed functions of `librelax.a` are too short.
 - **Other optimization.** Recall is low: most functions are different code. No
   name was wrong.
 - **Masks.** No linked function differed from its library's outside the mask.
@@ -167,8 +175,8 @@ functions in the program; "identifiable" are those with enough code.
 
 | Image | Functions | Identifiable | Usable | Bytes | Root SHA-256 |
 |---|---:|---:|---:|---:|---|
-| x86-64 | 1,879 | 1,274 | 1,139 | 2,670,592 | `194b195d01a36fd1ebf777ee8116ac83106691dda0ee0f54c2c232146b2e946c` |
-| AArch64 | 1,872 | 1,325 | 1,179 | 2,867,200 | `a4e29e4f6e6c5caf2d75b7ee466c9643981dfd8b8b878c842150367e0110f049` |
+| x86-64 | 1,879 | 1,265 | 1,130 | 2,670,592 | `f3d1ec7890396b9bd052fe06dba37777a08c37f963b2c051c7c4087bf6b3c2a4` |
+| AArch64 | 1,872 | 1,316 | 1,170 | 2,850,816 | `32308fb54bd78a18a2d94460daa4868fa6e8eae87dd1b6510a75b71ea5d2e3dc` |
 
 The builds are at fixed paths. A second run from scratch gave the same hashes
 and counts:
@@ -197,6 +205,14 @@ No image and no third-party binary is committed.
   program. A consumer that finds other bounds names less.
 - **Other libraries.** Code that two libraries share under two names gets the
   name of the one in the image.
+- **Short functions.** The self-identification test sees only the libraries of
+  the image, so the small control programs above understate wrong names. A
+  getter of one field or a comparison of two pointers has the same bytes in many
+  libraries: in links of every member of glibc's `libc.a` or of `libstdc++.a`,
+  some such functions get a musl name (a `pthread` attribute getter gets
+  `posix_spawnattr_getpgroup`; on AArch64 a C++ `do_is_equal` gets
+  `__pthread_equal`). Treat the name of a function of a few instructions as a
+  hint.
 - **Rewrites that are misses.** Large code model TLS sequences and the
   AArch64 erratum workarounds of a linker change bytes outside the mask, so
   such a function is not found. Compact relocations (`SHT_CREL`) are not read.

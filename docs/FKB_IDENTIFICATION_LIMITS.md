@@ -58,9 +58,10 @@ columns count the zlib implementations that a limit drops, out of 152, 130 and
 
 These numbers are of x86-64 code. On AArch64 a stub that loads a constant and
 returns is two instructions, exactly 8 bytes, so the names-only builder
-([names from ELF](FKB_NAMES_ELF.md)) takes a function only from 12 bytes on.
-The resolver is unchanged, and no corpus of AArch64 code has been measured
-like the one above.
+([names from ELF](FKB_NAMES_ELF.md)) takes a function only from 12 bytes on. It
+also leaves out, on both Linux architectures, a function that only makes a
+system call, which every runtime has byte for byte. The resolver is unchanged,
+and no corpus of AArch64 code has been measured like the one above.
 
 ## What this does not solve
 

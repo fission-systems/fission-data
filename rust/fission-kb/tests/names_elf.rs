@@ -1345,3 +1345,58 @@ fn a_member_listed_over_and_over_is_refused() {
 
     refused_as_repetitive(&data);
 }
+
+/// A function that only makes a system call is bytes that every runtime has
+/// under a name of its own: Go's `runtime.osyield` is musl's `thrd_yield`.
+#[test]
+fn a_bare_system_call_is_too_little_to_name() {
+    const ENDBR64: [u8; 4] = [0xf3, 0x0f, 0x1e, 0xfa];
+    // mov $24, %eax; syscall; ret
+    let plain = [0xb8, 24, 0, 0, 0, 0x0f, 0x05, 0xc3].to_vec();
+    let marked = [ENDBR64.as_slice(), &plain].concat();
+    // xor %eax, %eax is the number of `read`.
+    let zero = [ENDBR64.as_slice(), &[0x31, 0xc0, 0x0f, 0x05, 0xc3]].concat();
+    // mov $24, %eax; syscall; neg %eax; ret
+    let more = [0xb8, 24, 0, 0, 0, 0x0f, 0x05, 0xf7, 0xd8, 0xc3].to_vec();
+    let mut object = Object::new(EM_X86_64);
+    for (name, code) in [("plain", &plain), ("marked", &marked), ("zero", &zero)] {
+        object.function(name, GLOBAL, code);
+    }
+    object.function("more", GLOBAL, &more);
+    let x86_64 = built(&[object]);
+    let resolver_x86 = resolver(&x86_64);
+
+    for code in [&plain, &marked, &zero] {
+        assert!(identify(&resolver_x86, linux_x64_target(), "c", code).is_empty());
+    }
+    let found = identify(&resolver_x86, linux_x64_target(), "c", &more);
+    assert_eq!(usable(&found), BTreeSet::from(["more"]));
+    assert_eq!(x86_64.report.identifiable, 1);
+
+    const SVC: u32 = 0xd400_0001;
+    const RET: u32 = 0xd65f_03c0;
+    const BTI_C: u32 = 0xd503_245f;
+    let stubs = [
+        // mov x8, #124 as compilers write it, mov w8, and as Go writes it.
+        words(&[0xd280_0f88, SVC, RET]),
+        words(&[0x5280_0f88, SVC, RET]),
+        words(&[0xb27e_13e8, SVC, RET]),
+        words(&[BTI_C, 0xd280_0f88, SVC, RET]),
+    ];
+    // ... svc #0; neg x0, x0; ret
+    let more = words(&[0xd280_0f88, SVC, 0xcb00_03e0, RET]);
+    let mut object = Object::new(EM_AARCH64);
+    for (index, code) in stubs.iter().enumerate() {
+        object.function(&format!("stub{index}"), GLOBAL, code);
+    }
+    object.function("more", GLOBAL, &more);
+    let aarch64 = built(&[object]);
+    let resolver_a64 = resolver(&aarch64);
+
+    for code in &stubs {
+        assert!(identify(&resolver_a64, linux_aarch64_target(), "c", code).is_empty());
+    }
+    let found = identify(&resolver_a64, linux_aarch64_target(), "c", &more);
+    assert_eq!(usable(&found), BTreeSet::from(["more"]));
+    assert_eq!(aarch64.report.identifiable, 1);
+}

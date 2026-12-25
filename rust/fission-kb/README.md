@@ -86,9 +86,10 @@ only for x86-64 C programs on Linux ignore the rest of a Linux image.
   function is `tested` only after a self-identification test: its own bytes,
   looked up in the built image, give its name and no other.
 - Functions with too little code to tell apart are left out
-  (`identifies_by_bytes`, and 12 bytes at least on AArch64). Functions whose
-  code is the same under several names, such as many template instantiations,
-  stay in the image but are blocked. The report counts them as `confusable`.
+  (`identifies_by_bytes`; 12 bytes at least on AArch64; no bare system call on
+  Linux). Functions whose code is the same under several names, such as many
+  template instantiations, stay in the image but are blocked. The report counts
+  them as `confusable`.
 - Import entries, objects of link-time code generation and LLVM bitcode hold no
   code to read; they, and functions that cannot be read, are counted under
   `skipped`.

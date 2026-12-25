@@ -53,10 +53,38 @@ impl Machine {
     /// others. The reader's limit of 8 bytes without relocations was measured
     /// on x86-64 code, where it leaves out the stubs that load a constant and
     /// return (`docs/FKB_IDENTIFICATION_LIMITS.md`). On AArch64 such a stub is
-    /// two instructions, exactly 8 bytes, so it takes a third one there.
+    /// two instructions, exactly 8 bytes, so it takes a third one there. A
+    /// stub that only makes a system call is left out too.
     #[must_use]
-    pub fn identifiable(self, size: u64, masked: u64) -> bool {
-        identifies_by_bytes(size, masked) && (self != Self::Aarch64 || size >= 12)
+    pub fn identifiable(self, code: &[u8], masked: u64) -> bool {
+        let size = code.len() as u64;
+        identifies_by_bytes(size, masked)
+            && (self != Self::Aarch64 || size >= 12)
+            && !self.is_system_call_stub(code)
+    }
+
+    /// Whether `code` loads a system call number, makes that call and returns.
+    /// Every runtime that makes the call has these bytes, under a name of its
+    /// own: musl's `thrd_yield` is Go's `runtime.osyield`.
+    fn is_system_call_stub(self, code: &[u8]) -> bool {
+        match self {
+            Self::X86_64 => matches!(
+                code.strip_prefix(&ENDBR64).unwrap_or(code),
+                // mov $number, %eax; syscall; ret, or xor %eax, %eax
+                [0xb8, _, _, _, _, 0x0f, 0x05, 0xc3] | [0x31, 0xc0, 0x0f, 0x05, 0xc3]
+            ),
+            Self::Aarch64 => {
+                let code = code.strip_prefix(&BTI_C).unwrap_or(code);
+                let Some((number, rest)) = code.split_first_chunk::<4>() else {
+                    return false;
+                };
+                let number = u32::from_le_bytes(*number);
+                // `movz x8` or `w8`, or `orr` of an immediate with `xzr`.
+                let loads_x8 =
+                    number & 0x7fe0_001f == 0x5280_0008 || number & 0x7f80_03ff == 0x3200_03e8;
+                loads_x8 && rest == SVC_RET
+            }
+        }
     }
 }
 
@@ -227,6 +255,11 @@ const X86_NOPS: [&[u8]; 11] = [
     &[0x90],
     &[0xcc],
 ];
+/// `endbr64` and `bti c`, the landing pads in front of a function.
+const ENDBR64: [u8; 4] = [0xf3, 0x0f, 0x1e, 0xfa];
+const BTI_C: [u8; 4] = [0x5f, 0x24, 0x03, 0xd5];
+/// `svc #0; ret`.
+const SVC_RET: [u8; 8] = [0x01, 0x00, 0x00, 0xd4, 0xc0, 0x03, 0x5f, 0xd6];
 /// `nop` and the zero word.
 const A64_PADDING: [[u8; 4]; 2] = [[0x1f, 0x20, 0x03, 0xd5], [0, 0, 0, 0]];
 

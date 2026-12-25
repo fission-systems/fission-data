@@ -435,7 +435,7 @@ fn measure(
             }));
         }
         let size = body.len();
-        if machine.identifiable(size as u64, masked(size, &origin.relocations) as u64) {
+        if machine.identifiable(body, masked(size, &origin.relocations) as u64) {
             tally.identifiable += 1;
             tally.identifiable_correct += u64::from(outcome == Outcome::Correct);
         }

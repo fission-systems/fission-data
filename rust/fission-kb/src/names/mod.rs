@@ -133,10 +133,11 @@ impl Platform {
 
     /// Whether a function has enough code for its name to be told from
     /// others.
-    fn identifiable(self, size: u64, masked: u64) -> bool {
+    fn identifiable(self, code: &[u8], masked: u64) -> bool {
         match self {
-            Self::LinuxAarch64 => elf::Machine::Aarch64.identifiable(size, masked),
-            Self::WindowsX64 | Self::LinuxX64 => identifies_by_bytes(size, masked),
+            Self::WindowsX64 => identifies_by_bytes(code.len() as u64, masked),
+            Self::LinuxX64 => elf::Machine::X86_64.identifiable(code, masked),
+            Self::LinuxAarch64 => elf::Machine::Aarch64.identifiable(code, masked),
         }
     }
 
@@ -490,7 +491,7 @@ fn catalog(
                     .map(|r| (r.offset, u32::from(r.width))),
             );
             let masked: u64 = intervals.iter().map(|(_, len)| u64::from(*len)).sum();
-            if !platform.identifiable(function.code.len() as u64, masked) {
+            if !platform.identifiable(&function.code, masked) {
                 continue;
             }
             let mut normalized = function.code.clone();

@@ -154,7 +154,8 @@ record says that a check ran on that claim and passed. The result is
 from, and the attestation cites it. A check that fails or does not run leaves no
 attestation, so the record is `unverified` and `blocked`; a failed result stays
 in ProvenanceDB. Verification of a record refuses a test attestation of these
-kinds without such a result.
+kinds without such a result, and a result that names no file with its digest
+does not count as one.
 
 | Records | Check | Passes if |
 |---|---|---|

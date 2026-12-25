@@ -8,10 +8,31 @@
 //! and the verification of a record refuses one that has no passing result of
 //! its check.
 
+use crate::kb::common::is_hex64;
 use crate::value::Value;
 
 /// The evidence kind of a check result.
 pub const EVIDENCE_KIND: &str = "test-result";
+
+/// Whether a result names the files it comes from, each with its digest. One
+/// that names none rests on nothing that can be checked.
+#[must_use]
+pub fn names_inputs(result: &Value) -> bool {
+    let stated = |input: &Value, key: &str| {
+        let value = input.entry(key).ok().flatten()?;
+        value.as_str().ok().map(str::to_owned)
+    };
+    match result.entry("inputs") {
+        Ok(Some(Value::List(inputs))) => {
+            !inputs.is_empty()
+                && inputs.iter().all(|input| {
+                    stated(input, "path").is_some_and(|path| !path.is_empty())
+                        && stated(input, "sha256").is_some_and(|sha256| is_hex64(&sha256))
+                })
+        }
+        _ => false,
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Check {

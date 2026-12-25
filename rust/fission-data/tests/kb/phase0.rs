@@ -137,7 +137,7 @@ fn finalize(
     if let Some(check) = Check::of(text(record, &["domain"]), text(record, &["record_kind"])) {
         let executed = Executed {
             passed: true,
-            inputs: Vec::new(),
+            inputs: vec![("phase0/stand-in".to_owned(), "0".repeat(64))],
             detail: Value::table([]),
         };
         let payload = executed.payload(check, &claim, entity_id.as_str().unwrap());

@@ -562,8 +562,9 @@ pub struct Provenance<'a> {
 }
 
 /// Refuses a test attestation of a record that needs a check, unless it cites
-/// a result of that check. [`verify_attestations`] has made sure that every
-/// cited result passed and is of the claim of the attestation.
+/// a result of that check that names the files it comes from.
+/// [`verify_attestations`] has made sure that every cited result passed and is
+/// of the claim of the attestation.
 fn require_check_results(
     record: &Value,
     verified: &VerifiedAttestationSet,
@@ -576,9 +577,11 @@ fn require_check_results(
     };
     let mut results = BTreeSet::new();
     for evidence in evidence_records {
-        if text_at(evidence, "kind")? == checks::EVIDENCE_KIND
-            && text_at(subscript(evidence, "payload")?, "check")? == check.name()
-        {
+        if text_at(evidence, "kind")? != checks::EVIDENCE_KIND {
+            continue;
+        }
+        let result = subscript(evidence, "payload")?;
+        if text_at(result, "check")? == check.name() && checks::names_inputs(result) {
             results.insert(text_at(evidence, "id")?);
         }
     }

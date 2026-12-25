@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use fission_data::kb::common::sha256_hex;
 use fission_data::kb::envelope::Provenance;
 use fission_data::kb::provenance::{make_attestation, make_evidence, Approval};
 use fission_data::kb::self_identification::{unconfused, Lookup};
@@ -11,7 +12,9 @@ use fission_data::kb::zlib::{build_zlib, rulesets};
 use fission_data::value::Value;
 
 use crate::common::Repo;
-use crate::support::{committed, member, member_mut, rejects, rows, set, text, value};
+use crate::support::{
+    committed, member, member_mut, rejects, repository_root, rows, set, text, value,
+};
 
 /// The record kinds that need a check, and its name.
 const CHECKS: [(&str, &str, &str); 4] = [
@@ -76,6 +79,13 @@ fn a_committed_record_is_tested_only_with_a_passing_result_of_its_check() {
                     text(payload, &["claim_sha256"]),
                     text(record, &["claim_sha256"])
                 );
+                let inputs = payload.items_of("inputs").unwrap();
+                assert!(!inputs.is_empty(), "{}", text(record, &["entity_id"]));
+                for input in &inputs {
+                    let path = text(input, &["path"]);
+                    let data = std::fs::read(repository_root().join(path)).unwrap();
+                    assert_eq!(sha256_hex(&data), text(input, &["sha256"]), "{path}");
+                }
                 *checked.entry(check).or_insert(0) += 1;
             }
         }
@@ -99,8 +109,8 @@ fn a_test_attestation_needs_a_passing_result_of_the_check_of_its_record() {
             "kind": "tool", "independent": true}"#,
     );
     // The error of verifying the record with one attestation that cites its
-    // evidence and `result`.
-    let verify = |result: Option<(&str, &str, &str)>| {
+    // evidence and `result`: a check, its outcome, its claim and its inputs.
+    let verify = |result: Option<(&str, &str, &str, &str)>| {
         let mut evidence: Vec<Value> = shard
             .evidence
             .iter()
@@ -113,8 +123,9 @@ fn a_test_attestation_needs_a_passing_result_of_the_check_of_its_record() {
             .iter()
             .map(|reference| reference.as_str().unwrap().to_owned())
             .collect();
-        if let Some((check, result, claim)) = result {
-            let mut payload = value(r#"{"subject": "a record", "inputs": [], "detail": {}}"#);
+        if let Some((check, result, claim, inputs)) = result {
+            let mut payload = value(r#"{"subject": "a record", "detail": {}}"#);
+            set(&mut payload, "inputs", value(inputs));
             set(&mut payload, "check", Value::str(check));
             set(&mut payload, "result", Value::str(result));
             set(&mut payload, "claim_sha256", Value::str(claim));
@@ -148,14 +159,37 @@ fn a_test_attestation_needs_a_passing_result_of_the_check_of_its_record() {
     };
     let needed = "has to cite a passing runtime-contract-replay result";
     rejects(verify(None), needed);
-    rejects(verify(Some(("pattern-match", "pass", claim))), needed);
+    let file = format!(r#"[{{"path": "a/capture.json", "sha256": "{other}"}}]"#);
     rejects(
-        verify(Some(("runtime-contract-replay", "fail", claim))),
+        verify(Some(("pattern-match", "pass", claim, &file))),
+        needed,
+    );
+    rejects(
+        verify(Some(("runtime-contract-replay", "fail", claim, &file))),
         "cites a test result that did not pass",
     );
     rejects(
-        verify(Some(("runtime-contract-replay", "pass", &other))),
+        verify(Some(("runtime-contract-replay", "pass", &other, &file))),
         "cites the test result of another claim",
+    );
+    // A result that names no file with its digest rests on nothing that can be
+    // checked.
+    for inputs in [
+        "[]",
+        r#""a/capture.json""#,
+        r#"[{"path": "a/capture.json"}]"#,
+        r#"[{"path": "a/capture.json", "sha256": "0"}]"#,
+    ] {
+        rejects(
+            verify(Some(("runtime-contract-replay", "pass", claim, inputs))),
+            needed,
+        );
+    }
+    // With its file the result is accepted: what is left to differ is the trust
+    // of the record, which names the attestation it was built with.
+    rejects(
+        verify(Some(("runtime-contract-replay", "pass", claim, &file))),
+        "trust does not match",
     );
 }
 

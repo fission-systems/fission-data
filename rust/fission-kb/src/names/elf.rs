@@ -33,6 +33,14 @@ const GCC_SLIM_LTO: &[u8] = b"__gnu_lto_slim";
 const FRAGMENT_SECTIONS: [&[u8]; 2] = [b".init", b".fini"];
 /// The longest window in front of or behind a relocation.
 const MAX_WINDOW: u64 = 16;
+/// What reading a library may copy for each of its bytes. A compiler's output
+/// holds each name, relocation and byte of code once, apart from the entry
+/// points of hand-written assembly that share a body. Archive members,
+/// relocation sections or symbols that point at the same bytes over and over
+/// would make the reader allocate without bound.
+const COPIES_PER_BYTE: u64 = 8;
+/// On top of that, so that small libraries are never refused.
+const FREE_COPIES: u64 = 64 * 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Machine {
@@ -90,6 +98,42 @@ pub struct ElfLibrary {
 impl ElfLibrary {
     fn skip(&mut self, reason: &str) {
         *self.skipped.entry(reason.to_owned()).or_default() += 1;
+    }
+}
+
+/// How much more reading one library may copy.
+struct Budget {
+    left: u64,
+    exhausted: bool,
+}
+
+impl Budget {
+    fn of(data: &[u8]) -> Self {
+        Self {
+            left: (data.len() as u64)
+                .saturating_mul(COPIES_PER_BYTE)
+                .saturating_add(FREE_COPIES),
+            exhausted: false,
+        }
+    }
+
+    /// Whether `bytes` more may be copied. Once it is refused, the library is
+    /// not read.
+    fn allows(&mut self, bytes: usize) -> bool {
+        match self.left.checked_sub(bytes as u64) {
+            Some(left) => self.left = left,
+            None => self.exhausted = true,
+        }
+        !self.exhausted
+    }
+
+    fn check(&self) -> Result<()> {
+        if self.exhausted {
+            return Err(invalid(
+                "its members, relocations or symbols repeat the same bytes",
+            ));
+        }
+        Ok(())
     }
 }
 
@@ -250,8 +294,10 @@ pub(super) fn is_object(data: &[u8]) -> bool {
 /// Read every function of an ELF object, or of the objects of an archive.
 pub fn read_library(data: &[u8]) -> Result<ElfLibrary> {
     let mut library = ElfLibrary::default();
+    let mut budget = Budget::of(data);
     if is_object(data) {
-        read_member(data, "#0", &mut library);
+        read_member(data, "#0", &mut library, &mut budget);
+        budget.check()?;
         return Ok(library);
     }
     let archive = ArchiveFile::parse(data).map_err(invalid)?;
@@ -264,12 +310,17 @@ pub fn read_library(data: &[u8]) -> Result<ElfLibrary> {
         }
         let content = member.data(data).map_err(invalid)?;
         let name = String::from_utf8_lossy(member.name()).into_owned();
-        read_member(content, &format!("{name}#{index}"), &mut library);
+        // A member costs its size each time that it is listed.
+        if budget.allows(content.len() + name.len()) {
+            let member = format!("{name}#{index}");
+            read_member(content, &member, &mut library, &mut budget);
+        }
+        budget.check()?;
     }
     Ok(library)
 }
 
-fn read_member(data: &[u8], member: &str, library: &mut ElfLibrary) {
+fn read_member(data: &[u8], member: &str, library: &mut ElfLibrary, budget: &mut Budget) {
     if is_bitcode(data) {
         return library.skip("llvm_bitcode");
     }
@@ -288,7 +339,7 @@ fn read_member(data: &[u8], member: &str, library: &mut ElfLibrary) {
     if !matches!(os_abi, elf::ELFOSABI_SYSV | elf::ELFOSABI_GNU) {
         return library.skip("other_os");
     }
-    if read_object(data, member, library).is_err() {
+    if read_object(data, member, library, budget).is_err() {
         library.skip("unreadable");
     }
 }
@@ -332,7 +383,12 @@ struct CodeSection<'data> {
     labels: BTreeMap<u64, Vec<Label>>,
 }
 
-fn read_object(data: &[u8], member: &str, library: &mut ElfLibrary) -> object::Result<()> {
+fn read_object(
+    data: &[u8],
+    member: &str,
+    library: &mut ElfLibrary,
+    budget: &mut Budget,
+) -> object::Result<()> {
     let header = Header::parse(data)?;
     let endian = header.endian()?;
     if header.e_type(endian) != elf::ET_REL {
@@ -350,7 +406,13 @@ fn read_object(data: &[u8], member: &str, library: &mut ElfLibrary) -> object::R
     let sections = header.sections(endian, data)?;
     let symbols = sections.symbols(endian, data, elf::SHT_SYMTAB)?;
     for symbol in symbols.symbols() {
-        if symbols.symbol_name(endian, symbol).ok() == Some(GCC_SLIM_LTO) {
+        let Ok(name) = symbols.symbol_name(endian, symbol) else {
+            continue;
+        };
+        if !budget.allows(name.len()) {
+            return Ok(());
+        }
+        if name == GCC_SLIM_LTO {
             library.skip("gcc_lto");
             return Ok(());
         }
@@ -387,12 +449,18 @@ fn read_object(data: &[u8], member: &str, library: &mut ElfLibrary) -> object::R
             continue;
         };
         if let Ok(Some((entries, _))) = section.rela(endian, data) {
+            if !budget.allows(std::mem::size_of_val(entries)) {
+                return Ok(());
+            }
             target.relocations.extend(
                 entries
                     .iter()
                     .map(|r| (r.r_offset(endian), r.r_type(endian, false))),
             );
         } else if let Ok(Some((entries, _))) = section.rel(endian, data) {
+            if !budget.allows(std::mem::size_of_val(entries)) {
+                return Ok(());
+            }
             target.relocations.extend(
                 entries
                     .iter()
@@ -428,6 +496,9 @@ fn read_object(data: &[u8], member: &str, library: &mut ElfLibrary) -> object::R
         if name.is_empty() || name.starts_with(b".L") || name.starts_with(b"$") {
             continue;
         }
+        if !budget.allows(name.len()) {
+            return Ok(());
+        }
         section
             .labels
             .entry(symbol.st_value(endian))
@@ -442,7 +513,7 @@ fn read_object(data: &[u8], member: &str, library: &mut ElfLibrary) -> object::R
 
     for section in code.values_mut() {
         section.relocations.sort_unstable();
-        read_functions(machine, member, section, library);
+        read_functions(machine, member, section, library, budget);
     }
     Ok(())
 }
@@ -456,6 +527,7 @@ fn read_functions(
     member: &str,
     section: &CodeSection<'_>,
     library: &mut ElfLibrary,
+    budget: &mut Budget,
 ) {
     let length = section.content.len() as u64;
     // Where each function symbol starts, and the end of every sized one.
@@ -523,6 +595,21 @@ fn read_functions(
         if let Some(reason) = section.unread {
             library.skip(reason);
             continue;
+        }
+        // What the function copies: its bytes, the relocations that are looked
+        // at for its mask, and where it is from.
+        let before = |to| {
+            section
+                .relocations
+                .partition_point(|(offset, _)| *offset < to)
+        };
+        let scanned = before(end) - before(start.saturating_sub(MAX_WINDOW));
+        let copied = (end - start) as usize
+            + scanned * std::mem::size_of::<Relocation>()
+            + member.len()
+            + section.name.len();
+        if !budget.allows(copied) {
+            return;
         }
         let relocations = match mask(machine, &section.relocations, start, end) {
             Ok(relocations) => relocations,

@@ -1196,3 +1196,152 @@ fn the_command_picks_the_target_from_elf_inputs() {
     assert_eq!(report["target"]["os"], "linux");
     std::fs::remove_dir_all(&directory).unwrap();
 }
+
+/// Inputs whose parts point at the same bytes over and over. What a reader
+/// copies from them is bounded by their size, so each one is refused.
+fn refused_as_repetitive(data: &[u8]) {
+    match read_library(data) {
+        Ok(library) => panic!(
+            "read {} functions and {} skips from {} bytes",
+            library.functions.len(),
+            library.skipped.values().sum::<u64>(),
+            data.len()
+        ),
+        Err(error) => assert!(error.to_string().contains("repeat"), "{error}"),
+    }
+}
+
+fn u64_at(data: &[u8], at: usize) -> u64 {
+    u64::from_le_bytes(data[at..at + 8].try_into().unwrap())
+}
+
+/// Offset of the section header of type `kind` in an object of `Object::bytes`.
+fn section_header(object: &[u8], kind: u32) -> usize {
+    let table = u64_at(object, 40) as usize;
+    let count = usize::from(u16::from_le_bytes([object[60], object[61]]));
+    (0..count)
+        .map(|index| table + index * 64)
+        .find(|at| object[at + 4..at + 8] == kind.to_le_bytes())
+        .unwrap_or_else(|| panic!("no section of type {kind}"))
+}
+
+#[test]
+fn functions_that_overlap_do_not_multiply_the_code() {
+    let code = x64(1, 0x8000);
+    let mut object = Object::new(EM_X86_64);
+    let section = object.section(".text", &code);
+    for start in 0..400_u64 {
+        let size = code.len() as u64 - start;
+        object.symbol(&format!("f{start}"), section, start, size, GLOBAL, FUNC);
+    }
+
+    refused_as_repetitive(&object.bytes());
+}
+
+/// Hand-written assembly gives a few entry points to one body.
+#[test]
+fn reads_entry_points_that_share_a_body() {
+    let code = x64(1, 4096);
+    let mut object = Object::new(EM_X86_64);
+    let section = object.section(".text", &code);
+    for (name, start) in [("mempcpy", 0), ("memcpy", 8), ("memmove", 16)] {
+        object.symbol(name, section, start, 4096 - start, GLOBAL, FUNC);
+    }
+
+    let library = read(&object);
+
+    assert_eq!(library.functions.len(), 3);
+    assert_eq!(named(&library, "memmove").code, code[16..]);
+}
+
+#[test]
+fn relocation_sections_that_share_their_entries_are_refused() {
+    let mut object = Object::new(EM_X86_64);
+    let section = object.function("f", GLOBAL, &x64(1, 4096));
+    for entry in 0..1000 {
+        object.relocation(section, entry * 4, PC32);
+    }
+    let mut data = object.bytes();
+    // 100 more headers of the same relocation section.
+    let header = section_header(&data, 4);
+    let copy = data[header..header + 64].to_vec();
+    for _ in 0..100 {
+        data.extend_from_slice(&copy);
+    }
+    let count = u16::from_le_bytes([data[60], data[61]]) + 100;
+    data[60..62].copy_from_slice(&count.to_le_bytes());
+
+    refused_as_repetitive(&data);
+}
+
+#[test]
+fn a_long_name_shared_by_many_symbols_is_refused() {
+    let long = "n".repeat(20_000);
+    let mut object = Object::new(EM_X86_64);
+    let section = object.section(".text", &x64(1, 4096));
+    object.symbol(&long, section, 0, 16, GLOBAL, FUNC);
+    for start in 1..200 {
+        object.symbol("short", section, start * 16, 16, GLOBAL, FUNC);
+    }
+    let mut data = object.bytes();
+    // Every symbol takes the name of the first one.
+    let header = section_header(&data, 2);
+    let offset = u64_at(&data, header + 24) as usize;
+    let size = u64_at(&data, header + 32) as usize;
+    let name = data[offset + 24..offset + 28].to_vec();
+    for symbol in (offset + 48..offset + size).step_by(24) {
+        data[symbol..symbol + 4].copy_from_slice(&name);
+    }
+
+    refused_as_repetitive(&data);
+}
+
+/// An AIX big archive is read through a table of member offsets, which can
+/// name one member any number of times.
+#[test]
+fn a_member_listed_over_and_over_is_refused() {
+    let object = {
+        let mut object = Object::new(EM_X86_64);
+        object.function("f", GLOBAL, &x64(1, 4096));
+        object.bytes()
+    };
+    let member = |name: &str, content: &[u8]| {
+        let mut out = format!(
+            "{:<20}{:<20}{:<20}{:<12}{:<12}{:<12}{:<12}{:<4}{name}",
+            content.len(),
+            0,
+            0,
+            0,
+            0,
+            0,
+            644,
+            name.len()
+        )
+        .into_bytes();
+        if out.len() % 2 == 1 {
+            out.push(0);
+        }
+        out.extend_from_slice(b"`\n");
+        out.extend_from_slice(content);
+        if out.len() % 2 == 1 {
+            out.push(0);
+        }
+        out
+    };
+    const FILE_HEADER: usize = 128;
+    let first = member("m0", &object);
+    let entries = 100;
+    let mut table = format!("{entries:<20}").into_bytes();
+    for _ in 0..entries {
+        table.extend_from_slice(format!("{FILE_HEADER:<20}").as_bytes());
+    }
+    let mut data = b"<bigaf>\n".to_vec();
+    for offset in [FILE_HEADER + first.len(), 0, 0, FILE_HEADER, FILE_HEADER, 0] {
+        data.extend_from_slice(format!("{offset:<20}").as_bytes());
+    }
+    assert_eq!(data.len(), FILE_HEADER);
+    data.extend_from_slice(&first);
+    data.extend(member("", &table));
+
+    refused_as_repetitive(&data);
+}

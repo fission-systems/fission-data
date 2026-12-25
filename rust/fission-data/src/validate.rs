@@ -1568,7 +1568,14 @@ impl Validator<'_> {
             if !path.is_file() {
                 continue;
             }
-            if !notice.contains(read_text(&path)?.trim_matches(is_space)) {
+            let text = read_text(&path)?;
+            let text = text.trim_matches(is_space);
+            // Every NOTICE holds the empty text.
+            if text.is_empty() {
+                self.error(format!(
+                    "release policy: license {license_id} has an empty text ({text_rel})"
+                ));
+            } else if !notice.contains(text) {
                 self.error(format!(
                     "release policy: full text of license {license_id} ({text_rel}) \
                      is not included in NOTICE, which is the only license-bearing \

@@ -50,10 +50,12 @@ const SCANNED_FILES: [&str; 2] = ["LICENSE", NOTICE];
 
 /// The name of the evaluation project.
 const FRESHBENCH_NAME: &str = "freshbench";
-/// What names its data: the corpus directory, and the commit, dataset revision
-/// and manifest digest that Fission pins in `scripts/ci/freshbench_corpus.py`.
-const FRESHBENCH_DATA: [&str; 4] = [
-    "corpus/m1/",
+/// The pattern of its corpus directory, with any separator and whatever
+/// follows, but not a directory whose name only begins like it.
+const FRESHBENCH_CORPUS: &str = r"corpus[/\\]+m1(?:[/\\]|(?-u:\b))";
+/// The commit, dataset revision and manifest digest that Fission pins in
+/// `scripts/ci/freshbench_corpus.py`.
+const FRESHBENCH_PINS: [&str; 3] = [
     "31f3358c4d0de8a4c53162bc4546b4d8e0b63c78",
     "15b6f2c52c379cf9361f22edaa75886602e5e1ff",
     "d64f8af35369769b0fe0b49a3b15f7165bf800c2f1997d2f1e0eca7671318318",
@@ -205,9 +207,10 @@ impl<'a> Gate<'a> {
             ));
             return Vec::new();
         };
+        // Identifiers are matched in any case.
         if identifiers
             .iter()
-            .any(|id| matches!(*id, "NOASSERTION" | "NONE"))
+            .any(|id| id.eq_ignore_ascii_case("NOASSERTION") || id.eq_ignore_ascii_case("NONE"))
         {
             self.error(format!("{subject}: NOASSERTION asserts no licence"));
             return Vec::new();
@@ -501,7 +504,13 @@ impl<'a> Gate<'a> {
                 "evidence {id}: {repository} is not a pinned source"
             ));
         }
-        for (name, digest) in payload.at("files")?.as_map()? {
+        let files = payload.at("files")?.as_map()?;
+        if files.is_empty() {
+            self.error(format!(
+                "evidence {id}: a source of this repository names no file"
+            ));
+        }
+        for (name, digest) in files {
             let digest = digest.as_str().unwrap_or_default();
             let held = self.fixtures.get(digest).is_some_and(|files| {
                 files
@@ -609,14 +618,21 @@ impl<'a> Gate<'a> {
     /// Nothing of FreshBench in the data and the release files. Documentation
     /// may name the project, to say that it stays out, but not its data.
     fn freshbench(&mut self) -> Result<()> {
-        let data = identifiers(&FRESHBENCH_DATA)?;
-        let any = identifiers(&[&[FRESHBENCH_NAME][..], &FRESHBENCH_DATA].concat())?;
+        let mut patterns = vec![FRESHBENCH_CORPUS.to_owned()];
+        patterns.extend(FRESHBENCH_PINS.map(regex::escape));
+        let data = identifiers(&patterns)?;
+        patterns.push(regex::escape(FRESHBENCH_NAME));
+        let any = identifiers(&patterns)?;
         let mut files: BTreeSet<String> = SCANNED_FILES
             .iter()
             .filter(|file| self.root.join(file).is_file())
             .map(|&file| file.to_owned())
             .collect();
         let mut links = Vec::new();
+        // The archives of a release would hold a link, not what it leads to.
+        for name in SCANNED_DIRECTORIES.iter().chain(&SCANNED_FILES) {
+            links.extend(committed::linked(self.root, name)?);
+        }
         for directory in SCANNED_DIRECTORIES {
             committed::walk(self.root, directory, &mut files, &mut links)?;
         }
@@ -656,10 +672,9 @@ fn untagged(image: &str) -> Option<String> {
     Some(format!("{repository}@{digest}"))
 }
 
-/// What finds any of `names`, in any case.
-fn identifiers(names: &[&str]) -> Result<Regex> {
-    let pattern: Vec<String> = names.iter().map(|name| regex::escape(name)).collect();
-    RegexBuilder::new(&pattern.join("|"))
+/// What finds any of `patterns`, in any case.
+fn identifiers(patterns: &[String]) -> Result<Regex> {
+    RegexBuilder::new(&patterns.join("|"))
         .case_insensitive(true)
         .build()
         .map_err(|error| Error::value(error.to_string()))

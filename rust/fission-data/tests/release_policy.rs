@@ -11,7 +11,9 @@ mod common;
 
 use common::forge::{add_provenance, at_mut, list_mut, put, reclaim, rehash, reseal, text};
 use common::{assert_clean, assert_rejected, repository_root, Repo};
+use fission_data::kb::generation::build_generation;
 use fission_data::kb::provenance::make_evidence;
+use fission_data::kb::zlib::{build_zlib, GENERATION_ID, VARIANTS, VERSION_ROOT};
 use fission_data::value::Value;
 use fission_data::{validate, Options, Report};
 
@@ -67,6 +69,46 @@ fn evidence(kind: &str, members: &[(&'static str, Value)]) -> Value {
 }
 
 const ZEROS: &str = "0000000000000000000000000000000000000000000000000000000000000000";
+
+/// Builds the zlib datasets and their generation again from the inputs of the
+/// copy, so that they are what the builders write.
+fn rebuild_zlib(repo: &Repo) {
+    for variant in VARIANTS {
+        let out = repo.path(&format!("{VERSION_ROOT}/{variant}"));
+        build_zlib(repo.root(), &out, variant).unwrap();
+    }
+    build_generation(repo.root(), &repo.path(VERSION_ROOT), GENERATION_ID).unwrap();
+}
+
+#[test]
+fn a_licence_with_an_empty_text_is_rejected() {
+    // An empty text is found in every NOTICE. The datasets are built from it
+    // again, so that only the release gate can reject them.
+    rejected_by_the_release_gate(
+        |repo| {
+            repo.write("licenses/zlib.LICENSE", "\n  \n");
+            rebuild_zlib(repo);
+        },
+        &["license Zlib has an empty text (licenses/zlib.LICENSE)"],
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_release_directory_or_file_that_is_a_link_is_rejected() {
+    // The content behind each link is the committed one, but the archives of a
+    // release would hold the link.
+    for name in ["licenses", "NOTICE"] {
+        rejected_by_the_release_gate(
+            |repo| {
+                let elsewhere = repo.path(&format!("elsewhere-{name}"));
+                std::fs::rename(repo.path(name), &elsewhere).unwrap();
+                std::os::unix::fs::symlink(&elsewhere, repo.path(name)).unwrap();
+            },
+            &[&format!("release policy: {name} is a symbolic link")],
+        );
+    }
+}
 
 #[test]
 fn the_committed_data_passes_the_release_policy() {
@@ -153,6 +195,17 @@ fn a_licence_that_asserts_nothing_is_rejected() {
                 PINS,
                 "license = \"BSD-3-Clause\"",
                 "license = \"NOASSERTION\"",
+            );
+        },
+        &["toolchain go-1.23.12: NOASSERTION asserts no licence"],
+    );
+    // SPDX identifiers are matched in any case.
+    rejected_by_the_release_gate(
+        |repo| {
+            repo.replace(
+                PINS,
+                "license = \"BSD-3-Clause\"",
+                "license = \"NoAssertion\"",
             );
         },
         &["toolchain go-1.23.12: NOASSERTION asserts no licence"],
@@ -333,6 +386,16 @@ fn a_source_that_is_not_allowlisted_is_rejected() {
             ],
         ),
         evidence(
+            "source",
+            &[
+                (
+                    "repository",
+                    Value::str("https://github.com/fission-systems/fission-data"),
+                ),
+                ("files", Value::Dict(Default::default())),
+            ],
+        ),
+        evidence(
             "measurement",
             &[
                 ("observation", Value::str("fixtures/elsewhere.json")),
@@ -367,6 +430,7 @@ fn a_source_that_is_not_allowlisted_is_rejected() {
             "LICENSE is not the text of licence Zlib",
             "https://example.org/probes is not a pinned source",
             "no file under fixtures/ is callconv.c with the digest",
+            "a source of this repository names no file",
             "no file under fixtures/ has the digest",
             "image docker.io/library/gcc@sha256:\
              0000000000000000000000000000000000000000000000000000000000000000 is not pinned",
@@ -447,6 +511,17 @@ fn a_freshbench_identifier_is_rejected() {
         |repo| repo.write("source/notes.txt", "see corpus/m1/manifest.jsonl.gz\n"),
         &["source/notes.txt: holds the FreshBench identifier \"corpus/m1/\""],
     );
+    // The directory without a separator after it, and with those of Windows.
+    for path in ["corpus/m1", "corpus\\m1\\x", "corpus\\\\m1"] {
+        rejected_by_the_release_gate(
+            |repo| repo.write("source/notes.txt", format!("see {path} for it\n")),
+            &["source/notes.txt: holds the FreshBench identifier \"corpus"],
+        );
+    }
+    // Another directory whose name begins with it.
+    let repo = Repo::copy();
+    repo.write("source/notes.txt", "see corpus/m10 and mycorpus/m1x\n");
+    assert_clean(&release(&repo));
     for pin in [
         "31f3358c4d0de8a4c53162bc4546b4d8e0b63c78",
         "15b6f2c52c379cf9361f22edaa75886602e5e1ff",

@@ -358,6 +358,14 @@ impl Sources {
         Ok(found)
     }
 
+    /// The one `[[function_build]]` or `[[type_build]]` of this slice at an
+    /// optimization level.
+    fn build_of(&self, table: &str, variant: &str) -> Result<Value> {
+        let mut keys = BUILD_KEYS.to_vec();
+        keys.push(("optimization", variant));
+        self.only(table, &keys)
+    }
+
     /// The entry that [`Self::matching`] finds; it must be exactly one.
     fn only(&self, table: &str, keys: &[(&str, &str)]) -> Result<Value> {
         <[Value; 1]>::try_from(self.matching(table, keys)?)
@@ -386,10 +394,8 @@ struct Inputs {
 
 impl Inputs {
     fn select(sources: &Sources, variant: &str) -> Result<Self> {
-        let mut keys = BUILD_KEYS.to_vec();
-        keys.push(("optimization", variant));
-        let function_build = sources.only("function_build", &keys)?;
-        let type_build = sources.only("type_build", &keys)?;
+        let function_build = sources.build_of("function_build", variant)?;
+        let type_build = sources.build_of("type_build", variant)?;
         let function_dataset = text_at(&function_build, "id")?;
         let source = text_at(&function_build, "source")?;
         if text_at(&type_build, "function_dataset")? != function_dataset
@@ -477,7 +483,8 @@ fn shared_prototypes(sources: &Sources) -> Result<BTreeMap<String, Prototype>> {
     type Variants = BTreeMap<String, Vec<(Value, Value)>>;
     type Identities = BTreeMap<String, (Identity, Variants)>;
     let mut signatures: BTreeMap<String, Identities> = BTreeMap::new();
-    for spec in sources.matching("type_build", &BUILD_KEYS)? {
+    for variant in VARIANTS {
+        let spec = sources.build_of("type_build", variant)?;
         for row in sources.rows(text_at(&spec, "jsonl")?)? {
             if *subscript(&row, "kind")? != Value::str("prototype") {
                 continue;

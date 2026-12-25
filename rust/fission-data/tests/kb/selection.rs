@@ -170,3 +170,38 @@ fn a_semantic_build_of_other_datasets_is_refused() {
     });
     rejects(result, "does not cover");
 }
+
+/// Puts before the others a zlib type build of `level` whose parameter names
+/// sort before the committed ones, so that a builder that shares its
+/// prototypes picks them.
+fn add_renamed_type_build(repo: &Repo, level: &str) {
+    let types = "databases/other/renamed.jsonl";
+    let rows = repo.read("databases/types/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2/types.jsonl");
+    assert!(rows.contains("\"name\":\"s\""));
+    repo.write(types, rows.replace("\"name\":\"", "\"name\":\"A_"));
+    let entry = build_entry(
+        "type_build",
+        ["zlib", "1.3.1", "linux-x86_64", "gcc", "13.3.0"],
+        level,
+        types,
+    );
+    repo.replace(CATALOG, "[[source]]", &format!("{entry}[[source]]"));
+}
+
+/// Prototypes are shared between the optimization levels of the slice. A zlib
+/// build at another level is not one of them.
+#[test]
+fn a_type_build_of_another_optimization_level_changes_nothing() {
+    let repo = Repo::copy();
+    add_renamed_type_build(&repo, "O3");
+    let out = tempfile::tempdir().unwrap();
+    build_zlib(repo.root(), &out.path().join("O2"), "O2").unwrap();
+    assert_same_files(&version_root().join("O2"), &out.path().join("O2"));
+}
+
+/// The O2 dataset reads the O0 type build too, for the shared prototypes.
+#[test]
+fn two_type_builds_of_a_shared_level_are_refused() {
+    let result = build_after(|repo| add_renamed_type_build(repo, "O0"));
+    rejects(result, "2 [[type_build]] entries");
+}

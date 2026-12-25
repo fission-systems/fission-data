@@ -217,8 +217,10 @@ fn a_dataset_built_with_an_unpinned_version_is_rejected() {
     rejected(&repo, &["gcc 13.2.0 is not a pinned toolchain"]);
 }
 
-/// A dataset of its own, beside the committed ones.
-const EXTRA: &str = "datasets/fkb/extra/1.0.0";
+/// A dataset of its own, beside the committed ones. It is a fragment that only
+/// the toolchain check reads, so it stays out of `datasets/fkb`, which holds
+/// nothing but what the builders write.
+const EXTRA: &str = "datasets/extra/1.0.0";
 
 /// A compiler record that claims a compiler for a target.
 fn compiler_record(id: &str, version: &str, target: &str, package: &str) -> String {

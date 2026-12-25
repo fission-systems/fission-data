@@ -680,6 +680,7 @@ dependencies = [
  "fission-kb",
  "object",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

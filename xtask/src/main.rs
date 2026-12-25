@@ -10,6 +10,7 @@ use fission_data::kb::{generation, scale, zlib};
 use fission_data::{validate, Options};
 
 mod names_eval;
+mod names_eval_pe;
 
 #[derive(Parser)]
 #[command(name = "xtask", bin_name = "cargo xtask", about)]
@@ -31,6 +32,25 @@ enum Command {
     /// Measure what a names-only image of musl names in stripped static
     /// programs (needs Docker).
     NamesEval(NamesEvalArgs),
+    /// Measure what a names-only image of the Microsoft runtime names in
+    /// x86-64 Windows programs that have linker maps.
+    NamesEvalPe(NamesEvalPeArgs),
+}
+
+#[derive(clap::Args)]
+struct NamesEvalPeArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// The names-only image; `<image>.records.jsonl` is read beside it.
+    #[arg(long, value_name = "FPK3")]
+    image: PathBuf,
+    /// Directory of `<name>.exe` programs, each with its `<name>.map`.
+    #[arg(long, value_name = "DIR")]
+    programs: PathBuf,
+    /// Report file [default: target/names-eval-pe/report.json].
+    #[arg(long, value_name = "FILE")]
+    report: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -206,6 +226,19 @@ fn run_names_eval(args: NamesEvalArgs) -> Result<()> {
     names_eval::run(&root, &options)
 }
 
+fn run_names_eval_pe(args: NamesEvalPeArgs) -> Result<()> {
+    let root = repository(args.root);
+    let report = args.report.map_or_else(
+        || root.join("target/names-eval-pe/report.json"),
+        |report| resolve(&report),
+    );
+    names_eval_pe::run(&names_eval_pe::Options {
+        image: resolve(&args.image),
+        programs: resolve(&args.programs),
+        report,
+    })
+}
+
 /// Reports the failure of a builder.
 fn exit(result: Result<()>) -> ExitCode {
     match result {
@@ -251,5 +284,6 @@ fn main() -> ExitCode {
         Command::BuildGeneration(args) => exit(run_build_generation(args)),
         Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),
         Command::NamesEval(args) => exit(run_names_eval(args)),
+        Command::NamesEvalPe(args) => exit(run_names_eval_pe(args)),
     }
 }

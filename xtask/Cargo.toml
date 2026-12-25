@@ -11,11 +11,15 @@ publish = false
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 fission-data = { path = "../rust/fission-data" }
-# The names-only image that `names-eval` builds and measures.
+# The names-only images that `names-eval` and `names-eval-pe` measure.
 fission-kb = { path = "../rust/fission-kb", features = ["writer"] }
-# The symbol tables of the programs that `names-eval` measures.
-object = { version = "0.37", default-features = false, features = ["read_core", "elf", "std"] }
+# The programs that are measured: the symbol tables of the ELF ones, the
+# sections and exception directory of the PE ones.
+object = { version = "0.37", default-features = false, features = ["read_core", "elf", "pe", "std"] }
 serde_json = "1.0"
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

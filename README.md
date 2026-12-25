@@ -126,7 +126,10 @@ The Rust tests also cover the FKB v2 datasets under `datasets/fkb/`, which
 `cargo xtask build-zlib` and `cargo xtask build-generation` rebuild (see
 [`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)). `cargo xtask names-eval` (needs
 Docker) measures what a names-only image of musl names in stripped static
-programs ([`docs/FKB_NAMES_ELF.md`](docs/FKB_NAMES_ELF.md)). The Rust reader is
+programs ([`docs/FKB_NAMES_ELF.md`](docs/FKB_NAMES_ELF.md)). `cargo xtask
+names-eval-pe` measures what an image of the Microsoft runtime names in Windows
+programs, from your own image, programs and linker maps
+([`docs/FKB_NAMES_PE.md`](docs/FKB_NAMES_PE.md)). The Rust reader is
 checked against the same committed tables:
 
 ```sh

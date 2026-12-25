@@ -51,7 +51,9 @@ answer given here (`limit` in `fixtures/detection/cases.toml`).
 | a C program that holds a path with `library/core/src/` as data | no toolchain |
 
 A compiler that none of the rules knows, and that links the C startup files of
-GCC, would be reported as `gcc`; no fixture measures that.
+GCC, would be reported as `gcc`, and as `clang` when the program also holds
+objects that Clang compiled. The release programs of LDC 1.41.0, a compiler for
+D, get both answers. LDC is not pinned, so no fixture measures that.
 
 ## Rule file
 

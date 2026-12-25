@@ -3,17 +3,24 @@
 
 use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
-use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
 use sha2::{Digest, Sha256};
+use zstd::stream::read::Decoder;
+use zstd::zstd_safe::zstd_sys::ZSTD_ErrorCode::ZSTD_error_frameParameter_windowTooLarge;
 
 use super::verify::member_path;
 use super::{io_error, InstallError, Limits};
 use crate::release::{hex, validate_member_path, RELEASE_MANIFEST_PATH};
 
 type Result<T> = std::result::Result<T, InstallError>;
+
+/// How a standard zstd frame starts.
+const ZSTD_MAGIC: [u8; 4] = [0x28, 0xb5, 0x2f, 0xfd];
+/// The largest window the decoder may allocate, as a power of two: 64 MiB, the
+/// most that compression levels up to 21 use.
+const WINDOW_LOG_MAX: u32 = 26;
 
 /// Passes `inner` through, computing its digest.
 pub(super) struct Hashing<R> {
@@ -70,8 +77,7 @@ pub(super) fn open_pinned(path: &Path, expected: &str, limits: &Limits) -> Resul
 
 /// Copy the archive to the new file `copy` and check the digest of what was
 /// written. The decoder reads only the copy, so it gets no byte that misses the
-/// pin even if the caller's file changes. That matters because a hostile frame
-/// can make the decoder allocate without bound (RUSTSEC-2026-0344).
+/// pin even if the caller's file changes.
 pub(super) fn private_copy(
     archive: File,
     expected: &str,
@@ -97,8 +103,19 @@ pub(super) fn private_copy(
     Ok(file)
 }
 
-fn zstd_error(error: impl std::fmt::Display) -> InstallError {
-    InstallError::Archive(format!("zstd: {error}"))
+fn zstd_error(error: io::Error) -> InstallError {
+    let window_too_large = error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<zstd::Error>())
+        .is_some_and(|cause| cause.is(ZSTD_error_frameParameter_windowTooLarge));
+    InstallError::Archive(if window_too_large {
+        format!(
+            "zstd: the frame needs a window above {} MiB",
+            1_u64 << (WINDOW_LOG_MAX - 20)
+        )
+    } else {
+        format!("zstd: {error}")
+    })
 }
 
 fn tar_error(error: io::Error) -> InstallError {
@@ -149,16 +166,23 @@ pub(super) fn unpack(
     limits: &Limits,
     extracted: &mut dyn FnMut() -> Result<()>,
 ) -> Result<Vec<String>> {
-    // The decoder refuses a window above 100 MiB, but only when it is reset
-    // after it has read a first header; the first one allocates no window.
-    // So it reads the header once before it starts.
-    let mut decoder = FrameDecoder::new();
-    decoder.init(&mut file).map_err(zstd_error)?;
+    // libzstd would also pass over a skippable frame, and reads the formats
+    // older than zstd 0.8 when another dependency turns its `legacy` feature
+    // on. Neither is accepted.
+    let mut start = Vec::new();
+    (&mut file)
+        .take(ZSTD_MAGIC.len() as u64)
+        .read_to_end(&mut start)
+        .map_err(zstd_error)?;
+    if start != ZSTD_MAGIC {
+        return Err(InstallError::Archive("zstd: not a zstd frame".to_owned()));
+    }
     file.seek(SeekFrom::Start(0)).map_err(zstd_error)?;
 
-    let mut source = BufReader::new(file);
+    let mut decoder = Decoder::new(file).map_err(zstd_error)?.single_frame();
+    decoder.window_log_max(WINDOW_LOG_MAX).map_err(zstd_error)?;
     let mut stream = Bounded {
-        inner: StreamingDecoder::new_with_decoder(&mut source, decoder).map_err(zstd_error)?,
+        inner: decoder,
         limit: limits.max_unpacked_bytes,
         count: 0,
         failure: None,
@@ -169,7 +193,8 @@ pub(super) fn unpack(
     }
     let members = members?;
 
-    if source.read(&mut [0]).map_err(zstd_error)? != 0 {
+    // The decoder stopped at the end of the frame; the file must too.
+    if stream.inner.finish().read(&mut [0]).map_err(zstd_error)? != 0 {
         return Err(InstallError::Archive(
             "data after the zstd frame".to_owned(),
         ));

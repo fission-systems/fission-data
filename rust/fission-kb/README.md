@@ -89,8 +89,9 @@ The `install` cargo feature (off by default, Unix and Windows) adds
 activates and rolls back releases (ADR 0005, section 4). It takes a runtime
 archive as a local file together with the SHA-256 that the caller pinned, and has
 no network access. Fetching the archive, keeping the pin and the command line
-belong to the consumer. The feature adds `fs4`, `ruzstd` and `tar`; the default
-features and their dependencies do not change.
+belong to the consumer. The feature adds `fs4`, `tar` and `zstd`; the default
+features and their dependencies do not change. It compiles libzstd, so it needs
+a C compiler.
 
 ```text
 <data root>/<target>/
@@ -123,21 +124,31 @@ install leaves the active release as it was.
   To repair it, delete its directory and install it again.
 - Old releases are not removed.
 
-**Known advisory.** The zstd decoder, `ruzstd` 0.8.1, is subject to
-RUSTSEC-2026-0344: a hostile frame can make it allocate gigabytes and end the
-process. The fix, in 0.9.1, needs Rust 1.87, above this crate's MSRV. The
-installer decodes only bytes that match the pinned digest, so it takes a hostile
-pin to reach the decoder, and the active release survives the crash. `cargo
-audit` and `cargo deny check advisories` still report it, in this repository and
-in any consumer that enables the feature.
+**The decoder** is libzstd, the reference implementation, through the `zstd`
+crate. `zstd-sys` builds it from the C sources it ships. The crate's default
+features are off, which leaves out the dictionary builder and the formats older
+than zstd 0.8; another dependency of a consumer can turn them on, so the
+installer itself accepts only the standard format. An archive does not decide
+how much memory decoding takes:
+
+- the window that a frame header asks for is limited to 64 MiB, set explicitly,
+  and a frame that asks for more is refused before the window is allocated;
+- a block cannot decode to more than 128 KiB, or than the window if that is
+  smaller, and libzstd refuses one that would.
+
+The decoder therefore holds the window and a few buffers of a block's size,
+under 65 MiB, however far the archive expands. What is written is bounded apart
+from that, by `Limits`: the archive, the unpacked stream, each member, the
+manifest and the number of members.
 
 Whoever builds a runtime archive has to keep to what the installer accepts:
-regular files only (no directory entries, no PAX or GNU long-name headers), and
-a zstd window of at most 100 MiB. Levels up to 21 stay within it; level 22 and
-`--long` use 128 MiB for large inputs.
+regular files only (no directory entries, no PAX or GNU long-name headers), in
+one zstd frame with nothing before or after it, not even a skippable frame, and
+with a window of at most 64 MiB. Levels up to 21 stay within it; level 22 and
+`--long` can exceed it.
 
 ```sh
-cargo test --locked --features install,writer --test install
+cargo test --locked --features install,writer --test install --test install_memory
 ```
 
 ## Names-only images

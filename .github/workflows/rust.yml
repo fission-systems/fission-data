@@ -47,6 +47,6 @@ jobs:
       - name: Install pinned Rust toolchain
         run: rustup toolchain install 1.100.1 --profile minimal --component clippy
       - name: Clippy
-        run: cargo clippy --locked -p fission-kb --features install,writer --lib --test install --test release_manifest -- -D warnings
+        run: cargo clippy --locked -p fission-kb --features install,writer --lib --test install --test install_memory --test release_manifest -- -D warnings
       - name: Test installing releases
-        run: cargo test --locked -p fission-kb --features install,writer --test install --test release_manifest
+        run: cargo test --locked -p fission-kb --features install,writer --test install --test install_memory --test release_manifest

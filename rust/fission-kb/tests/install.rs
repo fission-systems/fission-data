@@ -5,6 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -17,7 +18,6 @@ use fission_kb::install::{
 };
 use fission_kb::release::{ImageEntry, ManifestError};
 use fission_kb::resolver::KnowledgeResolver;
-use ruzstd::encoding::{compress_to_vec, CompressionLevel};
 use serde_json::{json, Value};
 use tar::EntryType;
 use tempfile::TempDir;
@@ -225,8 +225,16 @@ fn tar_of(entries: &[Vec<u8>]) -> Vec<u8> {
     tar
 }
 
+/// `tar` as one frame of the reference encoder.
+fn encode(tar: &[u8], level: i32, checksum: bool) -> Vec<u8> {
+    let mut encoder = zstd::Encoder::new(Vec::new(), level).unwrap();
+    encoder.include_checksum(checksum).unwrap();
+    encoder.write_all(tar).unwrap();
+    encoder.finish().unwrap()
+}
+
 fn compress(tar: &[u8]) -> Vec<u8> {
-    compress_to_vec(tar, CompressionLevel::Fastest)
+    encode(tar, 1, false)
 }
 
 // ---- Stores -----------------------------------------------------------------
@@ -512,7 +520,8 @@ fn a_release_compressed_again_keeps_the_previous_release() {
     sandbox.install("1.1.0").unwrap();
     // The same content in other bytes, so another archive digest.
     let tar = Fixture::new("1.1.0").tar();
-    let other = compress_to_vec(tar.as_slice(), CompressionLevel::Uncompressed);
+    let other = encode(&tar, 1, true);
+    assert_ne!(other, compress(&tar));
     let report = sandbox.install_archive(&other).unwrap();
     assert_eq!(report.outcome, Outcome::Activated);
     assert_eq!(sandbox.pointer()["archive_sha256"], sha256_hex(&other));
@@ -1405,15 +1414,21 @@ fn oversized_archives_are_refused() {
     }
 }
 
-/// A frame whose window is 128 MiB, above what the installer allocates, with
-/// one raw block that holds an empty tar file.
-fn wide_window_frame() -> Vec<u8> {
+/// A frame with one raw block that holds an empty tar file. `header` is what
+/// is between the magic number and the block.
+fn empty_tar_frame(header: &[u8]) -> Vec<u8> {
     let data = vec![0; 1024];
-    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x00, 17 << 3];
+    let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd];
+    frame.extend_from_slice(header);
     let block = (u32::try_from(data.len()).unwrap() << 3) | 1;
     frame.extend_from_slice(&block.to_le_bytes()[..3]);
     frame.extend_from_slice(&data);
     frame
+}
+
+/// A frame whose window is 128 MiB, above what the installer allocates.
+fn wide_window_frame() -> Vec<u8> {
+    empty_tar_frame(&[0x00, 17 << 3])
 }
 
 #[test]
@@ -1460,17 +1475,11 @@ fn malformed_archives_are_refused() {
 
 /// Releases are compressed by the reference implementation, so its frames,
 /// with checksums and high compression levels, have to decode.
-#[cfg(unix)]
 #[test]
 fn an_archive_compressed_by_libzstd_installs() {
-    use std::io::Write as _;
-
     let tar = Fixture::new("1.0.0").tar();
     for level in [1, 3, 19] {
-        let mut encoder = zstd::Encoder::new(Vec::new(), level).unwrap();
-        encoder.include_checksum(true).unwrap();
-        encoder.write_all(&tar).unwrap();
-        let archive = encoder.finish().unwrap();
+        let archive = encode(&tar, level, true);
         // Compressed blocks, not stored ones. The image's payloads are deflated
         // already, so the ratio is modest.
         assert!(
@@ -1482,5 +1491,76 @@ fn an_archive_compressed_by_libzstd_installs() {
         let sandbox = Sandbox::new();
         sandbox.install_archive(&archive).unwrap();
         assert_eq!(sandbox.active(), "1.0.0");
+    }
+}
+
+/// The window a frame asks for is allocated, so it is limited to 64 MiB, the
+/// most that compression levels up to 21 use.
+#[test]
+fn a_window_above_64_mib_is_refused() {
+    // 72 MiB: 64 MiB and one eighth.
+    let above = empty_tar_frame(&[0x00, (16 << 3) | 1]);
+    // A single segment, whose window is its content: 90 MiB.
+    let mut header = vec![0xa0];
+    header.extend_from_slice(&(90_u32 << 20).to_le_bytes());
+    let single_segment = empty_tar_frame(&header);
+
+    let tar = Fixture::new("1.1.0").tar();
+    let with_window = |log| {
+        let mut encoder = zstd::Encoder::new(Vec::new(), 3).unwrap();
+        encoder.window_log(log).unwrap();
+        encoder.write_all(&tar).unwrap();
+        encoder.finish().unwrap()
+    };
+
+    for archive in [above, single_segment, with_window(27)] {
+        let error = refused(&archive);
+        assert!(
+            matches!(&error, InstallError::Archive(message) if message.contains("window")),
+            "{error}"
+        );
+    }
+    let sandbox = Sandbox::installed();
+    sandbox.install_archive(&with_window(26)).unwrap();
+    assert_eq!(sandbox.active(), "1.1.0");
+}
+
+/// An archive is one whole frame of the standard format.
+#[test]
+fn anything_but_one_whole_frame_is_refused() {
+    let release = Fixture::new("1.1.0");
+    let tar = release.tar();
+    let archive = release.archive();
+    let checked = encode(&tar, 1, true);
+    let mut wrong_checksum = checked.clone();
+    *wrong_checksum.last_mut().unwrap() ^= 1;
+    // Every member in one frame, the end of the tar file in another.
+    let (members, end) = tar.split_at(tar.len() - 1024);
+    // A frame that a decoder passes over.
+    let skippable = [&[0x50, 0x2a, 0x4d, 0x18, 4, 0, 0, 0][..], b"skip"].concat();
+    // The magic number of the format of zstd 0.7.
+    let legacy = [&[0x27, 0xb5, 0x2f, 0xfd][..], &archive[4..]].concat();
+    for (message, bytes) in [
+        (
+            "after the zstd frame",
+            [compress(members), compress(end)].concat(),
+        ),
+        (
+            "after the zstd frame",
+            [archive.clone(), skippable.clone()].concat(),
+        ),
+        ("not a zstd frame", [skippable, archive.clone()].concat()),
+        ("not a zstd frame", legacy),
+        ("zstd", archive[..5].to_vec()),
+        ("zstd", archive[..archive.len() - 1].to_vec()),
+        // All the data is there, the checksum is not whole.
+        ("zstd", checked[..checked.len() - 1].to_vec()),
+        ("checksum", wrong_checksum),
+    ] {
+        let error = refused(&bytes);
+        assert!(
+            matches!(&error, InstallError::Archive(found) if found.contains(message)),
+            "{message}: {error}"
+        );
     }
 }

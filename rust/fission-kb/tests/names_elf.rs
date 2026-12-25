@@ -33,10 +33,14 @@ const EXEC: u64 = 0x6;
 
 const PC32: u32 = 2;
 const PLT32: u32 = 4;
+const TLSLD: u32 = 20;
+const GOTPCRELX: u32 = 41;
 const REX_GOTPCRELX: u32 = 42;
 const ADR_PREL_PG_HI21: u32 = 275;
 const ADD_ABS_LO12_NC: u32 = 277;
 const CALL26: u32 = 283;
+const TLSGD_ADR_PAGE21: u32 = 513;
+const TLSGD_ADD_LO12_NC: u32 = 514;
 
 #[derive(Clone)]
 struct Section {
@@ -542,6 +546,24 @@ fn leaves_out_what_is_not_a_plain_function() {
     assert_eq!(skipped(&library, "unreadable"), 1);
 }
 
+/// A function that cannot be reached, such as one that is only
+/// `__builtin_unreachable()`, has no code: its symbol is at the end of its
+/// section.
+#[test]
+fn a_function_without_code_is_not_a_damaged_one() {
+    let mut object = Object::new(EM_X86_64);
+    object.function("plain", GLOBAL, &x64(1, 40));
+    let empty = object.section(".text.never", &[]);
+    object.symbol("never", empty, 0, 0, GLOBAL, FUNC);
+    let ends = object.function("ends", GLOBAL, &x64(2, 40));
+    object.symbol("after_ends", ends, 40, 0, GLOBAL, FUNC);
+
+    let library = read(&object);
+
+    assert_eq!(library.functions.len(), 2, "{:?}", library.functions);
+    assert_eq!(skipped(&library, "unreadable"), 0, "{:?}", library.skipped);
+}
+
 #[test]
 fn counts_members_that_are_not_readable_elf_by_reason() {
     let mut good = Object::new(EM_X86_64);
@@ -899,6 +921,92 @@ fn identifies_a_relaxed_aarch64_function_in_linked_bytes() {
     assert!(identify(&resolver, linux_aarch64_target(), "c", &linked).is_empty());
 }
 
+/// The local-dynamic sequence of code built with `-fno-plt`: a linker rewrites
+/// all 13 bytes of it, one more than the sequence through the PLT has, and the
+/// windows of the two relocations overlap.
+#[test]
+fn identifies_a_function_whose_rewritten_windows_overlap() {
+    let mut code = x64(1, 64);
+    // lea x@tlsld(%rip), %rdi; call *__tls_get_addr@GOTPCREL(%rip)
+    code[8..21].copy_from_slice(&[0x48, 0x8d, 0x3d, 0, 0, 0, 0, 0xff, 0x15, 0, 0, 0, 0]);
+    let mut object = Object::new(EM_X86_64);
+    let section = object.function("local_dynamic", GLOBAL, &code);
+    object.relocation(section, 11, TLSLD);
+    object.relocation(section, 17, GOTPCRELX);
+    let built = built(&[object]);
+    let mut linked = code;
+    // data16 data16 data16 mov %fs:0, %rax, one `data16` longer.
+    linked[8..21].copy_from_slice(&[
+        0x66, 0x66, 0x66, 0x66, 0x64, 0x48, 0x8b, 0x04, 0x25, 0, 0, 0, 0,
+    ]);
+
+    let resolver = resolver(&built);
+    let found = identify(&resolver, linux_x64_target(), "c", &linked);
+
+    assert_eq!(usable(&found), BTreeSet::from(["local_dynamic"]));
+    linked[21] ^= 1;
+    assert!(identify(&resolver, linux_x64_target(), "c", &linked).is_empty());
+}
+
+/// The general-dynamic sequence of AArch64 is rewritten through the `nop`
+/// after the call, which has no relocation of its own. The linked words are
+/// those that GNU ld 2.40 writes.
+#[test]
+fn identifies_a_relaxed_aarch64_thread_local_sequence() {
+    let mut code = a64(1, 16);
+    // adrp x0; add x0, x0; bl __tls_get_addr; nop
+    code[8..24].copy_from_slice(&words(&[
+        0x9000_0000,
+        0x9100_0000,
+        0x9400_0000,
+        0xd503_201f,
+    ]));
+    let mut object = Object::new(EM_AARCH64);
+    let section = object.function("general_dynamic", GLOBAL, &code);
+    object.relocation(section, 8, TLSGD_ADR_PAGE21);
+    object.relocation(section, 12, TLSGD_ADD_LO12_NC);
+    object.relocation(section, 16, CALL26);
+    let built = built(&[object]);
+    let mut linked = code.clone();
+    // movz x0, #0, lsl #16; movk x0, #0x14; mrs x1, tpidr_el0; add x0, x1, x0
+    linked[8..24].copy_from_slice(&words(&[
+        0xd2a0_0000,
+        0xf280_0280,
+        0xd53b_d041,
+        0x8b00_0020,
+    ]));
+
+    let found = identify(&resolver(&built), linux_aarch64_target(), "c", &linked);
+
+    assert_eq!(usable(&found), BTreeSet::from(["general_dynamic"]));
+}
+
+/// A stub that loads a constant and returns is two instructions on AArch64, 8
+/// bytes, which any program has. On x86-64 such a stub is below the limit.
+#[test]
+fn two_aarch64_instructions_are_too_little_to_name() {
+    let stub = words(&[0x5280_00e0, 0xd65f_03c0]); // mov w0, #7; ret
+    let longer = words(&[0x5280_00e0, 0x1100_0400, 0xd65f_03c0]); // and add
+    let mut object = Object::new(EM_AARCH64);
+    object.function("seven", GLOBAL, &stub);
+    object.function("eight", GLOBAL, &longer);
+    let aarch64 = built(&[object]);
+    let resolver_a64 = resolver(&aarch64);
+
+    assert!(identify(&resolver_a64, linux_aarch64_target(), "c", &stub).is_empty());
+    let found = identify(&resolver_a64, linux_aarch64_target(), "c", &longer);
+    assert_eq!(usable(&found), BTreeSet::from(["eight"]));
+    assert_eq!(aarch64.report.functions, 2);
+    assert_eq!(aarch64.report.identifiable, 1);
+
+    let code = x64(3, 8);
+    let mut object = Object::new(EM_X86_64);
+    object.function("eight_bytes", GLOBAL, &code);
+    let x86_64 = built(&[object]);
+    let found = identify(&resolver(&x86_64), linux_x64_target(), "c", &code);
+    assert_eq!(usable(&found), BTreeSet::from(["eight_bytes"]));
+}
+
 #[test]
 fn tags_c_plus_plus_and_rust_symbols() {
     let symbols = [
@@ -931,6 +1039,42 @@ fn tags_c_plus_plus_and_rust_symbols() {
     for language in ["c", "cpp", "rust"] {
         let found = identify(&resolver, linux_x64_target(), language, &x64(1, 40));
         assert_eq!(usable(&found), BTreeSet::from(["copy_bytes"]), "{language}");
+    }
+}
+
+/// rustc writes `::` inside generic arguments as `..`, and LLVM adds suffixes
+/// after a `.`: neither ends the symbol. A C++ name can hold what looks like a
+/// hash, but goes on with its parameters.
+#[test]
+fn tags_legacy_rust_symbols_that_hold_dots() {
+    let symbols = [
+        (
+            "_ZN42_$LT$$RF$T$u20$as$u20$core..fmt..Debug$GT$3fmt17h0123456789abcdefE",
+            "rust",
+            "rust-legacy",
+        ),
+        (
+            "_ZN4core3ptr13drop_in_place17h0123456789abcdefE.llvm.12345ABCDE",
+            "rust",
+            "rust-legacy",
+        ),
+        ("_ZN3foo17h0123456789abcdefEv", "cpp", "itanium"),
+    ];
+    let mut object = Object::new(EM_X86_64);
+    for (index, (name, ..)) in symbols.iter().enumerate() {
+        object.function(name, GLOBAL, &x64(index as u8 * 9 + 1, 40));
+    }
+
+    let built = built(&[object]);
+
+    for (name, language, scheme) in symbols {
+        let symbol = built
+            .records
+            .iter()
+            .find(|record| record["payload"]["canonical_name"] == name)
+            .unwrap_or_else(|| panic!("no symbol {name}"));
+        assert_eq!(symbol["language"], language, "{name}");
+        assert_eq!(symbol["payload"]["scheme"], scheme, "{name}");
     }
 }
 
@@ -1010,12 +1154,18 @@ fn refuses_inputs_of_different_targets() {
 
 #[test]
 fn says_why_nothing_was_read() {
-    let message = build(&[input("thin", thin_archive(2))])
-        .err()
-        .expect("nothing to identify")
-        .to_string();
+    let bitcode = archive(&[b"BC\xc0\xde bitcode".to_vec()]);
+    for (data, reason) in [
+        (thin_archive(2), "thin_archive_member: 2"),
+        (bitcode, "llvm_bitcode: 1"),
+    ] {
+        let message = build(&[input("unread", data)])
+            .err()
+            .expect("nothing to identify")
+            .to_string();
 
-    assert!(message.contains("thin_archive_member"), "{message}");
+        assert!(message.contains(reason), "{message}");
+    }
 }
 
 #[test]

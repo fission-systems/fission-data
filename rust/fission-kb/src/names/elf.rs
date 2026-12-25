@@ -19,6 +19,7 @@ use object::read::elf::{FileHeader, Rel as _, Rela as _, SectionHeader as _, Sym
 use object::{elf, Endianness, SectionIndex, SymbolIndex};
 
 use super::Relocation;
+use crate::byte_identification::identifies_by_bytes;
 use crate::error::{Error, Result};
 
 type Header = elf::FileHeader64<Endianness>;
@@ -37,6 +38,18 @@ const MAX_WINDOW: u64 = 16;
 pub enum Machine {
     X86_64,
     Aarch64,
+}
+
+impl Machine {
+    /// Whether a function has enough code for its name to be told from
+    /// others. The reader's limit of 8 bytes without relocations was measured
+    /// on x86-64 code, where it leaves out the stubs that load a constant and
+    /// return (`docs/FKB_IDENTIFICATION_LIMITS.md`). On AArch64 such a stub is
+    /// two instructions, exactly 8 bytes, so it takes a third one there.
+    #[must_use]
+    pub fn identifiable(self, size: u64, masked: u64) -> bool {
+        identifies_by_bytes(size, masked) && (self != Self::Aarch64 || size >= 12)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -225,7 +238,7 @@ fn invalid(error: impl std::fmt::Display) -> Error {
     Error::Generation(format!("not a readable library: {error}"))
 }
 
-fn is_bitcode(data: &[u8]) -> bool {
+pub(super) fn is_bitcode(data: &[u8]) -> bool {
     BITCODE_MAGICS.iter().any(|magic| data.starts_with(magic))
 }
 
@@ -498,8 +511,13 @@ fn read_functions(
                 .unwrap_or(length)
                 .min(length),
         };
-        if start >= length || end > length {
+        if start > length || end > length {
             library.skip("unreadable");
+            continue;
+        }
+        // A function that cannot be reached has no code: its symbol is at the
+        // end of its section.
+        if start == end {
             continue;
         }
         if let Some(reason) = section.unread {

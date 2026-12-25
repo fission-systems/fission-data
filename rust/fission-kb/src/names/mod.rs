@@ -131,6 +131,15 @@ impl Platform {
         }
     }
 
+    /// Whether a function has enough code for its name to be told from
+    /// others.
+    fn identifiable(self, size: u64, masked: u64) -> bool {
+        match self {
+            Self::LinuxAarch64 => elf::Machine::Aarch64.identifiable(size, masked),
+            Self::WindowsX64 | Self::LinuxX64 => identifies_by_bytes(size, masked),
+        }
+    }
+
     /// The languages of the programs that may hold the code, whatever
     /// language it was written in: a C function is as good in a C++ program.
     fn languages(self) -> &'static [&'static str] {
@@ -170,17 +179,20 @@ fn is_rust_v0(name: &str) -> bool {
 }
 
 /// An Itanium-like name whose last component is `h` and 16 hex digits, with an
-/// optional LLVM suffix.
+/// optional LLVM suffix. The path can hold `.` itself (`..` is `::` there), so
+/// the end of the name is found by its hash.
 fn is_rust_legacy(name: &str) -> bool {
-    if !name.starts_with("_ZN") {
-        return false;
-    }
-    let symbol = name.split_once('.').map_or(name, |(symbol, _)| symbol);
-    symbol
-        .strip_suffix('E')
-        .and_then(|rest| rest.len().checked_sub(19).and_then(|at| rest.get(at..)))
-        .and_then(|last| last.strip_prefix("17h"))
-        .is_some_and(|hash| hash.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    name.starts_with("_ZN")
+        && name.match_indices("17h").any(|(at, tag)| {
+            let rest = &name[at + tag.len()..];
+            let (Some(hash), Some(end)) = (rest.get(..16), rest.get(16..)) else {
+                return false;
+            };
+            hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+                && end
+                    .strip_prefix('E')
+                    .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('.'))
+        })
 }
 
 /// The target of x86-64 Windows programs.
@@ -293,26 +305,36 @@ fn from_elf(data: &[u8]) -> Result<Library> {
     })
 }
 
-/// Read an input with the reader of its object format: COFF if its members
-/// are COFF objects, else ELF.
+/// Read an input with the reader of its object format: ELF if it is an ELF
+/// object or an archive with ELF members, else COFF. An archive with neither
+/// goes to the ELF reader if it holds what that one counts by name, thin
+/// members or LLVM bitcode.
 fn read_input(data: &[u8]) -> Result<Library> {
     if elf::is_object(data) {
         return from_elf(data);
     }
     let invalid = |error| Error::Generation(format!("not a readable library: {error}"));
-    let (mut coff, mut elf) = (false, false);
+    let (mut coff, mut elf, mut counted_by_elf) = (false, false, false);
     let archive = ArchiveFile::parse(data).map_err(invalid)?;
     for member in archive.members() {
-        match FileKind::parse(member.map_err(invalid)?.data(data).map_err(invalid)?) {
+        let member = member.map_err(invalid)?;
+        // A thin member has no bytes to tell its format by.
+        if member.is_thin() {
+            counted_by_elf = true;
+            continue;
+        }
+        let content = member.data(data).map_err(invalid)?;
+        match FileKind::parse(content) {
             Ok(FileKind::Coff | FileKind::CoffBig | FileKind::CoffImport) => coff = true,
             Ok(FileKind::Elf32 | FileKind::Elf64) => elf = true,
-            _ => {}
+            _ => counted_by_elf |= elf::is_bitcode(content),
         }
     }
     match (coff, elf) {
         (true, true) => Err(mixed(["COFF".to_owned(), "ELF".to_owned()])),
-        (true, false) => from_coff(data),
-        _ => from_elf(data),
+        (false, true) => from_elf(data),
+        (false, false) if counted_by_elf => from_elf(data),
+        _ => from_coff(data),
     }
 }
 
@@ -468,7 +490,7 @@ fn catalog(
                     .map(|r| (r.offset, u32::from(r.width))),
             );
             let masked: u64 = intervals.iter().map(|(_, len)| u64::from(*len)).sum();
-            if !identifies_by_bytes(function.code.len() as u64, masked) {
+            if !platform.identifiable(function.code.len() as u64, masked) {
                 continue;
             }
             let mut normalized = function.code.clone();

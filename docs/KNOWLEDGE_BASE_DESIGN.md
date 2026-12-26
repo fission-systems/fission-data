@@ -506,6 +506,10 @@ semantic accuracy:
   deterministic function with these precedence rules:
   - `origin`: minimum of valid source/license evidence (`source_verified` >
     `identified` > `unknown`); missing license/source evidence is `unknown`.
+    Only evidence of the upstream source (`source`, `source-archive`) gives
+    `source_verified`: a license or a toolchain does not say which source a
+    claim came from, and `binary` evidence keeps a claim at `identified`
+    whatever else it refers to.
   - `derivation`: record contribution class; a mixed record stores the set in
     payload metadata and uses the least-trusted class for record-level summary
     (`ai_assisted` < `manual`/`measured`/`deterministic_generated`). Derivation

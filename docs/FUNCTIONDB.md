@@ -71,6 +71,16 @@ it to a fixed container path, compiles `libz.a`, parses ELF symbols/sections/
 relocations, resolves DWARF lines, and writes the JSONL and FPK outputs. The
 reproducibility workflow reruns this build and fails on any byte difference.
 
+The same build in Rust needs no Python in the container:
+
+```sh
+cargo xtask build-functiondb --inputs upstream/inputs
+```
+
+It compiles in the pinned image, reads the ELF objects on the host and takes
+`ar` and `addr2line` from the image. Its output is byte-identical, and the
+workflow compares it too (see [`REPRODUCIBILITY.md`](REPRODUCIBILITY.md)).
+
 ## Fission consumption
 
 Fission loads `databases/functions/**/*.fpk` from the resource root,
@@ -98,7 +108,8 @@ zero wrong names (details in [`FISSION_INTEGRATION.md`](FISSION_INTEGRATION.md))
 `tests/test_elf_extractor.py` additionally covers synthetic ELF64 objects:
 symbol filtering, skip reasons, relocation masking widths, omission stats,
 unsupported ELF class/endianness/machine, missing sections and DWARF path
-resolution.
+resolution. `rust/fission-data/tests/native/` holds the same cases for the Rust
+builder.
 
 These checks are independent of FreshBench evaluation corpora. Accuracy against
 ground-truth binaries is measured separately by

@@ -50,7 +50,7 @@ same pinned build into `databases/types` and `catalog/types.toml`; the
 reproducibility workflow rebuilds both databases and fails if `git diff` shows
 any change.
 
-## Compile stage
+## Rust FunctionDB builder
 
 `cargo xtask compile-native --inputs upstream/inputs --out <dir>` is the Rust
 compile stage of the FunctionDB builds. It verifies the pinned archive and
@@ -60,6 +60,13 @@ have no network. Each build gets a directory named after its id with the built
 tree and `compile.json`, which records the toolchain, the flags and the size
 and SHA-256 of every object. The command prints those digests, and the
 reproducibility workflow compares two clean compiles.
+
+`cargo xtask build-functiondb --inputs upstream/inputs [--out-root <dir>]`
+replaces `tools/build_functiondb.py`: it runs the compile stage in a temporary
+directory, parses the ELF objects itself and runs `addr2line` from the pinned
+image on them. Its output is byte-identical to the committed
+`databases/functions`; the reproducibility workflow builds with both and
+compares. The Python builder stays until a later change removes it.
 
 ## Boundary of the guarantee
 

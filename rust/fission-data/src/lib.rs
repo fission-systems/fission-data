@@ -4,7 +4,7 @@
 //!
 //! Native datasets are built in two stages: [`compile`] builds the pinned
 //! library in the toolchain [`container`], and extraction reads the objects
-//! with [`elf`].
+//! with [`elf`] ([`functiondb`]).
 //!
 //! The data rules compare values loosely typed as they were read (TOML and
 //! JSON), so they are written against [`value::Value`] rather than fixed
@@ -17,6 +17,7 @@ pub mod container;
 pub mod elf;
 pub mod error;
 pub mod fpk;
+pub mod functiondb;
 pub mod json;
 pub mod kb;
 mod pattern;

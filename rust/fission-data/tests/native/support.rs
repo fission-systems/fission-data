@@ -322,12 +322,22 @@ impl Toolchain for Fake {
                 .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
                 .collect(),
         });
-        let build = invocation
-            .mounts
-            .iter()
-            .find(|mount| mount.container == "/tmp/functiondb-build")
-            .expect("the build directory is mounted");
-        *self.build_directory.borrow_mut() = Some(build.host.to_path_buf());
+        if command[0] == "addr2line" {
+            // Extraction only reads the source tree.
+            let [tree] = invocation.mounts else {
+                panic!("one mount for addr2line: {:?}", invocation.mounts);
+            };
+            assert_eq!(tree.container, "/tmp/functiondb-build/pkg-1.0");
+            assert!(tree.read_only);
+            assert!(tree.host.is_dir());
+        } else {
+            let build = invocation
+                .mounts
+                .iter()
+                .find(|mount| mount.container == "/tmp/functiondb-build")
+                .expect("the build directory is mounted");
+            *self.build_directory.borrow_mut() = Some(build.host.to_path_buf());
+        }
         if self.failing.as_deref() == Some(command[0].as_str()) {
             return Err(Error::value(format!("{} failed", command[0])));
         }

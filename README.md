@@ -148,7 +148,7 @@ records and captured fixture evidence ([`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.
 
 ```sh
 python3 tools/fetch_sources.py --dest upstream/inputs
-scripts/functiondb-build.sh
+scripts/functiondb-build.sh        # or: cargo xtask build-functiondb --inputs upstream/inputs
 scripts/typedb-build.sh
 python3 tools/build_semanticdb.py build
 python3 tools/generate_catalog.py

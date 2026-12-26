@@ -256,7 +256,7 @@ impl Sealer {
             .as_map_mut()?
             .insert("evidence_refs".to_owned(), strings(&refs));
         // Only the cited evidence, so that sealing a dataset is not quadratic.
-        let cited: Vec<Value> = refs
+        let mut cited: Vec<Value> = refs
             .iter()
             .filter_map(|id| self.evidence.get(id))
             .cloned()
@@ -287,7 +287,11 @@ impl Sealer {
                 Some(executed) => {
                     let subject = text_at(&record, "entity_id")?;
                     let payload = executed.payload(check, &claim_sha, subject);
-                    attested_refs.push(self.add_evidence(checks::EVIDENCE_KIND, &payload)?);
+                    let id = self.add_evidence(checks::EVIDENCE_KIND, &payload)?;
+                    if let Some(evidence) = self.evidence.get(&id) {
+                        cited.push(evidence.clone());
+                    }
+                    attested_refs.push(id);
                     attested_refs.sort();
                     executed.passed
                 }
@@ -493,7 +497,7 @@ pub(crate) fn pinned_build(root: &Path, variant: &str) -> Result<(Value, Value)>
 pub(crate) fn pinned_type_build(root: &Path, variant: &str) -> Result<Value> {
     let sources = Sources {
         root: root.to_path_buf(),
-        catalog: load_toml(&root.join("catalog/sources.toml"))?,
+        catalog: crate::matrix::read_catalog(root)?,
     };
     Ok(Inputs::select(&sources, variant)?.type_build)
 }
@@ -1968,7 +1972,12 @@ impl<'a> Builder<'a> {
         self.build_runtime()?;
         self.build_pattern()?;
 
-        for row in self.records.values().flatten().chain(&self.sealer.evidence) {
+        for row in self
+            .records
+            .values()
+            .flatten()
+            .chain(self.sealer.evidence.values())
+        {
             require_files(&self.sources.root, row)?;
         }
 

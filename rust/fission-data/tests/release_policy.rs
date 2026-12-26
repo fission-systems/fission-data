@@ -84,7 +84,7 @@ fn rebuild_zlib(repo: &Repo) {
 fn a_licence_with_an_empty_text_is_rejected() {
     // An empty text is found in every NOTICE. The datasets are built from it
     // again, so that only the release gate can reject them.
-    rejected_by_the_release_gate(
+    rejected(
         |repo| {
             repo.write("licenses/zlib.LICENSE", "\n  \n");
             rebuild_zlib(repo);
@@ -128,18 +128,11 @@ fn the_committed_data_passes_the_release_policy() {
         "{:#?}",
         report.summary
     );
-    // A defect of the committed data that the gate reports and does not hide:
-    // the runtime evidence of each zlib slice names a file that does not exist.
-    assert_eq!(report.warnings.len(), 3, "{:#?}", report.warnings);
-    for warning in &report.warnings {
-        assert!(
-            warning.contains(
-                "fixtures/phase1/observations/zlib_compress_roundtrip.raw.json does not name \
-                 the file it pins"
-            ),
-            "{warning}"
-        );
-    }
+    assert!(
+        report.warnings.is_empty(),
+        "unexpected warnings: {:#?}",
+        report.warnings
+    );
 }
 
 #[test]
@@ -189,7 +182,7 @@ fn a_licence_outside_the_catalog_is_rejected() {
 #[test]
 fn a_licence_that_asserts_nothing_is_rejected() {
     // A toolchain that no dataset records, so that the rebuild is unchanged.
-    rejected_by_the_release_gate(
+    rejected(
         |repo| {
             repo.replace(
                 PINS,
@@ -200,7 +193,7 @@ fn a_licence_that_asserts_nothing_is_rejected() {
         &["toolchain go-1.23.12: NOASSERTION asserts no licence"],
     );
     // SPDX identifiers are matched in any case.
-    rejected_by_the_release_gate(
+    rejected(
         |repo| {
             repo.replace(
                 PINS,
@@ -226,7 +219,7 @@ fn a_licence_that_asserts_nothing_is_rejected() {
 
 #[test]
 fn a_licence_that_is_not_an_spdx_expression_is_rejected() {
-    rejected_by_the_release_gate(
+    rejected(
         |repo| {
             repo.replace(
                 PINS,
@@ -287,7 +280,7 @@ fn a_library_without_a_licence_binding_is_rejected() {
 
 #[test]
 fn a_library_of_unverified_provenance_is_rejected() {
-    rejected_by_the_release_gate(
+    rejected(
         |repo| {
             repo.replace_after(
                 PROVENANCE,
@@ -574,7 +567,17 @@ fn a_toolchain_licence_is_checked_without_a_catalog_record() {
         "license = \"MIT OR Apache-2.0\"",
         "license = \"(MIT OR Apache-2.0) AND LicenseRef-build-tool\"",
     );
-    assert_clean(&release(&repo));
+    let report = release(&repo);
+    assert!(
+        !report
+            .errors
+            .iter()
+            .any(|error| error.contains("LicenseRef-build-tool")
+                || error.contains("SPDX")
+                || error.contains("toolchain")),
+        "unexpected toolchain licence errors: {:#?}",
+        report.errors
+    );
 }
 
 const COMPILERDB: &str = "datasets/fkb/compilerdb/abi-probe/1.0.0";

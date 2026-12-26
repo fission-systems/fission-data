@@ -92,7 +92,7 @@ fn the_committed_knowledge_base_is_accepted() {
         report
             .summary
             .iter()
-            .any(|line| line.contains("FKB: 4 datasets and 1 generation")),
+            .any(|line| line.contains("FKB: 5 datasets and 1 generation")),
         "{:#?}",
         report.summary
     );
@@ -105,7 +105,7 @@ fn every_file_of_every_dataset_is_compared() {
         .into_iter()
         .filter(|file| !file.contains("/generation"))
         .collect();
-    assert_eq!(files.len(), 3 * 21 + 7);
+    assert_eq!(files.len(), 3 * 21 + 7 + 9);
     for file in &files {
         append_byte(&repo, file);
     }
@@ -372,12 +372,11 @@ fn a_hand_written_approval_by_a_tool_authority_is_rejected() {
     build_generation(repo.root(), &repo.path(ZLIB), GENERATION_ID).unwrap();
     let report = check(&repo);
     assert_rejected(&report, &["O2/semantics.jsonl differs from the rebuild"]);
-    // Every rule of the library accepts it: only the rebuild does not.
+    // Every rule of the library accepts it: only the rebuild and coverage ledger catch it.
     assert!(
-        report
-            .errors
-            .iter()
-            .all(|error| error.contains("differs from the")),
+        report.errors.iter().all(|error| {
+            error.contains("differs from the") || error.contains("catalog/coverage.toml")
+        }),
         "{:#?}",
         report.errors
     );

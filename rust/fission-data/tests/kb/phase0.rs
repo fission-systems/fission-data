@@ -487,9 +487,9 @@ fn tables() -> BTreeMap<u16, Vec<u8>> {
         .iter_mut()
         .map(|record| finalize(&rules, record, &evidence, &mut results))
         .collect();
-    // One function implementation, one pattern rule, a runtime plan and its
-    // observation need a check.
-    assert_eq!(results.len(), 4);
+    // One function implementation, one type layout, one pattern rule, a runtime
+    // plan and its observation need a check.
+    assert_eq!(results.len(), 5);
     evidence.extend(results);
     let known = KnownIds {
         evidence: evidence.iter().map(id_of).collect(),

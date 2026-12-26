@@ -152,7 +152,10 @@ fn library_membership_separates_public_api_from_internal_symbols() {
     assert_eq!(public.library_version, "1.3.1");
     assert!(public.public_api);
     assert_eq!(public.linkage_scope.as_deref(), Some("exported"));
-    assert!(public.trust.is_analysis_usable());
+    // Under trust policy requiring executed checks, library/package records
+    // stay unverified and blocked until a library-level check exists.
+    assert_eq!(public.trust.verification, "unverified");
+    assert_eq!(public.trust.consumer_policy, "blocked");
 
     let internal = resolver
         .library_membership("deflate_stored", &context())

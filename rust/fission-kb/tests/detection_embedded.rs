@@ -175,12 +175,25 @@ fn a_candidate_carries_evidence_trust_and_provenance() {
             text: "GCC: (GNU) 14.4.0".to_owned(),
         }]
     );
-    assert!(candidate.is_analysis_usable(), "{:?}", candidate.trust);
-    // Nobody reviewed the rule, so it is never more than tested.
-    assert_ne!(candidate.trust.verification, "verified");
-    assert_ne!(candidate.trust.consumer_policy, "authoritative");
+    // gcc-elf has known false positives on clang binaries built with
+    // -fno-ident, so executed-test attestation leaves it unverified/blocked.
+    assert_eq!(candidate.trust.verification, "unverified");
+    assert_eq!(candidate.trust.consumer_policy, "blocked");
     assert_eq!(candidate.provenance.dataset_ids, ["detection/1.0.0"]);
-    assert!(candidate
+    // A zero-false-positive rule (clang-elf) carries a tested attestation.
+    let clang = detect(&Captured::load("clang-20.1.8-c.stripped"));
+    let clang_candidate = clang
+        .iter()
+        .find(|c| c.rule_id == "clang-elf")
+        .expect("clang-elf matches clang-20.1.8-c.stripped");
+    assert!(
+        clang_candidate.is_analysis_usable(),
+        "{:?}",
+        clang_candidate.trust
+    );
+    assert_ne!(clang_candidate.trust.verification, "verified");
+    assert_ne!(clang_candidate.trust.consumer_policy, "authoritative");
+    assert!(clang_candidate
         .provenance
         .claims
         .iter()

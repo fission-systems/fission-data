@@ -416,49 +416,6 @@ impl Sections<'_> {
     }
 }
 
-/// A GNU `ar` archive of `members`, with a long-name table when a member name
-/// needs one. Member names need not be unique.
-pub fn library_of(members: &[(String, Vec<u8>)]) -> Vec<u8> {
-    let mut long = Vec::new();
-    let mut fields = Vec::new();
-    for (name, _) in members {
-        let field = if name.len() <= 15 && !name.contains('/') {
-            format!("{name}/")
-        } else {
-            let offset = long.len();
-            long.extend(name.as_bytes());
-            long.push(b'/');
-            long.push(b'\n');
-            format!("/{offset}")
-        };
-        fields.push(field);
-    }
-    let push = |out: &mut Vec<u8>, field: &str, data: &[u8]| {
-        let header = format!(
-            "{field:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
-            0,
-            0,
-            0,
-            644,
-            data.len()
-        );
-        assert_eq!(header.len(), 60);
-        out.extend(header.as_bytes());
-        out.extend(data);
-        if data.len() % 2 == 1 {
-            out.push(b'\n');
-        }
-    };
-    let mut out = b"!<arch>\n".to_vec();
-    if !long.is_empty() {
-        push(&mut out, "//", &long);
-    }
-    for ((_, data), field) in members.iter().zip(fields) {
-        push(&mut out, &field, data);
-    }
-    out
-}
-
 /// One entry of a source archive.
 pub enum Entry<'a> {
     Directory(&'a str),

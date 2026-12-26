@@ -9,6 +9,9 @@ use crate::go::image::Image;
 const MAGIC: &[u8] = b"\xff Go buildinf:";
 const HEADER_SIZE: usize = 32;
 const ALIGN: u64 = 16;
+// Go's runtime/debug modinfo framing sentinels (16 bytes each).
+const MODINFO_START: &[u8] = b"\x30\x77\xaf\x0c\x92\x74\x08\x02\x41\xe1\xc1\x07\xe6\xd6\x18\xe6";
+const MODINFO_END: &[u8] = b"\xf9\x32\x43\x31\x86\x18\x20\x72\x00\x82\x42\x10\x41\x16\xd8\xf2";
 
 /// The toolchain version and module metadata embedded in a Go image.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -44,7 +47,7 @@ fn uvarint(data: &[u8], position: &mut usize) -> Result<u64> {
     Err(Error::value("build info varint is too long"))
 }
 
-fn decode_string<'a>(data: &'a [u8], position: &mut usize) -> Result<&'a str> {
+fn decode_bytes<'a>(data: &'a [u8], position: &mut usize) -> Result<&'a [u8]> {
     let length = usize::try_from(uvarint(data, position)?)
         .map_err(|_| Error::value("build info string length is out of range"))?;
     let end = position
@@ -54,7 +57,25 @@ fn decode_string<'a>(data: &'a [u8], position: &mut usize) -> Result<&'a str> {
         .get(*position..end)
         .ok_or_else(|| Error::value("build info string is truncated"))?;
     *position = end;
+    Ok(bytes)
+}
+
+fn decode_string<'a>(data: &'a [u8], position: &mut usize) -> Result<&'a str> {
+    let bytes = decode_bytes(data, position)?;
     std::str::from_utf8(bytes).map_err(|_| Error::value("build info string is not UTF-8"))
+}
+
+fn decode_module_string(data: &[u8], position: &mut usize) -> Result<String> {
+    let mut bytes = decode_bytes(data, position)?;
+    if bytes.len() >= MODINFO_START.len() + MODINFO_END.len()
+        && bytes.starts_with(MODINFO_START)
+        && bytes.ends_with(MODINFO_END)
+    {
+        bytes = &bytes[MODINFO_START.len()..bytes.len() - MODINFO_END.len()];
+    }
+    std::str::from_utf8(bytes)
+        .map(str::to_owned)
+        .map_err(|_| Error::value("build info string is not UTF-8"))
 }
 
 fn parse_module_info(
@@ -122,7 +143,7 @@ fn parse_inline(
     if flags & 0x2 != 0 {
         let mut position = HEADER_SIZE;
         let version = decode_string(data, &mut position)?.to_owned();
-        let module = decode_string(data, &mut position)?.to_owned();
+        let module = decode_module_string(data, &mut position)?;
         let (path, main_module, deps, settings) = parse_module_info(&module);
         Ok((version, path, main_module, deps, settings))
     } else {

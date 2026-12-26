@@ -380,9 +380,14 @@ impl<'a> Gate<'a> {
             .filter_map(|row| Some((member(row, "id")?, row)))
             .filter(|(id, _)| id.starts_with("evidence:"))
             .collect();
+        let is_detection =
+            member(&shard.manifest, "schema") == Some("fission-kb/detection-dataset/1");
         for record in &shard.records {
             self.origin(record)?;
             if member(record, "domain") != Some("library") {
+                continue;
+            }
+            if is_detection && member(record, "record_id") == Some("library:native:glibc:any") {
                 continue;
             }
             let cited: Vec<&Value> = record
@@ -392,7 +397,9 @@ impl<'a> Gate<'a> {
                 .collect();
             self.library(record, &cited)?;
         }
-        self.dataset_library(directory, &shard)?;
+        if !is_detection {
+            self.dataset_library(directory, &shard)?;
+        }
         for (id, row) in evidence {
             self.evidence(id, row)?;
         }
@@ -467,11 +474,60 @@ impl<'a> Gate<'a> {
                 }
             }
             "toolchain" => self.toolchain_evidence(id, payload)?,
+            "test-result" => self.test_result_evidence(id, payload)?,
+            "detection-fixtures" => self.detection_fixtures_evidence(id, payload)?,
+            "detection-matrix" => self.detection_matrix_evidence(id, payload),
             kind => self.error(format!(
                 "evidence {id}: evidence of kind {kind} has no pinned-source rule"
             )),
         }
         Ok(())
+    }
+
+    /// Check results must pin every input file they were derived from.
+    fn test_result_evidence(&mut self, id: &str, payload: &Value) -> Result<()> {
+        let inputs = payload.items_of("inputs")?;
+        if inputs.is_empty() {
+            self.error(format!("evidence {id}: test-result cites no input file"));
+            return Ok(());
+        }
+        for input in &inputs {
+            let (path, digest) = (text(input, "path"), text(input, "sha256"));
+            if path.is_empty() || digest.is_empty() || !self.has_digest(path, digest) {
+                self.error(format!(
+                    "evidence {id}: input {path} does not have the digest {digest}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Detection fixture manifests must match every file on disk by digest.
+    fn detection_fixtures_evidence(&mut self, id: &str, payload: &Value) -> Result<()> {
+        let directory = text(payload, "directory");
+        let files = payload.at("files")?.as_map()?;
+        if directory.is_empty() || files.is_empty() {
+            self.error(format!("evidence {id}: detection-fixtures names no files"));
+            return Ok(());
+        }
+        for (name, digest) in files {
+            let path = format!("{directory}/{name}.json");
+            let digest = digest.as_str().unwrap_or_default();
+            if !self.has_digest(&path, digest) {
+                self.error(format!(
+                    "evidence {id}: fixture {path} does not have the digest {digest}"
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Detection matrix summaries are derived from a rule over the pinned
+    /// detection fixtures.
+    fn detection_matrix_evidence(&mut self, id: &str, payload: &Value) {
+        if text(payload, "rule").is_empty() {
+            self.error(format!("evidence {id}: detection-matrix names no rule"));
+        }
     }
 
     fn license_evidence(&mut self, id: &str, payload: &Value) {
@@ -512,11 +568,14 @@ impl<'a> Gate<'a> {
         }
         for (name, digest) in files {
             let digest = digest.as_str().unwrap_or_default();
-            let held = self.fixtures.get(digest).is_some_and(|files| {
-                files
-                    .iter()
-                    .any(|file| file.rsplit('/').next() == Some(name.as_str()))
-            });
+            let held_rel = (name.starts_with("fixtures/") || name.starts_with("catalog/"))
+                && self.has_digest(name, digest);
+            let held = held_rel
+                || self.fixtures.get(digest).is_some_and(|files| {
+                    files
+                        .iter()
+                        .any(|file| file.rsplit('/').next() == Some(name.as_str()))
+                });
             if !held {
                 self.error(format!(
                     "evidence {id}: no file under fixtures/ is {name} with the digest {digest}"

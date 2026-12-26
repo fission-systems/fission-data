@@ -57,7 +57,6 @@ enum Command {
     BuildGeneration(BuildGenerationArgs),
     /// Build a synthetic generation for the read-path benchmarks.
     BuildScaleGeneration(BuildScaleGenerationArgs),
-    NamesEval(NamesEvalArgs),
     /// Measure what a names-only image of the Microsoft runtime names in
     /// x86-64 Windows programs that have linker maps.
     NamesEvalPe(NamesEvalPeArgs),

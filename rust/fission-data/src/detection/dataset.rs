@@ -21,6 +21,7 @@ use crate::detection::matrix::{self, target_name, Matrix, RuleCount};
 use crate::detection::{report, rules, CASES, FIXTURES, RULES, SOURCES};
 use crate::error::{Error, Result};
 use crate::json::indented;
+use crate::kb::checks::Executed;
 use crate::kb::common::{from_json, invalid, sha256_hex, strings, text_at};
 use crate::kb::generation::{self, Validators};
 use crate::kb::identity::compiler_id;
@@ -125,7 +126,7 @@ fn envelope(
 #[derive(Default)]
 struct Records {
     evidence: BTreeMap<String, Value>,
-    pending: Vec<(Value, Vec<String>)>,
+    pending: Vec<(Value, Vec<String>, Option<Executed>)>,
 }
 
 impl Records {
@@ -278,7 +279,7 @@ fn add_compilers(
             targets(&of_family)?,
             payload,
         )?;
-        records.pending.push((record, evidence));
+        records.pending.push((record, evidence, None));
         entity_ids.insert(family.to_owned(), id);
     }
     Ok(entity_ids)
@@ -318,7 +319,7 @@ fn add_libraries(
             targets(&of_library)?,
             payload,
         )?;
-        records.pending.push((record, evidence));
+        records.pending.push((record, evidence, None));
         entity_ids.insert(name.to_owned(), id);
     }
     Ok(entity_ids)
@@ -357,6 +358,7 @@ fn add_patterns(
     records: &mut Records,
     pins: &Pins,
     rules: &RuleSet,
+    rules_sha256: &str,
     matrix: &Matrix,
     fixtures: &[Fixture<'_>],
     pointed: &Pointed,
@@ -396,7 +398,12 @@ fn add_patterns(
             vec![target(rule.binary_format())?],
             from_json(rule.record_payload(target_ref)),
         )?;
-        records.pending.push((record, evidence));
+        let executed = Executed {
+            passed: count.false_positives.is_empty(),
+            inputs: vec![(RULES.to_owned(), rules_sha256.to_owned())],
+            detail: measured.clone(),
+        };
+        records.pending.push((record, evidence, Some(executed)));
     }
     Ok(())
 }
@@ -413,7 +420,9 @@ fn dataset(
     let sealed = records
         .pending
         .into_iter()
-        .map(|(record, evidence)| sealer.seal(validators, record, &evidence, None))
+        .map(|(record, evidence, executed)| {
+            sealer.seal_checked(validators, record, &evidence, None, |_| Ok(executed))
+        })
         .collect::<Result<Vec<_>>>()?;
     let known = KnownIds {
         evidence: sealer
@@ -565,10 +574,12 @@ pub fn build(root: &Path) -> Result<Built> {
         compilers: add_compilers(&mut records, &pins, &rules, &matrix, &fixtures, &shared)?,
         libraries: add_libraries(&mut records, &pins, &rules, &matrix, &fixtures, &shared)?,
     };
+    let rules_sha256 = sha256_hex(&read_bytes(&root.join(RULES))?);
     add_patterns(
         &mut records,
         &pins,
         &rules,
+        &rules_sha256,
         &matrix,
         &fixtures,
         &pointed,

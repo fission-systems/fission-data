@@ -326,7 +326,10 @@ fn a_type_layout_without_a_probe_result_is_unverified() {
 #[test]
 fn a_failed_or_stale_layout_probe_leaves_that_layout_unverified() {
     let chosen = o2_layout("z_stream_s");
-    let before = by_outcome(&committed().shards[1].shard().rows_by_domain["type"], "layout");
+    let before = by_outcome(
+        &committed().shards[1].shard().rows_by_domain["type"],
+        "layout",
+    );
     assert!(before.0.contains(&chosen));
     assert_eq!(before.0.len(), 178);
     for (key, changed) in [

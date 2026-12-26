@@ -10,7 +10,7 @@ use fission_data::kb::references::validate_reference_closure;
 use fission_data::kb::references::KnownIds;
 use fission_data::value::Value;
 
-use crate::support::{committed, member, member_mut, set, text, value};
+use crate::support::{committed, member_mut, set, text, value};
 
 fn record(domain: &str, kind: &str, id: &str, payload: Value) -> Value {
     Value::table([

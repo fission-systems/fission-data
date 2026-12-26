@@ -612,7 +612,7 @@ impl<'a> TypeTable<'a> {
         Ok(pointer)
     }
 
-    fn read_optional_type_pointer(&self, address: u64, what: &str) -> Result<Option<u64>> {
+    fn read_optional_type_pointer(&self, address: u64, _what: &str) -> Result<Option<u64>> {
         let pointer = self.image.read_u64(address)?;
         if pointer == 0 {
             return Ok(None);

@@ -259,8 +259,11 @@ fn parse_candidate(
     if !image.is_mapped(ftab.address, ftab_bytes) {
         return Err(Error::value("moduledata function table is unmapped"));
     }
-    let read_entry =
-        |offset: u64| -> Result<u64> { Ok(u64::from(image.read_u32(ftab.address + offset * 2 * field_size)?)) };
+    let read_entry = |offset: u64| -> Result<u64> {
+        Ok(u64::from(
+            image.read_u32(ftab.address + offset * 2 * field_size)?,
+        ))
+    };
     let first_entry = read_entry(0)?;
     let last_entry = read_entry(
         u64::try_from(nfunc - 1).map_err(|_| Error::value("function count is out of range"))?,

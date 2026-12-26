@@ -310,7 +310,7 @@ fn split_call(text: &str) -> Option<(&str, &str)> {
     Some((head, &text[open + 1..text.len() - 1]))
 }
 
-fn split_top_level(text: &str, separators: &[char]) -> Vec<&str> {
+fn split_top_level<'a>(text: &'a str, separators: &[char]) -> Vec<&'a str> {
     let mut parts = Vec::new();
     let mut depth = 0i32;
     let mut start = 0usize;
@@ -415,7 +415,7 @@ impl TypeWalker<'_> {
                     Ok(())
                 }
                 "tuple" => {
-                    for part in split_top_level(inner, ',') {
+                    for part in split_top_level(inner, &[',']) {
                         self.walk_canonical(part.trim())?;
                     }
                     Ok(())
@@ -901,7 +901,7 @@ fn collect_instantiation_expressions(
                 };
                 let definition_payload = subscript(definition, "payload")?;
                 let params = generic_params(definition_payload)?;
-                let arguments = generic_arguments(map)?;
+                let arguments = generic_arguments(value)?;
                 check_generic_arguments(&format!("{context}: {generic_ref}"), &params, &arguments)?;
             }
             for child in map.values() {
@@ -920,7 +920,7 @@ pub fn validate_generic_expansion(records: &[Value]) -> Result<GenericSummary> {
     let mut definitions: HashMap<String, &Value> = HashMap::new();
     let mut instances: HashMap<String, &Value> = HashMap::new();
     let mut typedefs: HashMap<String, &Value> = HashMap::new();
-    let mut type_nodes = BTreeMap::new();
+    let mut type_nodes: BTreeMap<String, Vec<&Value>> = BTreeMap::new();
     let mut type_names: HashMap<String, Vec<String>> = HashMap::new();
     let mut structural_ids = BTreeSet::new();
 
@@ -1141,16 +1141,6 @@ pub fn validate_generic_expansion(records: &[Value]) -> Result<GenericSummary> {
     })
 }
 
-fn target_has_string(target: &Value, keys: &[&str], wanted: &str) -> Result<bool> {
-    let payload = subscript(target, "payload")?;
-    for key in keys {
-        if has_string(payload, key, wanted)? {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
 fn string_or_list(payload: &Value, key: &str) -> Result<Vec<String>> {
     match payload.entry(key)? {
         None | Some(Value::None) => Ok(Vec::new()),
@@ -1263,7 +1253,7 @@ pub fn validate_symbol_association(records: &[Value]) -> Result<usize> {
             checked += 1;
             if let Some(instance) = instances.get(instance_ref.as_str()) {
                 let instance_payload = subscript(instance, "payload")?;
-                if string_field(instance_payload, "definition_ref")? != Some(id.as_str()) {
+                if string_field(instance_payload, "definition_ref")? != Some(id) {
                     return fail(format!(
                         "definition {id} lists instance {instance_ref}, which points to \
                          another definition"

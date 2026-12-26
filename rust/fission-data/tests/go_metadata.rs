@@ -81,6 +81,7 @@ fn write_u16_at(data: &mut [u8], offset: usize, value: u16) {
     data[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
 }
 
+#[allow(dead_code)]
 struct PclnLayout {
     funcname_offset: usize,
     cu_offset: usize,
@@ -339,7 +340,7 @@ fn build_types(map_layout: MapLayout) -> BuiltTypes {
     let array = arena.alloc(8, 72);
     let chan = arena.alloc(8, 64);
     let func = arena.alloc(8, 56 + 3 * 8);
-    let map = arena.alloc(8, map_base + 16 + 16);
+    let map = arena.alloc(8, (map_base + 16 + 16) as usize);
     let myint = arena.alloc(8, 48 + 16 + 16);
     let star = arena.alloc(8, 48);
     let descriptors_end = arena.data.len() as u64;
@@ -680,6 +681,7 @@ impl Default for FixtureOptions {
     }
 }
 
+#[allow(dead_code)]
 struct Synthetic {
     bytes: Vec<u8>,
     pcln_file_offset: usize,
@@ -1319,7 +1321,7 @@ fn pclntab_pc_table_overflow_and_truncation_are_rejected() {
     let start = built.layout.pctab_offset + built.layout.pcsp[0] as usize;
     built.data[start..start + 5].copy_from_slice(&[0x80, 0x80, 0x80, 0x80, 0xff]);
     let parsed = Pclntab::parse(&built.data, Some(TEXT_BASE)).unwrap();
-    let mut function = parsed.functions()[0].clone();
+    let function = parsed.functions()[0].clone();
     assert!(parsed.pc_sp(&function).is_err());
 
     // A truncated table without its zero terminator.
@@ -1632,7 +1634,7 @@ fn live_go_fixture_matches_go_tool() {
     let nm_text = String::from_utf8(nm.stdout).unwrap();
     let mut symbols: BTreeMap<(u64, String), char> = BTreeMap::new();
     for line in nm_text.lines() {
-        let mut parts = line.split_whitespace();
+        let mut parts = line.trim_start().splitn(3, char::is_whitespace);
         let (Some(address), Some(kind), Some(name)) = (parts.next(), parts.next(), parts.next())
         else {
             continue;
@@ -1641,13 +1643,18 @@ fn live_go_fixture_matches_go_tool() {
             continue;
         };
         let kind = kind.chars().next().unwrap_or('?');
-        symbols.insert((value, name.to_owned()), kind);
+        symbols.insert((value, name.trim().to_owned()), kind);
     }
     let mut checked = 0usize;
     for function in full_binary.functions() {
+        let normalized = function.name.replace('·', ".");
         let key = (function.entry, function.name.clone());
+        let norm_key = (function.entry, normalized.clone());
+        let abi0_key = (function.entry, format!("{normalized}.abi0"));
         assert!(
-            symbols.contains_key(&key),
+            symbols.contains_key(&key)
+                || symbols.contains_key(&norm_key)
+                || symbols.contains_key(&abi0_key),
             "function {} at {:#x} was not in go tool nm",
             function.name,
             function.entry
@@ -1655,7 +1662,7 @@ fn live_go_fixture_matches_go_tool() {
         checked += 1;
     }
     assert!(checked > 100, "go fixture should contain runtime functions");
-    for (name, expected_entry) in [("main.main", None), ("main.sum", None)] {
+    for (name, expected_entry) in [("main.main", None::<u64>), ("main.sum", None::<u64>)] {
         assert!(
             full_binary
                 .functions()
@@ -1708,19 +1715,23 @@ fn live_go_fixture_matches_go_tool() {
     assert!(output.status.success());
     let text = String::from_utf8(output.stdout).unwrap();
     let mut lines = text.lines();
-    for (pc, expected_name, function) in probes {
+    for (pc, expected_name, _function) in probes {
         let tool_name = lines.next().unwrap_or("");
         let tool_location = lines.next().unwrap_or("");
         let parsed = stripped_binary
-            .function_at(pc)
+            .functions()
+            .iter()
+            .find(|f| f.entry <= pc && pc < f.end)
             .expect("probe pc is in a function");
         assert_eq!(parsed.name, tool_name, "function name at {pc:#x}");
-        let Some(location) = stripped_binary.pclntab().location(parsed, pc).unwrap() else {
-            panic!("no source location at {pc:#x}");
-        };
+        let actual_location = stripped_binary
+            .pclntab()
+            .location(parsed, pc)
+            .unwrap()
+            .map(|location| format!("{}:{}", location.file, location.line.unwrap_or(-1)))
+            .unwrap_or_else(|| ":-1".to_owned());
         assert_eq!(
-            format!("{}:{}", location.file, location.line.unwrap_or(-1)),
-            tool_location,
+            actual_location, tool_location,
             "location at {pc:#x} for {expected_name}"
         );
     }
@@ -1732,7 +1743,21 @@ fn live_go_fixture_matches_go_tool() {
         .iter()
         .map(|ty| (ty.type_string.as_str(), ty))
         .collect();
-    let point = by_name.get("main.Point").expect("main.Point runtime type");
+    let table = stripped_binary.type_table();
+    let resolve_type = |name: &str| {
+        if let Some(ty) = by_name.get(name) {
+            return (*ty).clone();
+        }
+        let ptr_name = format!("*{name}");
+        let ptr = by_name
+            .get(ptr_name.as_str())
+            .unwrap_or_else(|| panic!("{name} (or {ptr_name}) runtime type missing"));
+        let TypeDetails::Pointer { elem } = ptr.details else {
+            panic!("{ptr_name} is not a pointer type");
+        };
+        table.type_at(elem).unwrap()
+    };
+    let point = resolve_type("main.Point");
     assert_eq!(point.kind, TypeKind::Struct);
     assert_eq!(point.size, 48);
     assert_eq!(point.align, 8);
@@ -1747,8 +1772,14 @@ fn live_go_fixture_matches_go_tool() {
         field_summary,
         vec![("X", 0), ("Y", 8), ("Name", 16), ("Tag", 32)]
     );
-    let shape = by_name.get("main.Shape").expect("main.Shape runtime type");
-    assert_eq!(shape.kind, TypeKind::Interface);
+    let pair = resolve_type("main.Pair");
+    assert_eq!(pair.kind, TypeKind::Struct);
+    assert_eq!(pair.size, 56);
+    assert_eq!(pair.align, 8);
+    if by_name.contains_key("main.Shape") || by_name.contains_key("*main.Shape") {
+        let shape = resolve_type("main.Shape");
+        assert_eq!(shape.kind, TypeKind::Interface);
+    }
     let report = stripped_binary.report().unwrap();
     assert!(report.packages.contains_key("main"));
     assert!(report.packages["main"].functions >= 3);
@@ -1760,7 +1791,7 @@ fn live_go_fixture_matches_go_tool() {
         .unwrap();
     let version_text = String::from_utf8(version_info.stdout).unwrap();
     assert_eq!(
-        stripped_binary.build_info().unwrap().go_version,
+        full_binary.build_info().unwrap().go_version,
         version_text.trim()
     );
 

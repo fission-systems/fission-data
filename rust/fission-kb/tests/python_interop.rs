@@ -250,8 +250,10 @@ fn generation_manifest_entities_aliases_and_trust_projections() {
     let target = TargetContext::from_value(target_value).unwrap();
     let context = ConsumerContext::new("c", target.clone());
     let decision = resolve_trust(library, &context).unwrap();
-    assert_eq!(decision.verification, "tested");
-    assert_eq!(decision.consumer_policy, "strong_hint");
+    // Under trust policy requiring executed checks, library/package records
+    // carry no test attestation and stay unverified/blocked.
+    assert_eq!(decision.verification, "unverified");
+    assert_eq!(decision.consumer_policy, "blocked");
     assert!(decision.scope_id.is_some());
     let semantic = generation
         .entity("semantic:zlib:1.3.1:adler32")

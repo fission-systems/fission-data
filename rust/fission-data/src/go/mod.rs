@@ -203,7 +203,7 @@ pub struct GoBinary<'a> {
 }
 
 fn scan_pclntab_magic(image: &Image<'_>) -> Vec<u64> {
-    const MAGICS: [u32; 4] = [
+    let magics: [u32; 4] = [
         pclntab::Version::Go120.magic(),
         pclntab::Version::Go118.magic(),
         pclntab::Version::Go116.magic(),
@@ -221,7 +221,7 @@ fn scan_pclntab_magic(image: &Image<'_>) -> Vec<u64> {
                 bytes[index + 2],
                 bytes[index + 3],
             ]);
-            if MAGICS.contains(&magic) {
+            if magics.contains(&magic) {
                 let address = segment.vaddr + index as u64;
                 if !found.contains(&address) {
                     found.push(address);

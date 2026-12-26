@@ -361,7 +361,9 @@ fn resolved_function_and_types_preserve_claim_and_evidence_provenance() {
     assert_eq!(structural.sharing.as_deref(), Some("shared"));
     assert_eq!(structural.target_context, context.targets);
     assert!(!structural.evidence_refs.is_empty());
-    assert!(!structural.attestation_refs.is_empty());
+    // Structural type records have no executed check kind under the strict
+    // trust policy; only type layouts carry probe attestations.
+    assert!(structural.attestation_refs.is_empty());
     let source = entity_by_id(&resolution.structural_entity_id);
     let projected_claims = source["projection"]["claims"].as_array().unwrap();
     assert_eq!(structural.claims.len(), projected_claims.len());
@@ -439,11 +441,23 @@ fn empty_shared_claim_attestation_is_not_backfilled_from_entity() {
                 && entity["payload"]["qualified_name"] == "z_stream_s"
         })
         .expect("z_stream_s structural entity");
+    let synthetic_a = Value::String(format!("attestation:test:sha256:{}", "a".repeat(64)));
+    let synthetic_b = Value::String(format!("attestation:test:sha256:{}", "b".repeat(64)));
+    let synthetic_c = Value::String(format!("attestation:test:sha256:{}", "c".repeat(64)));
+    let all_synthetic = Value::Array(vec![
+        synthetic_a.clone(),
+        synthetic_b.clone(),
+        synthetic_c.clone(),
+    ]);
+    structural["attestation_refs"] = all_synthetic.clone();
+    structural["trust"]["scopes"][0]["attestation_refs"] = all_synthetic;
     let claims = structural["projection"]["claims"]
         .as_array_mut()
         .expect("projection claims");
     let cleared_dataset = claims[0]["dataset_id"].as_str().unwrap().to_owned();
     claims[0]["attestation_refs"] = Value::Array(Vec::new());
+    claims[1]["attestation_refs"] = Value::Array(vec![synthetic_b]);
+    claims[2]["attestation_refs"] = Value::Array(vec![synthetic_c]);
     assert!(structural["attestation_refs"].as_array().unwrap().len() > 1);
 
     let canonical_lines = entities

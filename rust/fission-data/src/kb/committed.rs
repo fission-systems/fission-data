@@ -11,6 +11,7 @@ use std::path::Path;
 use fission_kb::generation::{ShardReader, VerifiedGeneration};
 
 use crate::compilerdb::dataset;
+use crate::detection::dataset as detection;
 use crate::error::{Error, Result};
 use crate::kb::common::{invalid, subscript, text_at};
 use crate::kb::generation::{generation_files, Shard, ValidatedShard, Validators};
@@ -266,6 +267,9 @@ impl Checker<'_> {
         expected
             .elsewhere
             .push(format!("{}/", dataset::DATASET_ROOT));
+        expected
+            .elsewhere
+            .push(format!("{}/", detection::DATASET_ROOT));
 
         let out = tempfile::tempdir().map_err(|error| Error::os(&error, &std::env::temp_dir()))?;
         let mut members = Vec::new();

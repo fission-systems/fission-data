@@ -340,7 +340,7 @@ fn duplicate_long_and_case_colliding_members_are_written_separately() {
         ("free.o", b"one"),
     ] {
         assert_eq!(
-            fs::read(compiled.host_directory.join(name)).unwrap(),
+            fs::read(compiled.host_directory.join(".fkb-objects").join(name)).unwrap(),
             expected
         );
     }

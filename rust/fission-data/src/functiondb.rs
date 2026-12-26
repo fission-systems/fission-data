@@ -370,7 +370,7 @@ fn function_sources(
     if !has_line_info {
         return Ok(vec![None; functions.len()]);
     }
-    let object_path = format!("{}/{object_name}", compiled.source_directory);
+    let object_path = compiled.object_path(object_name);
     let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (index, function) in functions.iter().enumerate() {
         groups.entry(function.section).or_default().push(index);

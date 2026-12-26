@@ -105,18 +105,22 @@ fn only_verified_c_cells_are_supported_and_other_languages_are_honest() {
     let ledger = build_ledger(&repository_root()).unwrap();
     for domain in fission_kb::release::DOMAINS {
         let c = ledger.cell(domain, "c").unwrap();
-        if domain == "semantic" {
+        if matches!(domain, "pattern" | "provenance" | "runtime") {
+            assert_eq!(c.support_claim, SupportClaim::Supported, "{domain}/c");
+            assert_eq!(c.implementation, Implementation::Verified);
+            assert_eq!(c.data, DataState::Validated);
+            assert_eq!(c.verification.blocked, 0);
+            assert_eq!(c.verification.verified_claims, c.verification.claims);
+        } else if domain == "semantic" {
             assert_eq!(c.support_claim, SupportClaim::NotSupported);
             assert_eq!(c.verification.blocked, c.verification.claims);
             assert_eq!(c.verification.claims, c.verification.facts);
             assert!(c.verification.placeholder_records > 0);
             assert_eq!(c.verification.verified_claims, 0);
         } else {
-            assert_eq!(c.support_claim, SupportClaim::Supported, "{domain}/c");
-            assert_eq!(c.implementation, Implementation::Verified);
+            assert_ne!(c.support_claim, SupportClaim::Supported, "{domain}/c");
             assert_eq!(c.data, DataState::Validated);
-            assert_eq!(c.verification.blocked, 0);
-            assert_eq!(c.verification.verified_claims, c.verification.claims);
+            assert!(c.verification.blocked > 0, "{domain}/c");
         }
         for language in ["cpp", "rust", "go"] {
             let cell = ledger.cell(domain, language).unwrap();
@@ -232,11 +236,11 @@ fn the_supported_gate_names_every_unsupported_cell() {
         expected
     );
     let error = coverage_gate(&ledger).unwrap_err().to_string();
-    assert!(error.contains("28 unsupported"));
+    assert!(error.contains("33 unsupported"), "{error}");
     for cell in &unsupported {
         assert!(error.contains(cell), "{cell} missing from {error}");
     }
-    for supported in ["function/c", "type/c", "symbol/c", "provenance/c"] {
+    for supported in ["pattern/c", "provenance/c", "runtime/c"] {
         assert!(!unsupported.contains(&supported.to_owned()), "{supported}");
     }
 }
@@ -248,7 +252,11 @@ fn expected_unsupported() -> BTreeSet<String> {
             expected.insert(format!("{domain}/{language}"));
         }
     }
-    expected.insert("semantic/c".to_owned());
+    for domain in [
+        "compiler", "function", "library", "semantic", "symbol", "type",
+    ] {
+        expected.insert(format!("{domain}/c"));
+    }
     expected
 }
 
@@ -363,7 +371,6 @@ fn a_stale_committed_ledger_is_detected() {
     let directory = copy_release_repository();
     let root = directory.path();
     let path = root.join("catalog/coverage.toml");
-    let original = fs::read_to_string(&path).unwrap();
     let ledger = build_ledger(root).unwrap();
     let regenerated = render_ledger(&ledger);
     let stale = regenerated.replacen(

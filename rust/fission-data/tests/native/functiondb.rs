@@ -738,10 +738,16 @@ fn an_object_without_debug_line_omits_the_source_and_runs_no_addr2line() {
         ..Elf::default()
     }
     .build();
-    let tools = Fake::new(&[("a.o", data)]);
+    let mut tools = Fake::new(&[("a.o", data)]);
+    tools.image = "docker.io/library/gcc:13.3.0@sha256:\
+                   1d71f0f3450214bef38fe09e6f610fb6cca90cf97b43f4ce845bfc32a4168818"
+        .to_owned();
     repository.build(out.path(), &tools).unwrap();
-    let jsonl =
-        fs::read_to_string(out.path().join("databases/functions/pkg/functions.jsonl")).unwrap();
+    let jsonl = fs::read_to_string(
+        out.path()
+            .join("databases/functions/pkg/1.0/linux-x86_64-gcc-13.3.0/O2/functions.jsonl"),
+    )
+    .unwrap();
     let record = parse(jsonl.trim()).unwrap();
     assert!(record.entry("source").unwrap().is_none());
     assert_record_schema(&record);
@@ -760,12 +766,18 @@ fn a_missing_line_location_omits_the_source() {
     }
     .build();
     let mut tools = Fake::new(&[("a.o", data)]);
+    tools.image = "docker.io/library/gcc:13.3.0@sha256:\
+                   1d71f0f3450214bef38fe09e6f610fb6cca90cf97b43f4ce845bfc32a4168818"
+        .to_owned();
     tools
         .lines
         .insert("a.o".to_owned(), "asm_fn\n??:0\n".to_owned());
     repository.build(out.path(), &tools).unwrap();
-    let jsonl =
-        fs::read_to_string(out.path().join("databases/functions/pkg/functions.jsonl")).unwrap();
+    let jsonl = fs::read_to_string(
+        out.path()
+            .join("databases/functions/pkg/1.0/linux-x86_64-gcc-13.3.0/O2/functions.jsonl"),
+    )
+    .unwrap();
     let record = parse(jsonl.trim()).unwrap();
     assert!(record.entry("source").unwrap().is_none());
     assert_record_schema(&record);
@@ -829,10 +841,16 @@ fn a_dwarf_less_libc_like_member_extracts_weak_alias_in_a_subsection() {
     .build();
     let repository = Repository::new();
     let out = tempfile::tempdir().unwrap();
-    let tools = Fake::new(&[("crypt_r.o", data)]);
+    let mut tools = Fake::new(&[("crypt_r.o", data)]);
+    tools.image = "docker.io/library/gcc:13.3.0@sha256:\
+                   1d71f0f3450214bef38fe09e6f610fb6cca90cf97b43f4ce845bfc32a4168818"
+        .to_owned();
     repository.build(out.path(), &tools).unwrap();
-    let jsonl =
-        fs::read_to_string(out.path().join("databases/functions/pkg/functions.jsonl")).unwrap();
+    let jsonl = fs::read_to_string(
+        out.path()
+            .join("databases/functions/pkg/1.0/linux-x86_64-gcc-13.3.0/O2/functions.jsonl"),
+    )
+    .unwrap();
     let records: Vec<_> = jsonl.lines().map(|line| parse(line).unwrap()).collect();
     assert_eq!(records.len(), 2);
     let names: Vec<&str> = records
@@ -851,14 +869,14 @@ fn a_dwarf_less_libc_like_member_extracts_weak_alias_in_a_subsection() {
         assert_eq!(record.at("relocations").unwrap().items().unwrap().len(), 5);
     }
     assert!(!tools.programs().contains(&"addr2line".to_owned()));
-    let stats = parse(
-        &fs::read_to_string(
-            out.path()
-                .join("databases/functions/pkg/functions.stats.json"),
+    let stats =
+        parse(
+            &fs::read_to_string(out.path().join(
+                "databases/functions/pkg/1.0/linux-x86_64-gcc-13.3.0/O2/functions.stats.json",
+            ))
+            .unwrap(),
         )
-        .unwrap(),
-    )
-    .unwrap();
+        .unwrap();
     assert_eq!(stats.at("functions_emitted").unwrap().to_string(), "2");
     assert_eq!(stats.at("functions_global").unwrap().to_string(), "1");
     assert_eq!(stats.at("functions_weak").unwrap().to_string(), "1");

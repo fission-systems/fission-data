@@ -329,8 +329,8 @@ fn shared_entities_are_reconciled_and_build_scoped_ones_are_unique() {
         assert_eq!(distinct.len(), 3, "{field}");
     }
     let scope = member(library, &["trust", "scopes", "0"]);
-    assert_eq!(text(scope, &["verification"]), "tested");
-    assert_eq!(text(scope, &["consumer_policy"]), "strong_hint");
+    assert_eq!(text(scope, &["verification"]), "unverified");
+    assert_eq!(text(scope, &["consumer_policy"]), "blocked");
     assert!(library.entry("dataset_id").unwrap().is_none());
     assert!(library.entry("claim_sha256").unwrap().is_none());
 

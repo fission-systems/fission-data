@@ -342,12 +342,20 @@ fn compiler_records_are_family_level_and_patterns_point_at_them() {
             .items()
             .unwrap()
             .is_empty());
-        assert!(!record
+        let entity_id = record.at("entity_id").unwrap().as_str().unwrap();
+        let rule_id = entity_id.rsplit(':').next().unwrap();
+        let rule = built.rules.iter().find(|r| r.id == rule_id).unwrap();
+        let has_attestation = !record
             .at("attestation_refs")
             .unwrap()
             .items()
             .unwrap()
-            .is_empty());
+            .is_empty();
+        assert_eq!(
+            has_attestation,
+            rule.false_positives.is_empty(),
+            "{entity_id}"
+        );
     }
 }
 

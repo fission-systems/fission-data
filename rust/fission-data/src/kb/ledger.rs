@@ -862,7 +862,10 @@ fn entity_languages(entity: &Value) -> Result<BTreeSet<String>> {
         }
     }
     if languages.is_empty() {
-        if let Ok(applicability) = entity.get("applicability") {
+        if let Some(applicability) = entity
+            .entry("applicability")?
+            .filter(|v| matches!(v, Value::Dict(_)))
+        {
             for item in applicability.items_of("languages")? {
                 if let Ok(language) = item.as_str() {
                     if LANGUAGES.contains(&language) {
@@ -943,7 +946,11 @@ fn check_evidence_licenses(evidence: &[Value], licenses: &[String]) -> Result<()
 pub fn build_ledger(root: &Path) -> Result<Ledger> {
     let descriptor = load_release_descriptor(root)?;
     let validators = Validators::load(root)?;
-    let generation_dir = join(root, &format!("datasets/fkb/{}", descriptor.generation));
+    let generation_path = descriptor
+        .generation
+        .strip_prefix("phase1/")
+        .unwrap_or(&descriptor.generation);
+    let generation_dir = join(root, &format!("datasets/fkb/{generation_path}"));
     let manifest_path = generation_dir.join("generation.json");
     let manifest_bytes = read_bytes(&manifest_path)?;
     let manifest = crate::json::parse(decode(&manifest_bytes)?)?;
@@ -1058,7 +1065,7 @@ pub fn build_ledger(root: &Path) -> Result<Ledger> {
     for (id, row) in &provenance_by_id {
         let mut languages = reference_languages.remove(id).unwrap_or_default();
         if languages.is_empty() {
-            if let Ok(scope) = row.get("scope") {
+            if let Some(scope) = row.entry("scope")?.filter(|v| matches!(v, Value::Dict(_))) {
                 for item in scope.items_of("languages")? {
                     if let Ok(language) = item.as_str() {
                         if LANGUAGES.contains(&language) {

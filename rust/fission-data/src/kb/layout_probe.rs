@@ -57,7 +57,10 @@ fn identifier(text: &str) -> bool {
 fn int_field(value: &Value, key: &str) -> Result<i128> {
     match value.entry(key)? {
         Some(Value::Int(number)) => Ok(*number),
-        Some(other) => Err(invalid(format!("{key} must be an integer, got {}", other.repr()))),
+        Some(other) => Err(invalid(format!(
+            "{key} must be an integer, got {}",
+            other.repr()
+        ))),
         None => Err(invalid(format!("{key} is missing"))),
     }
 }
@@ -91,8 +94,7 @@ fn include_unit<'a>(row: &'a Value, by_name: &BTreeMap<&str, &'a Value>) -> Resu
             if let (Some(tag), Some(name)) = (parts.next(), parts.next()) {
                 if matches!(tag, "struct" | "union" | "enum") {
                     if let Some(definition) = by_name.get(name) {
-                        let definition_source =
-                            text_at(subscript(definition, "source")?, "file")?;
+                        let definition_source = text_at(subscript(definition, "source")?, "file")?;
                         if definition_source.ends_with(".c") {
                             // The struct is only complete in the .c file that
                             // defines it, not in the header that typedefs it.
@@ -321,8 +323,7 @@ pub fn check(
             .get(variant)
             .ok_or_else(|| invalid(format!("no layout probes of {variant}")))?;
         for record in rows(&directory.join("types.jsonl"))? {
-            if text_at(&record, "domain")? != "type"
-                || text_at(&record, "record_kind")? != "layout"
+            if text_at(&record, "domain")? != "type" || text_at(&record, "record_kind")? != "layout"
             {
                 continue;
             }
@@ -346,10 +347,7 @@ pub fn check(
                     Value::str(text_at(&record, "claim_sha256")?),
                 ),
                 ("kind", Value::Str(kind)),
-                (
-                    "result",
-                    Value::str(if passed { "pass" } else { "fail" }),
-                ),
+                ("result", Value::str(if passed { "pass" } else { "fail" })),
             ]);
             layouts.push((entity_id, entry));
         }

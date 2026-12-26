@@ -11,7 +11,7 @@ use fission_data::container::Docker;
 use fission_data::error::Result;
 use fission_data::kb::{generation, scale, zlib};
 use fission_data::sources::{self, fetch_sources};
-use fission_data::{compile, functiondb, validate, Options};
+use fission_data::{catalog, compile, functiondb, validate, Options};
 
 #[derive(Parser)]
 #[command(name = "xtask", bin_name = "cargo xtask", about)]
@@ -26,6 +26,8 @@ enum Command {
     Validate(ValidateArgs),
     /// Fetch and verify the pinned source archives of catalog/sources.toml.
     FetchSources(FetchSourcesArgs),
+    /// Regenerate catalog/functions.toml, types.toml and semantics.toml.
+    GenerateCatalog(GenerateCatalogArgs),
     /// Build the FKB dataset of one zlib optimization level.
     BuildZlib(BuildZlibArgs),
     /// Assemble the zlib datasets into one generation.
@@ -96,6 +98,13 @@ struct FetchSourcesArgs {
     /// Fetch only sources of this kind (repeatable), e.g. source-archive.
     #[arg(long, value_name = "KIND")]
     source_kind: Vec<String>,
+}
+
+#[derive(clap::Args)]
+struct GenerateCatalogArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -191,6 +200,11 @@ fn run_fetch_sources(args: FetchSourcesArgs) -> Result<()> {
     fetch_sources(&request, &mut http::Http::new(), &mut |line| {
         println!("{line}");
     })
+}
+
+fn run_generate_catalog(args: GenerateCatalogArgs) -> Result<()> {
+    let root = repository(args.root);
+    catalog::generate(&root, &mut |line| println!("{line}"))
 }
 
 fn run_build_zlib(args: BuildZlibArgs) -> Result<()> {
@@ -318,6 +332,7 @@ fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Validate(args) => run_validate(args),
         Command::FetchSources(args) => exit(run_fetch_sources(args)),
+        Command::GenerateCatalog(args) => exit(run_generate_catalog(args)),
         Command::BuildZlib(args) => exit(run_build_zlib(args)),
         Command::BuildGeneration(args) => exit(run_build_generation(args)),
         Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),

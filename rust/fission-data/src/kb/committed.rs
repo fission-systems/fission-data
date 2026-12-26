@@ -56,7 +56,7 @@ impl Expected {
 }
 
 /// The directories among `files` that hold a file called `name`.
-fn directories_with<'a>(
+pub(crate) fn directories_with<'a>(
     files: &'a BTreeSet<String>,
     name: &'a str,
 ) -> impl Iterator<Item = &'a str> {
@@ -68,7 +68,7 @@ fn directories_with<'a>(
 
 /// The files below `directory` of the repository at `root`, and the symbolic
 /// links, which nothing may follow.
-fn walk(
+pub(crate) fn walk(
     root: &Path,
     directory: &str,
     files: &mut BTreeSet<String>,

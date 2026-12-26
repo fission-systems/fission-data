@@ -18,6 +18,7 @@ pub mod identity;
 pub mod provenance;
 pub mod references;
 pub mod registry;
+pub(crate) mod release;
 pub mod scale;
 pub mod semantic;
 pub mod trust;

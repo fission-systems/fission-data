@@ -131,3 +131,11 @@ pub fn reseal_jsonl_only(
         );
     });
 }
+
+/// Adds a row to the provenance table of a dataset.
+pub fn add_provenance(repo: &Repo, dataset: &str, row: Value) {
+    reseal(repo, dataset, "provenance", |records| {
+        records.push(row);
+        records.sort_by(|a, b| text(a, "id").cmp(text(b, "id")));
+    });
+}

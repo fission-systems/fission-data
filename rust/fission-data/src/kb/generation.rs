@@ -131,7 +131,7 @@ fn member_path(directory: &Path, info: &Value, field: &str) -> Result<PathBuf> {
     Ok(join(directory, subscript(info, field)?.as_str()?))
 }
 
-fn load_raw_shard(directory: &Path) -> Result<Shard> {
+pub(crate) fn load_raw_shard(directory: &Path) -> Result<Shard> {
     let manifest_bytes = read_bytes(&directory.join("dataset.json"))?;
     let manifest = crate::json::parse(decode(&manifest_bytes)?)?;
     let shown = directory.display();

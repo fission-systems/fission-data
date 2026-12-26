@@ -228,6 +228,11 @@ entry ordering, key lengths, duplicate rules and `row_count`/`entry_count`
 invariants. Readers must expose a deep validation entry point; release
 validation uses it.
 
+The reference reader also bounds the resources a table may claim: file bytes,
+records, sections, uncompressed bytes per section and entries per index
+(`ResourceLimits`). A shipped table must be within its default limits, so the
+builders and the validator refuse a table that exceeds one.
+
 Any violation raises a typed format error (`Fpk2Error` in the reference
 implementation), never a partial result. Unknown codecs, section types, flags,
 key types, key orders, versions or kind registry values are rejected. A reader

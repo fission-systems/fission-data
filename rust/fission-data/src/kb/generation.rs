@@ -237,6 +237,11 @@ pub struct ShardInputs<'a> {
     pub claim_authors: Option<&'a Value>,
 }
 
+/// The error with the table that it is about.
+fn in_table(path: &Path, error: Error) -> Error {
+    Error::new(error.kind, format!("{}: {}", path.display(), error.message))
+}
+
 fn decoded_rows(reader: &mut fission_kb::fpk2::Fpk2Reader<'_>, data: &[u8]) -> Result<Vec<Value>> {
     (0..reader.info().record_count)
         .map(|ordinal| {
@@ -349,10 +354,10 @@ impl Validators {
             if Value::Str(sha256_hex(&data)) != *subscript(info, "fpk_sha256")? {
                 return Err(invalid(format!("{shown}: FPK digest mismatch")));
             }
-            let mut reader = fpk2::open(&data)?;
+            let mut reader = fpk2::open(&data).map_err(|error| in_table(&path, error))?;
             reader
                 .validate_deep()
-                .map_err(|error| fpk2::reader_error(&error, &data))?;
+                .map_err(|error| in_table(&path, fpk2::reader_error(&error, &data)))?;
             let found = reader.info().kind;
             if kind_id(kind) != Some(found) {
                 return Err(invalid(format!(
@@ -381,7 +386,8 @@ impl Validators {
                 )));
             }
             let extractors = extractors_for_kind(29)?;
-            let mut reader = validate_fpk2_semantics(&data, 29, &extractors, &self.registry)?;
+            let mut reader = validate_fpk2_semantics(&data, 29, &extractors, &self.registry)
+                .map_err(|error| in_table(&path, error))?;
             if decoded_rows(&mut reader, &data)? != shard.compatibility_rows {
                 return Err(invalid(format!(
                     "{shown}: compatibility FPK2 rows do not match JSONL"

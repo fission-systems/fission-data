@@ -36,6 +36,9 @@ table metadata. Validation covers:
 
 - envelope v2 profile/hash validation and typed reference closure (domain +
   record kind checks and exact `payload.references` equality);
+- reference-edge policies: generation/build and evidence derivation DAGs,
+  by-value type containment cycles, bounded generic expansion, bidirectional
+  symbol association, and external references pinned by digest with a reason;
 - FPK2 structural validation, semantic cardinality/key validation and reader
   round-trip;
 - independent record/fact trust recomputation from verified attestations;

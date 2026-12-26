@@ -27,7 +27,7 @@ const fn field(name: &'static str, domain: &'static str, kind: &'static str, lis
     }
 }
 
-const PAYLOAD_FIELD_RULES: [Field; 12] = [
+const PAYLOAD_FIELD_RULES: [Field; 20] = [
     field("compiler_ref", "compiler", "compiler", false),
     field("symbol_ref", "symbol", "symbol", false),
     field("symbol_refs", "symbol", "symbol", true),
@@ -36,11 +36,111 @@ const PAYLOAD_FIELD_RULES: [Field; 12] = [
     field("instance_ref", "function", "instance", false),
     field("instance_refs", "function", "instance", true),
     field("associated_instance_refs", "function", "instance", true),
+    field("associated_definition_refs", "function", "definition", true),
+    field("function_ref", "function", "implementation", false),
+    field("function_refs", "function", "implementation", true),
+    field("build_ref", "compiler", "build", false),
     field("type_ref", "type", "structural", false),
     field("type_refs", "type", "structural", true),
+    field("generic_ref", "type", "structural", false),
     field("typelayout_refs", "type", "layout", true),
     field("plan_ref", "runtime", "plan", false),
+    field("observation_ref", "runtime", "observation", false),
+    field("observation_refs", "runtime", "observation", true),
+    field("plan_refs", "runtime", "plan", true),
 ];
+
+/// A reference to an entity outside the release manifest, pinned by digest
+/// with a reason for the dependency.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExternalRef {
+    pub digest: String,
+    pub reason: String,
+}
+
+fn external_value<'a>(entry: &'a Value, keys: &[&str]) -> Result<Option<&'a str>> {
+    let map = entry.as_map()?;
+    let found: Vec<&str> = keys
+        .iter()
+        .filter_map(|key| map.get(*key))
+        .map(|value| match value {
+            Value::Str(text) if !text.is_empty() => Ok(text.as_str()),
+            _ => Err(invalid("external ref fields must be non-empty strings")),
+        })
+        .collect::<Result<Vec<_>>>()?;
+    if found.len() > 1 {
+        return Err(invalid(
+            "external ref has more than one name for the same field",
+        ));
+    }
+    Ok(found.into_iter().next())
+}
+
+fn external_list(
+    value: &Value,
+    field: &str,
+    refs: &mut BTreeMap<String, ExternalRef>,
+) -> Result<()> {
+    let items = match value {
+        Value::List(items) => items,
+        _ => return Err(invalid(format!("{field} must be a list"))),
+    };
+    for item in items {
+        if !matches!(item, Value::Dict(_)) {
+            return Err(invalid(format!("{field} entries must be objects")));
+        }
+        let target = external_value(item, &["ref", "reference", "target_ref", "id"])?
+            .ok_or_else(|| invalid(format!("{field} entry requires a ref")))?;
+        let digest = external_value(item, &["sha256", "digest", "pinned_digest"])?
+            .ok_or_else(|| invalid(format!("external ref {target} requires a pinned sha256")))?;
+        if !crate::kb::common::is_hex64(digest) {
+            return Err(invalid(format!(
+                "external ref {target} sha256 must be 64 lowercase hexadecimal characters"
+            )));
+        }
+        let reason = item
+            .get("reason")?
+            .as_str()
+            .ok()
+            .filter(|reason| !reason.trim().is_empty())
+            .ok_or_else(|| invalid(format!("external ref {target} requires a reason")))?;
+        let declaration = ExternalRef {
+            digest: digest.to_owned(),
+            reason: reason.to_owned(),
+        };
+        if let Some(previous) = refs.get(target) {
+            if previous != &declaration {
+                return Err(invalid(format!(
+                    "external ref {target} is declared twice with different digests or reasons"
+                )));
+            }
+            return Err(invalid(format!(
+                "external ref {target} is declared more than once"
+            )));
+        }
+        refs.insert(target.to_owned(), declaration);
+    }
+    Ok(())
+}
+
+/// The external references a record declares, pinned by digest with reason.
+/// They are the only unresolved entity references that may pass closure.
+pub fn external_references(record: &Value) -> Result<BTreeMap<String, ExternalRef>> {
+    let mut refs = BTreeMap::new();
+    for field in ["external_refs", "external_references"] {
+        if let Some(value) = record.entry(field)? {
+            external_list(value, field, &mut refs)?;
+        }
+    }
+    if let Some(Value::Dict(payload)) = record.entry("payload")? {
+        for field in ["external_refs", "external_references"] {
+            if let Some(value) = payload.get(field) {
+                external_list(value, &format!("payload.{field}"), &mut refs)?;
+            }
+        }
+    }
+    Ok(refs)
+}
 
 /// Domains a pattern may target, with the record kinds where it is limited.
 /// Toolchain patterns may target a compiler descriptor, never a build.
@@ -172,6 +272,7 @@ fn holds(set: &BTreeSet<String>, value: &Value) -> Result<bool> {
 struct Closure<'a> {
     index: HashMap<&'a str, (&'a str, &'a str)>,
     known: &'a KnownIds,
+    externals: BTreeMap<String, ExternalRef>,
     checked: usize,
 }
 
@@ -191,7 +292,10 @@ impl Closure<'_> {
             .ok()
             .and_then(|reference| self.index.get(reference));
         let Some(&(target_domain, target_kind)) = target else {
-            if holds(&self.known.entities, reference)? {
+            let external = reference
+                .as_str()
+                .is_ok_and(|text| self.externals.contains_key(text));
+            if holds(&self.known.entities, reference)? || external {
                 return Ok(());
             }
             return Err(invalid(format!(
@@ -223,7 +327,10 @@ impl Closure<'_> {
     ) -> Result<()> {
         for reference in refs {
             self.checked += 1;
-            if !holds(known(self.known), &reference)? {
+            let external = reference
+                .as_str()
+                .is_ok_and(|text| self.externals.contains_key(text));
+            if !holds(known(self.known), &reference)? && !external {
                 return Err(invalid(format!(
                     "record {entity_id}: dangling {what} reference {reference}"
                 )));
@@ -433,10 +540,12 @@ pub fn validate_reference_closure(records: &[Value], known: &KnownIds) -> Result
     let mut closure = Closure {
         index,
         known,
+        externals: BTreeMap::new(),
         checked: 0,
     };
     for record in records {
         let entity_id = record.get("entity_id")?.as_str()?;
+        closure.externals = external_references(record)?;
         closure.record(entity_id, record)?;
     }
     Ok(ClosureStats {

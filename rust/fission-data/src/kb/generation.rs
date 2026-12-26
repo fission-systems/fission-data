@@ -20,6 +20,7 @@ use crate::kb::common::{
 use crate::kb::envelope::{claim_preimage, Provenance, Rules};
 use crate::kb::extractors::extractors_for_kind;
 use crate::kb::fpk2;
+use crate::kb::policies::validate_reference_policies;
 use crate::kb::provenance::verify_evidence;
 use crate::kb::references::{validate_legacy_aliases, validate_reference_closure, KnownIds};
 use crate::kb::registry::{load_registry, validate_fpk2_semantics, Registry, DEFAULT_REGISTRY};
@@ -381,6 +382,7 @@ impl Validators {
             )?;
         }
         let closure = validate_reference_closure(&shard.records, &known)?;
+        validate_reference_policies(&shard.records, &shard.evidence)?;
         let aliases = validate_legacy_aliases(&shard.compatibility_rows, &shard.records)?;
         let tables = self.validate_tables(&shard)?;
 

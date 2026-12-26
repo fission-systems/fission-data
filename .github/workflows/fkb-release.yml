@@ -1,0 +1,414 @@
+name: FKB Release
+
+on:
+  push:
+    tags: ["fkb-*"]
+  workflow_dispatch:
+    inputs:
+      collect_manifest:
+        description: "Optional path to a pinned collect manifest TOML (defaults to catalog/collect.toml if present)"
+        required: false
+        type: string
+        default: ""
+      allow_unconfirmed_redistribution:
+        description: "Rehearsal only: allow collected packages with redistribution != confirmed (ignored for tag releases)"
+        required: false
+        type: boolean
+        default: false
+      require_coverage_gate:
+        description: "Fail if any coverage ledger cell is unsupported (always enforced for tag releases)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  reproduce:
+    uses: ./.github/workflows/reproducibility.yml
+
+  gate:
+    name: Validate & Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.descriptor.outputs.version }}
+      tag: ${{ steps.descriptor.outputs.tag }}
+      target: ${{ steps.descriptor.outputs.target }}
+      generation: ${{ steps.descriptor.outputs.generation }}
+      collect_manifest: ${{ steps.collect_check.outputs.manifest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Verify build matrix plan
+        run: cargo xtask plan
+      - name: Validate catalogs, FKB v2 datasets, licenses and release policy
+        run: cargo xtask validate --release
+      - name: Verify coverage ledger and release gate
+        run: |
+          set -euo pipefail
+          if [[ "${{ github.event_name }}" == "push" || "${{ inputs.require_coverage_gate }}" == "true" ]]; then
+            cargo xtask ledger --check --require-supported
+            cargo xtask release --dry-run --require-supported
+          else
+            cargo xtask ledger --check
+          fi
+      - name: Read release descriptor
+        id: descriptor
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import tomllib
+          with open("catalog/release.toml", "rb") as f:
+              d = tomllib.load(f)
+          for k in ("version", "tag", "target", "generation"):
+              print(f"{k}={d[k]}")
+          PY
+          if [[ "${{ github.event_name }}" == "push" ]]; then
+            expected="fkb-$(python3 -c 'import tomllib; print(tomllib.load(open("catalog/release.toml","rb"))["version"])')"
+            if [[ "${GITHUB_REF_NAME}" != "$expected" ]]; then
+              echo "error: tag ${GITHUB_REF_NAME} does not match catalog/release.toml ($expected)" >&2
+              exit 1
+            fi
+          fi
+      - name: Check optional collect manifest
+        id: collect_check
+        run: |
+          set -euo pipefail
+          manifest="${{ inputs.collect_manifest }}"
+          if [[ -z "$manifest" && -f "catalog/collect.toml" ]]; then
+            manifest="catalog/collect.toml"
+          fi
+          if [[ -n "$manifest" ]]; then
+            test -f "$manifest"
+          fi
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+
+  collect-images:
+    name: Collect & Pack Names Images
+    needs: gate
+    if: needs.gate.outputs.collect_manifest != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Install zstd
+        run: |
+          if ! command -v zstd >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends zstd
+          fi
+      - name: Cache verified downloaded packages
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: upstream/collect/inputs
+          key: fkb-collect-${{ hashFiles(needs.gate.outputs.collect_manifest) }}
+      - name: Fetch pinned packages
+        run: |
+          set -euo pipefail
+          cargo xtask collect fetch \
+            --manifest "${{ needs.gate.outputs.collect_manifest }}" \
+            --data upstream/collect
+      - name: Build names images twice and verify byte-identical output
+        run: |
+          set -euo pipefail
+          manifest="${{ needs.gate.outputs.collect_manifest }}"
+          for run in 1 2; do
+            cargo xtask collect build \
+              --manifest "$manifest" \
+              --data upstream/collect \
+              --out "$RUNNER_TEMP/collect-$run"
+          done
+          (cd "$RUNNER_TEMP/collect-1" && find . -maxdepth 1 -type f \( -name '*.fpk3' -o -name 'report.json' \) | LC_ALL=C sort | xargs sha256sum) > "$RUNNER_TEMP/collect-1.sha256"
+          (cd "$RUNNER_TEMP/collect-2" && find . -maxdepth 1 -type f \( -name '*.fpk3' -o -name 'report.json' \) | LC_ALL=C sort | xargs sha256sum) > "$RUNNER_TEMP/collect-2.sha256"
+          test -s "$RUNNER_TEMP/collect-1.sha256"
+          diff -u "$RUNNER_TEMP/collect-1.sha256" "$RUNNER_TEMP/collect-2.sha256"
+      - name: Enforce redistribution confirmation gate
+        run: |
+          set -euo pipefail
+          allow_unconfirmed="false"
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" && "${{ inputs.allow_unconfirmed_redistribution }}" == "true" ]]; then
+            allow_unconfirmed="true"
+          fi
+          ALLOW_UNCONFIRMED="$allow_unconfirmed" python3 - "$RUNNER_TEMP/collect-1/report.json" <<'PY'
+          import json, os, sys
+          with open(sys.argv[1], "r", encoding="utf-8") as f:
+              report = json.load(f)
+          unconfirmed = [
+              p.get("id") for p in report.get("packages", [])
+              if p.get("redistribution") != "confirmed"
+          ]
+          if unconfirmed:
+              msg = f"unconfirmed redistribution packages: {', '.join(str(x) for x in unconfirmed)}"
+              if os.environ["ALLOW_UNCONFIRMED"] == "true":
+                  print(f"warning (rehearsal only): {msg}", file=sys.stderr)
+              else:
+                  print(f"error: {msg}", file=sys.stderr)
+                  sys.exit(1)
+          PY
+      - name: Deterministically compress collected FPK3 images (tar.zst)
+        run: |
+          set -euo pipefail
+          version="${{ needs.gate.outputs.version }}"
+          out="$RUNNER_TEMP/collected-assets"
+          mkdir -p "$out"
+          for image in "$RUNNER_TEMP"/collect-1/*.fpk3; do
+            platform=$(basename "$image" .fpk3)
+            stage="$RUNNER_TEMP/stage-$platform"
+            mkdir -p "$stage"
+            cp "$image" "$stage/$platform.fpk3"
+            cp "$RUNNER_TEMP/collect-1/report.json" "$stage/report.json"
+            cp NOTICE "$stage/NOTICE"
+            (cd "$stage" && sha256sum "$platform.fpk3" report.json NOTICE) > "$stage/SHA256SUMS"
+            archive="$out/fission-fkb-${version}-names-${platform}.tar.zst"
+            tar --sort=name --mtime='2026-01-01 00:00:00 UTC' --owner=0 --group=0 \
+              --numeric-owner --format=gnu -C "$stage" -cf - \
+              "$platform.fpk3" report.json NOTICE SHA256SUMS \
+              | zstd -19 --threads=1 -o "$archive"
+            (cd "$out" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
+          done
+          cat "$out"/*.sha256
+      - name: Upload collected assets
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fkb-collected-images
+          path: ${{ runner.temp }}/collected-assets/*
+          if-no-files-found: error
+
+  build-pack:
+    name: Build & Pack FKB Release
+    needs: [reproduce, gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Install zstd
+        run: |
+          if ! command -v zstd >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y --no-install-recommends zstd
+          fi
+      - name: Build fpk3 packager and verifier
+        run: cargo build --locked --release -p fission-kb --features writer --bin fpk3
+      - name: Build FPK3 image twice and verify byte-identical output and equivalence
+        id: fpk3
+        run: |
+          set -euo pipefail
+          gen_id="${{ needs.gate.outputs.generation }}"
+          gen_dir="datasets/fkb/${gen_id#phase1/}"
+          mkdir -p "$RUNNER_TEMP/fpk3-1" "$RUNNER_TEMP/fpk3-2"
+          ./target/release/fpk3 build "$gen_dir" "$RUNNER_TEMP/fpk3-1/generation.fpk3"
+          ./target/release/fpk3 build "$gen_dir" "$RUNNER_TEMP/fpk3-2/generation.fpk3"
+          cmp "$RUNNER_TEMP/fpk3-1/generation.fpk3" "$RUNNER_TEMP/fpk3-2/generation.fpk3"
+          verify_json=$(./target/release/fpk3 verify "$RUNNER_TEMP/fpk3-1/generation.fpk3" --generation "$gen_dir")
+          echo "$verify_json"
+          root_sha256=$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["root_sha256"])' "$verify_json")
+          echo "root_sha256=$root_sha256" >> "$GITHUB_OUTPUT"
+      - name: Stage and deterministically compress release and metadata archives
+        run: |
+          set -euo pipefail
+          version="${{ needs.gate.outputs.version }}"
+          target="${{ needs.gate.outputs.target }}"
+          gen_id="${{ needs.gate.outputs.generation }}"
+          gen_dir="datasets/fkb/${gen_id#phase1/}"
+          root_sha256="${{ steps.fpk3.outputs.root_sha256 }}"
+          out="$RUNNER_TEMP/release-assets"
+          stage="$RUNNER_TEMP/release-stage"
+          mkdir -p "$out" "$stage/signatures"
+          cp "$RUNNER_TEMP/fpk3-1/generation.fpk3" "$stage/signatures/generation.fpk3"
+          cp NOTICE "$stage/NOTICE"
+          (
+            cd "$stage"
+            sha256sum signatures/generation.fpk3 NOTICE | LC_ALL=C sort -k2 > SHA256SUMS
+            sha256sum --check --strict SHA256SUMS >/dev/null
+          )
+          python3 - "$stage" "$version" "$target" "$gen_id" "$gen_dir" "$root_sha256" "$GITHUB_SHA" <<'PY'
+          import hashlib, json, os, sys, tomllib
+          stage, version, target, gen_id, gen_dir, root_sha256, source_commit = sys.argv[1:8]
+          def file_sha256(path):
+              h = hashlib.sha256()
+              with open(path, "rb") as f:
+                  for chunk in iter(lambda: f.read(1 << 16), b""):
+                      h.update(chunk)
+              return h.hexdigest()
+          with open("catalog/release.toml", "rb") as f:
+              desc = tomllib.load(f)
+          with open("catalog/coverage.toml", "rb") as f:
+              cov_doc = tomllib.load(f)
+          with open(os.path.join(gen_dir, "generation.json"), "r", encoding="utf-8") as f:
+              gen = json.load(f)
+          gen_manifest_sha256 = file_sha256(os.path.join(gen_dir, "generation.json"))
+          image_path = os.path.join(stage, "signatures/generation.fpk3")
+          domains = {}
+          for domain in sorted(["compiler", "function", "library", "pattern", "provenance", "runtime", "semantic", "symbol", "type"]):
+              domains[domain] = {"record_count": int(gen.get("domain_counts", {}).get(domain, 0))}
+          coverage = {}
+          for domain in sorted(domains):
+              coverage[domain] = {}
+              for lang in ("c", "cpp", "rust", "go"):
+                  coverage[domain][lang] = "not_supported"
+          for cell in cov_doc.get("cell", []):
+              d, l = cell["domain"], cell["language"]
+              if d in coverage and l in coverage[d]:
+                  coverage[d][l] = cell["support_claim"]
+          aliases_path = os.path.join(gen_dir, "generation-aliases.jsonl")
+          alias_count = 0
+          alias_sha256 = hashlib.sha256(b"").hexdigest()
+          if os.path.isfile(aliases_path):
+              with open(aliases_path, "rb") as f:
+                  raw = f.read()
+              alias_count = sum(1 for line in raw.splitlines() if line.strip())
+              alias_sha256 = hashlib.sha256(raw).hexdigest()
+          manifest = {
+              "schema": "fission-kb/release-manifest/1",
+              "version": version,
+              "tag": desc["tag"],
+              "target": target,
+              "source_commit": source_commit,
+              "consumer_baseline": desc["consumer_baseline"],
+              "registry_version": desc["registry_version"],
+              "rulesets": desc["rulesets"],
+              "generation": {"id": gen_id, "manifest_sha256": gen_manifest_sha256},
+              "image": {
+                  "path": "signatures/generation.fpk3",
+                  "bytes": os.path.getsize(image_path),
+                  "file_sha256": file_sha256(image_path),
+                  "root_sha256": root_sha256,
+                  "format_version": 1,
+              },
+              "artifacts": [
+                  {
+                      "path": "NOTICE",
+                      "media_type": "text/plain",
+                      "bytes": os.path.getsize(os.path.join(stage, "NOTICE")),
+                      "sha256": file_sha256(os.path.join(stage, "NOTICE")),
+                  },
+                  {
+                      "path": "SHA256SUMS",
+                      "media_type": "text/plain",
+                      "bytes": os.path.getsize(os.path.join(stage, "SHA256SUMS")),
+                      "sha256": file_sha256(os.path.join(stage, "SHA256SUMS")),
+                  },
+              ],
+              "domains": domains,
+              "packs": desc["packs"],
+              "build_inputs": [],
+              "licenses": desc["licenses"],
+              "provenance_refs": [],
+              "compatibility_aliases": {"record_count": alias_count, "sha256": alias_sha256},
+              "knowledge_breaking_changes": desc["knowledge_breaking_changes"],
+              "coverage": coverage,
+          }
+          with open(os.path.join(stage, "fission-kb.json"), "w", encoding="utf-8") as f:
+              json.dump(manifest, f, sort_keys=True, separators=(",", ":"))
+              f.write("\n")
+          PY
+          bundle="fission-fkb-${version}-${target}.tar.zst"
+          tar --sort=name --mtime='2026-01-01 00:00:00 UTC' --owner=0 --group=0 \
+            --numeric-owner --format=gnu -C "$stage" -cf - \
+            fission-kb.json signatures/generation.fpk3 NOTICE SHA256SUMS \
+            | zstd -19 --threads=1 -o "$out/$bundle"
+          (cd "$out" && sha256sum "$bundle" > "$bundle.sha256")
+          metadata="fission-fkb-${version}-metadata.tar.gz"
+          tar --sort=name --mtime='2026-01-01 00:00:00 UTC' --owner=0 --group=0 \
+            --numeric-owner --format=gnu -cf - \
+            catalog schemas toolchains licenses NOTICE docs \
+            | gzip -n -9 > "$out/$metadata"
+          (cd "$out" && sha256sum "$metadata" > "$metadata.sha256")
+          cat "$out"/*.sha256
+      - name: Upload release bundle artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fkb-release-bundle
+          path: ${{ runner.temp }}/release-assets/*
+          if-no-files-found: error
+
+  rehearse-install:
+    name: Rehearse Verify & Install (${{ matrix.os }})
+    needs: build-pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install pinned Rust toolchain
+        run: rustup toolchain install 1.100.1 --profile minimal
+      - name: Download release bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: fkb-release-bundle
+          path: ${{ runner.temp }}/release-assets
+      - name: Ensure zstd is available
+        shell: bash
+        run: |
+          if command -v zstd >/dev/null 2>&1; then
+            exit 0
+          fi
+          case "$RUNNER_OS" in
+            Linux) sudo apt-get update && sudo apt-get install -y --no-install-recommends zstd ;;
+            macOS) brew install zstd ;;
+            Windows) choco install -y zstd ;;
+          esac
+      - name: Verify checksum and unpack archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release-assets"
+          sha256sum --check --strict fission-fkb-*.tar.zst.sha256
+          mkdir -p "$RUNNER_TEMP/unpacked"
+          zstd -d -c fission-fkb-*.tar.zst | tar -xf - -C "$RUNNER_TEMP/unpacked"
+          cd "$RUNNER_TEMP/unpacked"
+          sha256sum --check --strict SHA256SUMS
+      - name: Deep-verify unpacked image
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo run --locked --release -p fission-kb --features writer --bin fpk3 -- verify "$RUNNER_TEMP/unpacked/signatures/generation.fpk3"
+      - name: Run installer contract tests
+        shell: bash
+        run: cargo test --locked -p fission-kb --features install,writer --test install --test install_memory --test release_manifest
+
+  publish:
+    name: Publish GitHub Release
+    needs: [reproduce, gate, build-pack, rehearse-install, collect-images]
+    if: >-
+      !cancelled() &&
+      github.event_name == 'push' &&
+      startsWith(github.ref, 'refs/tags/fkb-') &&
+      needs.reproduce.result == 'success' &&
+      needs.gate.result == 'success' &&
+      needs.build-pack.result == 'success' &&
+      needs.rehearse-install.result == 'success' &&
+      (needs.collect-images.result == 'success' || needs.collect-images.result == 'skipped')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release bundle
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: fkb-release-bundle
+          path: ${{ runner.temp }}/publish-assets
+      - name: Download collected images (if built)
+        if: needs.collect-images.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: fkb-collected-images
+          path: ${{ runner.temp }}/publish-assets
+      - name: Publish release with checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/publish-assets"
+          find . -maxdepth 1 -type f ! -name '*.sha256' ! -name 'SHA256SUMS.release' | LC_ALL=C sort | xargs sha256sum > SHA256SUMS.release
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes "FKB release built reproducibly in CI/CD from ${GITHUB_SHA}. Runtime images are compressed as deterministic tar.zst archives with embedded SHA256SUMS, NOTICE and release manifest (fission-kb.json)." \
+            *

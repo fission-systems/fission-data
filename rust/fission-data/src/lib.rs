@@ -14,6 +14,7 @@
 
 pub mod archive;
 pub mod catalog;
+pub mod collect;
 pub mod compile;
 pub mod compilerdb;
 pub mod container;

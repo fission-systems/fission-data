@@ -46,7 +46,7 @@ impl Limits {
 }
 
 /// A reader that fails once more than its allowance has been read.
-struct Bounded<R> {
+pub(crate) struct Bounded<R> {
     inner: R,
     left: u64,
     exceeded: Rc<Cell<bool>>,
@@ -64,22 +64,28 @@ impl<R: Read> Read for Bounded<R> {
     }
 }
 
-type Member<'a, 'b> = tar::Entry<'a, Bounded<MultiGzDecoder<&'b [u8]>>>;
+/// A member of an archive that is read through [`walk`].
+pub(crate) type Member<'a, R> = tar::Entry<'a, Bounded<R>>;
 
-fn broken(error: &io::Error) -> Error {
-    Error::type_error(format!("broken source archive: {error}"))
+/// What the messages about the upstream sources call them.
+const SOURCE: &str = "source";
+
+fn broken(what: &str, error: &io::Error) -> Error {
+    Error::type_error(format!("broken {what} archive: {error}"))
 }
 
-/// Calls `visit` for every member, after its name was found to stay inside the
-/// archive.
-fn walk(
-    data: &[u8],
+/// Calls `visit` for every member of the tar archive in `stream`, after its
+/// name was found to stay inside the archive. `what` names the archive in
+/// messages.
+pub(crate) fn walk<R: Read>(
+    stream: R,
     limits: Limits,
-    mut visit: impl FnMut(&str, &mut Member) -> Result<()>,
+    what: &str,
+    mut visit: impl FnMut(&str, &mut Member<R>) -> Result<()>,
 ) -> Result<()> {
     let exceeded = Rc::new(Cell::new(false));
     let stream = Bounded {
-        inner: MultiGzDecoder::new(data),
+        inner: stream,
         left: limits.bytes,
         exceeded: Rc::clone(&exceeded),
     };
@@ -87,7 +93,7 @@ fn walk(
         if exceeded.get() {
             limits.exceeded()
         } else {
-            broken(&error)
+            broken(what, &error)
         }
     };
     let mut archive = tar::Archive::new(stream);
@@ -118,24 +124,29 @@ fn unsafe_member(name: &str) -> Error {
     Error::value(format!("unsafe archive member {}", repr_str(name)))
 }
 
-fn is_regular(member: &Member) -> bool {
+pub(crate) fn is_regular<R: Read>(member: &Member<R>) -> bool {
     let kind = member.header().entry_type();
     kind.is_file() || kind.is_contiguous() || kind.is_gnu_sparse()
 }
 
 /// The whole content of a regular member, of at most `left` bytes.
-fn content(member: &mut Member, left: u64, limits: Limits) -> Result<Vec<u8>> {
+pub(crate) fn content<R: Read>(
+    member: &mut Member<R>,
+    left: u64,
+    limits: Limits,
+    what: &str,
+) -> Result<Vec<u8>> {
     let size = member.size();
     let mut content = Vec::new();
     member
         .take(left.saturating_add(1))
         .read_to_end(&mut content)
-        .map_err(|error| broken(&error))?;
+        .map_err(|error| broken(what, &error))?;
     if content.len() as u64 > left {
         return Err(limits.exceeded());
     }
     if content.len() as u64 != size {
-        return Err(broken(&io::Error::from(io::ErrorKind::UnexpectedEof)));
+        return Err(broken(what, &io::Error::from(io::ErrorKind::UnexpectedEof)));
     }
     Ok(content)
 }
@@ -145,12 +156,12 @@ fn content(member: &mut Member, left: u64, limits: Limits) -> Result<Vec<u8>> {
 pub fn read_files(data: &[u8], root: &str, limits: Limits) -> Result<BTreeMap<String, Vec<u8>>> {
     let mut files = BTreeMap::new();
     let mut left = limits.bytes;
-    walk(data, limits, |name, member| {
+    walk(MultiGzDecoder::new(data), limits, SOURCE, |name, member| {
         let regular = is_regular(member) && !name.ends_with('/');
         let Some(relative) = name.strip_prefix(root).filter(|_| regular) else {
             return Ok(());
         };
-        let content = content(member, left, limits)?;
+        let content = content(member, left, limits, SOURCE)?;
         left -= content.len() as u64;
         files.insert(relative.to_owned(), content);
         Ok(())
@@ -166,7 +177,7 @@ enum Kind {
 
 /// The name of a member as a path, and what it is; `None` for a header that is
 /// not a member. Fails for anything [`unpack`] does not write.
-fn classify(name: &str, member: &Member, root: &str) -> Result<Option<(String, Kind)>> {
+fn classify<R: Read>(name: &str, member: &Member<R>, root: &str) -> Result<Option<(String, Kind)>> {
     let kind = member.header().entry_type();
     if kind.is_pax_global_extensions() {
         return Ok(None);
@@ -254,7 +265,7 @@ impl Tree {
 
 /// The modification time of a file member.
 fn modified(name: &str, header: &tar::Header) -> Result<SystemTime> {
-    let seconds = header.mtime().map_err(|error| broken(&error))?;
+    let seconds = header.mtime().map_err(|error| broken(SOURCE, &error))?;
     UNIX_EPOCH
         .checked_add(Duration::from_secs(seconds))
         .ok_or_else(|| {
@@ -270,7 +281,7 @@ fn check(data: &[u8], root: &str, limits: Limits) -> Result<()> {
     let mut left = limits.bytes;
     let mut has_root = false;
     let mut tree = Tree::default();
-    walk(data, limits, |name, member| {
+    walk(MultiGzDecoder::new(data), limits, SOURCE, |name, member| {
         let Some((name, kind)) = classify(name, member, root)? else {
             return Ok(());
         };
@@ -280,7 +291,10 @@ fn check(data: &[u8], root: &str, limits: Limits) -> Result<()> {
             Kind::Directory => has_root = true,
             Kind::File => {
                 modified(&name, member.header())?;
-                member.header().mode().map_err(|error| broken(&error))?;
+                member
+                    .header()
+                    .mode()
+                    .map_err(|error| broken(SOURCE, &error))?;
                 if !below {
                     return Ok(());
                 }
@@ -312,7 +326,7 @@ fn write_file(name: &str, path: &Path, content: &[u8], header: &tar::Header) -> 
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        let mode = header.mode().map_err(|error| broken(&error))?;
+        let mode = header.mode().map_err(|error| broken(SOURCE, &error))?;
         // The set-ID and sticky bits are dropped; the owner can always read
         // and write.
         file.set_permissions(fs::Permissions::from_mode(mode & 0o777 | 0o600))
@@ -339,7 +353,7 @@ pub fn unpack(data: &[u8], root: &str, destination: &Path, limits: Limits) -> Re
     let create = |path: &Path| fs::create_dir_all(path).map_err(|error| Error::os(&error, path));
     create(destination)?;
     let mut left = limits.bytes;
-    walk(data, limits, |name, member| {
+    walk(MultiGzDecoder::new(data), limits, SOURCE, |name, member| {
         let Some((name, kind)) = classify(name, member, root)? else {
             return Ok(());
         };
@@ -350,7 +364,7 @@ pub fn unpack(data: &[u8], root: &str, destination: &Path, limits: Limits) -> Re
                 if let Some(parent) = path.parent() {
                     create(parent)?;
                 }
-                let content = content(member, left, limits)?;
+                let content = content(member, left, limits, SOURCE)?;
                 left -= content.len() as u64;
                 write_file(&name, &path, &content, member.header())?;
             }

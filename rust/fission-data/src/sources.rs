@@ -118,14 +118,14 @@ fn sha256_file(path: &Path) -> io::Result<String> {
 }
 
 /// Removes a file that may not be there. A link is removed, not followed.
-fn discard(file: &Path) {
+pub(crate) fn discard(file: &Path) {
     // What cannot be removed makes `create_file` fail.
     let _ = fs::remove_file(file);
 }
 
 /// Creates `file`, which must not exist: nothing is written through a link or
 /// into a file that has another name.
-fn create_file(file: &Path) -> io::Result<fs::File> {
+pub(crate) fn create_file(file: &Path) -> io::Result<fs::File> {
     fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -204,13 +204,14 @@ fn publish(
     outcome
 }
 
-fn fetch(
+/// Makes `cache` hold the pinned archive under its name, downloading it unless
+/// it already is there, and returns where it is.
+fn cache_archive(
     archive: &Archive,
-    dest: &Path,
     cache: &Path,
     transport: &mut dyn Transport,
     report: &mut dyn FnMut(String),
-) -> Result<()> {
+) -> Result<PathBuf> {
     let name = &archive.name;
     let cached = cache.join(name);
     if cached.is_file() && archive.mismatch(&cached)?.is_some() {
@@ -225,6 +226,51 @@ fn fetch(
         ));
         publish(archive, cache, |file| download(transport, archive, file))?;
     }
+    Ok(cached)
+}
+
+/// A file that is pinned by something else than the catalog.
+pub(crate) struct Pinned<'a> {
+    pub url: &'a str,
+    pub name: &'a str,
+    pub bytes: u64,
+    pub sha256: &'a str,
+}
+
+/// Downloads a pinned file into `directory` under its name, with the checks of
+/// the source archives, unless it already is there.
+pub(crate) fn fetch_pinned(
+    pinned: &Pinned,
+    directory: &Path,
+    transport: &mut dyn Transport,
+    report: &mut dyn FnMut(String),
+) -> Result<()> {
+    let source = Value::Dict(
+        [
+            ("archive_bytes", Value::Int(pinned.bytes.into())),
+            ("archive_sha256", Value::str(pinned.sha256)),
+        ]
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect(),
+    );
+    let archive = Archive {
+        source: &source,
+        name: pinned.name.to_owned(),
+        url: pinned.url,
+    };
+    cache_archive(&archive, directory, transport, report).map(drop)
+}
+
+fn fetch(
+    archive: &Archive,
+    dest: &Path,
+    cache: &Path,
+    transport: &mut dyn Transport,
+    report: &mut dyn FnMut(String),
+) -> Result<()> {
+    let name = &archive.name;
+    let cached = cache_archive(archive, cache, transport, report)?;
     let target = dest.join(name);
     if matches!((cached.canonicalize(), target.canonicalize()), (Ok(a), Ok(b)) if a == b) {
         return Err(Error::value(format!(

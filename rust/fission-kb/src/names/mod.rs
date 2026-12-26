@@ -42,6 +42,9 @@ const IDENTITY_RULESET: &str = "1.1.0";
 /// Registered in `schemas/common/provenance-authorities.toml`.
 const AUTHORITY: &str = "fkb-names-builder";
 const ORIGIN: &str = "identified";
+/// The languages of the programs that may hold the code, whatever language it
+/// was written in: a C function is as good in a C++ program.
+const LANGUAGES: [&str; 3] = ["c", "cpp", "rust"];
 
 /// One library file.
 pub struct Input {
@@ -56,6 +59,23 @@ pub struct Input {
 #[derive(Debug, Default)]
 pub struct Report {
     /// Functions read from the libraries.
+    pub functions: u64,
+    /// Of those, the ones with enough code to identify.
+    pub identifiable: u64,
+    /// Of those, the ones that passed the self-identification test.
+    pub usable: u64,
+    /// Identifiable functions whose code does not tell their name.
+    pub confusable: u64,
+    /// Members and functions that were not read, by reason.
+    pub skipped: BTreeMap<String, u64>,
+    /// The same counts for each input, in their order.
+    pub inputs: Vec<InputReport>,
+}
+
+/// The counts of one input.
+#[derive(Debug, Default, Clone)]
+pub struct InputReport {
+    /// Functions read from the library.
     pub functions: u64,
     /// Of those, the ones with enough code to identify.
     pub identifiable: u64,
@@ -141,26 +161,13 @@ impl Platform {
         }
     }
 
-    /// The languages of the programs that may hold the code, whatever
-    /// language it was written in: a C function is as good in a C++ program.
-    fn languages(self) -> &'static [&'static str] {
-        match self {
-            Self::WindowsX64 => &["c", "cpp"],
-            Self::LinuxX64 | Self::LinuxAarch64 => &["c", "cpp", "rust"],
-        }
-    }
-
     /// Language and mangling scheme of a symbol of this platform's libraries.
     fn mangling(self, name: &str) -> (&'static str, &'static str) {
-        if self == Self::WindowsX64 {
-            // MSVC decorates C++ names with a leading question mark.
-            return if name.starts_with('?') {
-                ("cpp", "msvc")
-            } else {
-                ("c", "c-plain")
-            };
-        }
-        if is_rust_v0(name) {
+        // MSVC decorates C++ names with a leading question mark. MinGW and Rust
+        // libraries for Windows mangle as those for Linux do.
+        if self == Self::WindowsX64 && name.starts_with('?') {
+            ("cpp", "msvc")
+        } else if is_rust_v0(name) {
             ("rust", "rust-v0")
         } else if is_rust_legacy(name) {
             ("rust", "rust-legacy")
@@ -404,9 +411,15 @@ fn read_inputs(inputs: &[Input], report: &mut Report) -> Result<(Platform, Vec<L
     for input in inputs {
         let mut library = read_input(&input.data)
             .map_err(|error| Error::Generation(format!("{}: {error}", input.file)))?;
-        for (reason, count) in std::mem::take(&mut library.skipped) {
-            *report.skipped.entry(reason).or_default() += count;
+        let skipped = std::mem::take(&mut library.skipped);
+        for (reason, count) in &skipped {
+            *report.skipped.entry(reason.clone()).or_default() += count;
         }
+        report.inputs.push(InputReport {
+            functions: library.functions.len() as u64,
+            skipped,
+            ..InputReport::default()
+        });
         platforms.append(&mut library.platforms);
         libraries.push(library);
     }
@@ -546,6 +559,7 @@ fn catalog(
                 }),
             )?;
             *occurrence += 1;
+            report.inputs[sources.len()].identifiable += 1;
             functions.push(Function {
                 source: sources.len(),
                 language,
@@ -736,7 +750,7 @@ fn assemble(
             .collect();
         evidence_refs.sort_unstable();
         evidence_refs.dedup();
-        let mut applicability = json!({"languages": platform.languages(), "targets": [target]});
+        let mut applicability = json!({"languages": LANGUAGES, "targets": [target]});
         if let Some(build_ref) = &draft.build_ref {
             applicability["build_refs"] = json!([build_ref]);
         }
@@ -942,6 +956,16 @@ fn check(
     Ok(())
 }
 
+/// The targets that the code of a library is for; none if it holds no code
+/// that the readers know.
+pub fn targets(data: &[u8]) -> Result<Vec<TargetContext>> {
+    Ok(read_input(data)?
+        .platforms
+        .into_iter()
+        .map(Platform::target)
+        .collect())
+}
+
 /// Build a names-only image from the libraries of one target.
 pub fn build(inputs: &[Input]) -> Result<Built> {
     let mut report = Report::default();
@@ -964,6 +988,14 @@ pub fn build(inputs: &[Input]) -> Result<Built> {
     validate_deep(&image.image, &Limits::default())?;
     report.usable = trusted.len() as u64;
     report.confusable = report.identifiable - report.usable;
+    for item in &functions {
+        if trusted.contains(item.implementation_id.as_str()) {
+            report.inputs[item.source].usable += 1;
+        }
+    }
+    for input in &mut report.inputs {
+        input.confusable = input.identifiable - input.usable;
+    }
     Ok(Built {
         image: image.image,
         root_sha256: image.root_sha256,

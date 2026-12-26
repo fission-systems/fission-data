@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use fission_kb::fpk3::reader::{Fpk3Reader, OpenOptions};
 use fission_kb::names::elf::{read_library, Binding, ElfFunction, ElfLibrary, Machine};
-use fission_kb::names::{build, linux_aarch64_target, linux_x64_target, Built, Input};
+use fission_kb::names::{build, linux_aarch64_target, linux_x64_target, targets, Built, Input};
 use fission_kb::resolver::{FunctionMatch, KnowledgeResolver};
 use fission_kb::target::{ConsumerContext, TargetContext};
 
@@ -1399,4 +1399,49 @@ fn a_bare_system_call_is_too_little_to_name() {
     let found = identify(&resolver_a64, linux_aarch64_target(), "c", &more);
     assert_eq!(usable(&found), BTreeSet::from(["more"]));
     assert_eq!(aarch64.report.identifiable, 1);
+}
+
+#[test]
+fn the_report_counts_each_input_on_its_own() {
+    let shared = x64(7, 40);
+    let mut first = Object::new(EM_X86_64);
+    first.function("one", GLOBAL, &x64(1, 40));
+    first.function("shared_a", GLOBAL, &shared);
+    let mut second = Object::new(EM_X86_64);
+    second.function("shared_b", GLOBAL, &shared);
+
+    let built = build(&[
+        input("a", archive(&[first.bytes()])),
+        input("b", archive(&[second.bytes(), b"not an object".to_vec()])),
+    ])
+    .unwrap();
+
+    let counts: Vec<[u64; 4]> = built
+        .report
+        .inputs
+        .iter()
+        .map(|one| [one.functions, one.identifiable, one.usable, one.confusable])
+        .collect();
+    assert_eq!(counts, [[2, 2, 1, 1], [1, 1, 0, 1]]);
+    assert!(built.report.inputs[0].skipped.is_empty());
+    assert_eq!(
+        built.report.inputs[1].skipped, built.report.skipped,
+        "the only skipped member is in the second input"
+    );
+    assert_eq!(built.report.skipped["not_elf"], 1);
+}
+
+#[test]
+fn tells_the_targets_of_a_library() {
+    let mut x86 = Object::new(EM_X86_64);
+    x86.function("one", GLOBAL, &x64(1, 40));
+    assert_eq!(
+        targets(&archive(&[x86.bytes()])).unwrap(),
+        [linux_x64_target()]
+    );
+    let mut arm = Object::new(EM_AARCH64);
+    arm.function("one", GLOBAL, &a64(1, 8));
+    assert_eq!(targets(&arm.bytes()).unwrap(), [linux_aarch64_target()]);
+    assert!(targets(b"!<arch>\n").unwrap().is_empty());
+    assert!(targets(b"neither").is_err());
 }

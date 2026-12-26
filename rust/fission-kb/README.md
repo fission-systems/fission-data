@@ -172,6 +172,8 @@ that link them: x86-64 COFF libraries, such as the static MSVC runtime, for
 Windows programs, and ELF objects and static archives, such as musl's `libc.a`
 or Rust rlibs, for x86-64 and AArch64 Linux programs
 ([`docs/FKB_NAMES_ELF.md`](../../docs/FKB_NAMES_ELF.md)).
+Symbols are tagged as Rust, C++ (MSVC or Itanium) or C, and the names of every
+language are offered to C, C++ and Rust programs.
 
 ```sh
 cargo run --release --features writer --bin fpk3 -- names --output msvc.fpk3 \

@@ -1,0 +1,1354 @@
+# Downloaded inputs: one [[package]] per file, stored at inputs/<sha256>/<file name>.
+#
+# Debian: bookworm (12.15) and trixie (13.8), component main, from the
+# snapshot.debian.org timestamp 20261220T000000Z. The InRelease file of each
+# suite has good signatures from the Debian archive signing keys; each Packages.xz
+# matches InRelease and each .deb matches its Packages entry.
+# Rust: rust-std of 1.100.1 and 1.98.1; the channel manifests have a good signature
+# from the Rust release key and each archive matches its xz_hash.
+#
+# "members" are exact paths inside the .deb data archive or the .tar.xz.
+# "license" is what the package's own files state for the code in those members.
+# No entry has been approved for redistribution.
+#
+# Compilers (Debian buildinfo and object markers; the .a files carry no .comment):
+# bookworm builds most of these with GCC 12, a line toolchains/toolchains.toml holds
+# out; musl there is GCC 11, libz-mingw-w64 GCC 10. trixie uses GCC 14, and
+# libz-mingw-w64 GCC 13. The libc++ objects are Clang output.
+
+[[package]]
+id = "debian-bookworm-libc6-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/glibc/libc6-dev_2.36-9+deb12u14_amd64.deb"
+sha256 = "0218fc2befcd784c1b0c6292c0a137ce89fad054efaa579ad083bee0f2c01aae"
+size = 1903668
+library = "glibc"
+version = "2.36-9+deb12u14"
+platform = "linux-x86_64"
+license = "LGPL-2.1-or-later AND BSD-3-Clause AND ISC AND SunPro AND Inner-Net-2.0 AND LicenseRef-DEC"
+license_source = "usr/share/doc/libc6-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libBrokenLocale.a",
+    "usr/lib/x86_64-linux-gnu/libc.a",
+    "usr/lib/x86_64-linux-gnu/libc_nonshared.a",
+    "usr/lib/x86_64-linux-gnu/libm-2.36.a",
+    "usr/lib/x86_64-linux-gnu/libmvec.a",
+    "usr/lib/x86_64-linux-gnu/libresolv.a",
+]
+
+[[package]]
+id = "debian-bookworm-musl-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/m/musl/musl-dev_1.2.3-1_amd64.deb"
+sha256 = "7c34f29a0c1aa12f6da1d25ed6de6fe6bbd9e048ee76b3dcb88c5e51fb65507f"
+size = 587336
+library = "musl"
+version = "1.2.3-1"
+platform = "linux-x86_64"
+license = "MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND SunPro AND LicenseRef-public-domain"
+license_source = "usr/share/doc/musl-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-musl/libc.a",
+]
+
+# The doc directory of this package is a symlink: license_source is a member of
+# gcc-12-base 12.2.0-14+deb12u1 (amd64), not of this package.
+# url    https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-12/gcc-12-base_12.2.0-14+deb12u1_amd64.deb
+# sha256 1896a2aacf4ad681ff5eacc24a5b0ca4d5d9c9b9c9e4b6de5197bc1e116ea619 size 37596
+[[package]]
+id = "debian-bookworm-libstdcxx-12-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-12/libstdc++-12-dev_12.2.0-14+deb12u1_amd64.deb"
+sha256 = "d28def6c23630432b57cb38a4c2fd67a79d4e0484027386ca6e8d6005c3d7a73"
+size = 2047292
+library = "libstdc++"
+version = "12.2.0-14+deb12u1"
+platform = "linux-x86_64"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1"
+license_source = "usr/share/doc/gcc-12-base/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/gcc/x86_64-linux-gnu/12/libstdc++.a",
+    "usr/lib/gcc/x86_64-linux-gnu/12/libstdc++fs.a",
+]
+
+[[package]]
+id = "debian-bookworm-libcxx-14-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/l/llvm-toolchain-14/libc++-14-dev_14.0.6-12_amd64.deb"
+sha256 = "38b7d9a8e01e43605c89153af1f481c31d653e0f761c4e53b70ed13ba48f5249"
+size = 925904
+library = "libc++"
+version = "1:14.0.6-12"
+platform = "linux-x86_64"
+license = "Apache-2.0 WITH LLVM-exception"
+license_source = "usr/share/doc/libc++-14-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/llvm-14/lib/libc++.a",
+    "usr/lib/llvm-14/lib/libc++experimental.a",
+]
+
+[[package]]
+id = "debian-bookworm-libcxxabi-14-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/l/llvm-toolchain-14/libc++abi-14-dev_14.0.6-12_amd64.deb"
+sha256 = "a7ff3aa22a0bc507ddf0504c6674399857fe698271fb2e21dbd233549d24a19e"
+size = 108624
+library = "libc++abi"
+version = "1:14.0.6-12"
+platform = "linux-x86_64"
+license = "Apache-2.0 WITH LLVM-exception"
+license_source = "usr/share/doc/libc++abi-14-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/llvm-14/lib/libc++abi.a",
+]
+
+[[package]]
+id = "debian-bookworm-zlib1g-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/z/zlib/zlib1g-dev_1.2.13.dfsg-1_amd64.deb"
+sha256 = "f9ce531f60cbd5df37996af9370e0171be96902a17ec2bdbd8d62038c354094f"
+size = 916272
+library = "zlib"
+version = "1:1.2.13.dfsg-1"
+platform = "linux-x86_64"
+license = "Zlib"
+license_source = "usr/share/doc/zlib1g-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libz.a",
+]
+
+[[package]]
+id = "debian-bookworm-libzstd-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/libz/libzstd/libzstd-dev_1.5.4+dfsg2-5_amd64.deb"
+sha256 = "5d079cf5f96b724c97a611630ea428a1ebe793746db7bbf6e1455803b962b4ea"
+size = 353844
+library = "zstd"
+version = "1.5.4+dfsg2-5"
+platform = "linux-x86_64"
+license = "(BSD-3-Clause OR GPL-2.0-only) AND MIT"
+license_source = "usr/share/doc/libzstd-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libzstd.a",
+]
+
+[[package]]
+id = "debian-bookworm-liblz4-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/l/lz4/liblz4-dev_1.9.4-1_amd64.deb"
+sha256 = "927f7f7fc4bc0afe49ec7860548d57515d0d1a79f793d2a433f70f899179e706"
+size = 84260
+library = "lz4"
+version = "1.9.4-1"
+platform = "linux-x86_64"
+license = "BSD-2-Clause"
+license_source = "usr/share/doc/liblz4-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/liblz4.a",
+]
+
+[[package]]
+id = "debian-bookworm-libbrotli-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/b/brotli/libbrotli-dev_1.0.9-2+b6_amd64.deb"
+sha256 = "932de11d4d9caee3300319b2fdf6ca505ca739706be48737df5e40ee90ccb6ca"
+size = 286920
+library = "brotli"
+version = "1.0.9-2+b6"
+platform = "linux-x86_64"
+license = "MIT"
+license_source = "usr/share/doc/libbrotli-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libbrotlicommon.a",
+    "usr/lib/x86_64-linux-gnu/libbrotlidec.a",
+    "usr/lib/x86_64-linux-gnu/libbrotlienc.a",
+]
+
+[[package]]
+id = "debian-bookworm-libssl-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/o/openssl/libssl-dev_3.0.20-1~deb12u2_amd64.deb"
+sha256 = "43ef5c109056b1507a0972631ee8292e727029aeda1516b4672cb041730ae3af"
+size = 2443308
+library = "openssl"
+version = "3.0.20-1~deb12u2"
+platform = "linux-x86_64"
+license = "Apache-2.0"
+license_source = "usr/share/doc/libssl-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libcrypto.a",
+    "usr/lib/x86_64-linux-gnu/libssl.a",
+]
+
+[[package]]
+id = "debian-bookworm-libsodium-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/libs/libsodium/libsodium-dev_1.0.18-1+deb12u1_amd64.deb"
+sha256 = "96c76e95027592650b20987ceef189aa70c614dff3e6ec13c09b786149145700"
+size = 180880
+library = "libsodium"
+version = "1.0.18-1+deb12u1"
+platform = "linux-x86_64"
+license = "ISC AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-public-domain"
+license_source = "usr/share/doc/libsodium-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libsodium.a",
+]
+
+[[package]]
+id = "debian-bookworm-libmbedtls-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/m/mbedtls/libmbedtls-dev_2.28.3-1_amd64.deb"
+sha256 = "78de9cd0ee6b6bb220ba3d59f1753281c459e7b08de374008ea3b970d8577a0e"
+size = 684768
+library = "mbedtls"
+version = "2.28.3-1"
+platform = "linux-x86_64"
+license = "Apache-2.0"
+license_source = "usr/share/doc/libmbedtls-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libmbedcrypto.a",
+    "usr/lib/x86_64-linux-gnu/libmbedtls.a",
+    "usr/lib/x86_64-linux-gnu/libmbedx509.a",
+]
+
+# usr/share/doc/libsqlite3-dev/copyright says "public-domain"; the header carries the SQLite blessing.
+[[package]]
+id = "debian-bookworm-libsqlite3-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/s/sqlite3/libsqlite3-dev_3.40.1-2+deb12u2_amd64.deb"
+sha256 = "afb550eb103e717000a2c7adae2e06e3eebd2952bf7d243ae2f1ca8594307563"
+size = 1025140
+library = "sqlite"
+version = "3.40.1-2+deb12u2"
+platform = "linux-x86_64"
+license = "blessing"
+license_source = "usr/include/sqlite3.h"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libsqlite3.a",
+]
+
+[[package]]
+id = "debian-bookworm-libcurl4-openssl-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/c/curl/libcurl4-openssl-dev_7.88.1-10+deb12u15_amd64.deb"
+sha256 = "dbd69b15ecb49331f53fbc3483b0508997e2fab551e48c53951391f254b73890"
+size = 492864
+library = "libcurl"
+version = "7.88.1-10+deb12u15"
+platform = "linux-x86_64"
+license = "curl AND ISC AND BSD-3-Clause"
+license_source = "usr/share/doc/libcurl4-openssl-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libcurl.a",
+]
+
+[[package]]
+id = "debian-bookworm-libuv1-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/libu/libuv1/libuv1-dev_1.44.2-1+deb12u1_amd64.deb"
+sha256 = "7cf6e1d98c3a39084bd7f62e4769c36a303f7af53f70811ba94edb3f17526a10"
+size = 172464
+library = "libuv"
+version = "1.44.2-1+deb12u1"
+platform = "linux-x86_64"
+license = "MIT AND ISC AND BSD-2-Clause"
+license_source = "usr/share/doc/libuv1-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libuv_a.a",
+]
+
+[[package]]
+id = "debian-bookworm-libc6-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/glibc/libc6-dev_2.36-9+deb12u14_arm64.deb"
+sha256 = "8bc395bf2ee9939f1a6ae395f974cffdcf541d98f99adfe89ce7e4bef36d159e"
+size = 1435692
+library = "glibc"
+version = "2.36-9+deb12u14"
+platform = "linux-aarch64"
+license = "LGPL-2.1-or-later AND BSD-3-Clause AND ISC AND SunPro AND Inner-Net-2.0 AND LicenseRef-DEC"
+license_source = "usr/share/doc/libc6-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libBrokenLocale.a",
+    "usr/lib/aarch64-linux-gnu/libc.a",
+    "usr/lib/aarch64-linux-gnu/libc_nonshared.a",
+    "usr/lib/aarch64-linux-gnu/libm.a",
+    "usr/lib/aarch64-linux-gnu/libresolv.a",
+]
+
+[[package]]
+id = "debian-bookworm-musl-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/m/musl/musl-dev_1.2.3-1_arm64.deb"
+sha256 = "55c2ca4bc3041c8ed8ac7dc3ef6080d9551a21650568b2fd7610b59eaf98a4f4"
+size = 566724
+library = "musl"
+version = "1.2.3-1"
+platform = "linux-aarch64"
+license = "MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND SunPro AND LicenseRef-public-domain"
+license_source = "usr/share/doc/musl-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-musl/libc.a",
+]
+
+# The doc directory of this package is a symlink: license_source is a member of
+# gcc-12-base 12.2.0-14+deb12u1 (arm64), not of this package.
+# url    https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-12/gcc-12-base_12.2.0-14+deb12u1_arm64.deb
+# sha256 674cf6cba6d432bd200c45fe866c1652c7a53523cc2e7a613e05bc4abf7b5440 size 37624
+[[package]]
+id = "debian-bookworm-libstdcxx-12-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-12/libstdc++-12-dev_12.2.0-14+deb12u1_arm64.deb"
+sha256 = "b74b18927037498c10c8c5dd7a0abe132b4d90188ca5d6e899a4f777c6d52a74"
+size = 2006588
+library = "libstdc++"
+version = "12.2.0-14+deb12u1"
+platform = "linux-aarch64"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1"
+license_source = "usr/share/doc/gcc-12-base/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/gcc/aarch64-linux-gnu/12/libstdc++.a",
+    "usr/lib/gcc/aarch64-linux-gnu/12/libstdc++fs.a",
+]
+
+[[package]]
+id = "debian-bookworm-libcxx-14-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/l/llvm-toolchain-14/libc++-14-dev_14.0.6-12_arm64.deb"
+sha256 = "5620ec565350f982a5946b0836e0a8c82962985ee5c4f5c11f027a2f59253577"
+size = 913668
+library = "libc++"
+version = "1:14.0.6-12"
+platform = "linux-aarch64"
+license = "Apache-2.0 WITH LLVM-exception"
+license_source = "usr/share/doc/libc++-14-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/llvm-14/lib/libc++.a",
+    "usr/lib/llvm-14/lib/libc++experimental.a",
+]
+
+[[package]]
+id = "debian-bookworm-libcxxabi-14-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/l/llvm-toolchain-14/libc++abi-14-dev_14.0.6-12_arm64.deb"
+sha256 = "f81938de49047e3d3f0ee64864b7eecccf9af753812a824e1e7bda3ee4c3571f"
+size = 108076
+library = "libc++abi"
+version = "1:14.0.6-12"
+platform = "linux-aarch64"
+license = "Apache-2.0 WITH LLVM-exception"
+license_source = "usr/share/doc/libc++abi-14-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/llvm-14/lib/libc++abi.a",
+]
+
+[[package]]
+id = "debian-bookworm-zlib1g-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/z/zlib/zlib1g-dev_1.2.13.dfsg-1_arm64.deb"
+sha256 = "afb60f0bae432f2f0edfe2d674e99c1a13a147c9aa2b52f2f23e3df19ece76f5"
+size = 912840
+library = "zlib"
+version = "1:1.2.13.dfsg-1"
+platform = "linux-aarch64"
+license = "Zlib"
+license_source = "usr/share/doc/zlib1g-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libz.a",
+]
+
+[[package]]
+id = "debian-bookworm-libzstd-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/libz/libzstd/libzstd-dev_1.5.4+dfsg2-5_arm64.deb"
+sha256 = "3e734e9e8ff0fca4c213bf6e3367541e63e6ea847d30e0a3dfe229c7c101acb1"
+size = 316912
+library = "zstd"
+version = "1.5.4+dfsg2-5"
+platform = "linux-aarch64"
+license = "(BSD-3-Clause OR GPL-2.0-only) AND MIT"
+license_source = "usr/share/doc/libzstd-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libzstd.a",
+]
+
+[[package]]
+id = "debian-bookworm-liblz4-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/l/lz4/liblz4-dev_1.9.4-1_arm64.deb"
+sha256 = "d1946be158d29cc044e4c03a222423cd94d1602fd631a00745f28b9472742f48"
+size = 81948
+library = "lz4"
+version = "1.9.4-1"
+platform = "linux-aarch64"
+license = "BSD-2-Clause"
+license_source = "usr/share/doc/liblz4-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/liblz4.a",
+]
+
+[[package]]
+id = "debian-bookworm-libbrotli-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/b/brotli/libbrotli-dev_1.0.9-2+b6_arm64.deb"
+sha256 = "68f334eb61694c2e5ca756174d111109f72193d1e3c14a25a65833c6dfcd98b7"
+size = 278964
+library = "brotli"
+version = "1.0.9-2+b6"
+platform = "linux-aarch64"
+license = "MIT"
+license_source = "usr/share/doc/libbrotli-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libbrotlicommon.a",
+    "usr/lib/aarch64-linux-gnu/libbrotlidec.a",
+    "usr/lib/aarch64-linux-gnu/libbrotlienc.a",
+]
+
+[[package]]
+id = "debian-bookworm-libssl-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/o/openssl/libssl-dev_3.0.20-1~deb12u2_arm64.deb"
+sha256 = "c6941a83bebd83d2a1cd2db56418062d8f48b3200786aacafa194b75a93a3702"
+size = 2312256
+library = "openssl"
+version = "3.0.20-1~deb12u2"
+platform = "linux-aarch64"
+license = "Apache-2.0"
+license_source = "usr/share/doc/libssl-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libcrypto.a",
+    "usr/lib/aarch64-linux-gnu/libssl.a",
+]
+
+[[package]]
+id = "debian-bookworm-libsodium-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/libs/libsodium/libsodium-dev_1.0.18-1+deb12u1_arm64.deb"
+sha256 = "6713440c957b2581bc7deab164ea99e80eab784c1004080c7a034fe6d95d178a"
+size = 136560
+library = "libsodium"
+version = "1.0.18-1+deb12u1"
+platform = "linux-aarch64"
+license = "ISC AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-public-domain"
+license_source = "usr/share/doc/libsodium-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libsodium.a",
+]
+
+[[package]]
+id = "debian-bookworm-libmbedtls-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/m/mbedtls/libmbedtls-dev_2.28.3-1_arm64.deb"
+sha256 = "6d342f33c8f2ce2616a4e5bcf2b6b5d17985b754195776d58a331e48f3786592"
+size = 676180
+library = "mbedtls"
+version = "2.28.3-1"
+platform = "linux-aarch64"
+license = "Apache-2.0"
+license_source = "usr/share/doc/libmbedtls-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libmbedcrypto.a",
+    "usr/lib/aarch64-linux-gnu/libmbedtls.a",
+    "usr/lib/aarch64-linux-gnu/libmbedx509.a",
+]
+
+# usr/share/doc/libsqlite3-dev/copyright says "public-domain"; the header carries the SQLite blessing.
+[[package]]
+id = "debian-bookworm-libsqlite3-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/s/sqlite3/libsqlite3-dev_3.40.1-2+deb12u2_arm64.deb"
+sha256 = "cca1f981b5c4aedd7468478ebf538d8cb3465a3bad37710f8a85d661e1d046bf"
+size = 979352
+library = "sqlite"
+version = "3.40.1-2+deb12u2"
+platform = "linux-aarch64"
+license = "blessing"
+license_source = "usr/include/sqlite3.h"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libsqlite3.a",
+]
+
+[[package]]
+id = "debian-bookworm-libcurl4-openssl-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/c/curl/libcurl4-openssl-dev_7.88.1-10+deb12u15_arm64.deb"
+sha256 = "b64c072a4cf1a5bbf2e7ced12564c73ce4ba6810c7e1de4c861c46c7d5eae6b0"
+size = 476592
+library = "libcurl"
+version = "7.88.1-10+deb12u15"
+platform = "linux-aarch64"
+license = "curl AND ISC AND BSD-3-Clause"
+license_source = "usr/share/doc/libcurl4-openssl-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libcurl.a",
+]
+
+[[package]]
+id = "debian-bookworm-libuv1-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/libu/libuv1/libuv1-dev_1.44.2-1+deb12u1_arm64.deb"
+sha256 = "e2136dd1c37bbe1374535f73dd83a28e46fdbad41164c313e55fc5f400c7fcbf"
+size = 169576
+library = "libuv"
+version = "1.44.2-1+deb12u1"
+platform = "linux-aarch64"
+license = "MIT AND ISC AND BSD-2-Clause"
+license_source = "usr/share/doc/libuv1-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libuv_a.a",
+]
+
+# The doc directory of this package is a symlink: license_source is a member of
+# gcc-mingw-w64-base 12.2.0-14+deb12u1+25.2+b1 (amd64), not of this package.
+# url    https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/gcc-mingw-w64-base_12.2.0-14+deb12u1+25.2+b1_amd64.deb
+# sha256 811339affa3a6cf974bcfe2c2be3ce2d8883a43f45934ea7349f1c26b932ee38 size 186040
+[[package]]
+id = "debian-bookworm-gxx-mingw-w64-x86-64-posix-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/g++-mingw-w64-x86-64-posix_12.2.0-14+deb12u1+25.2+b1_amd64.deb"
+sha256 = "80506023fc1f7a4e5ecade42bd2692375ae1d90ca5a020895b7faef65f92d387"
+size = 12986620
+library = "libstdc++"
+version = "12.2.0-14+deb12u1+25.2+b1"
+platform = "windows-x86_64"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1"
+license_source = "usr/share/doc/gcc-mingw-w64-base/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/gcc/x86_64-w64-mingw32/12-posix/libstdc++.a",
+    "usr/lib/gcc/x86_64-w64-mingw32/12-posix/libstdc++fs.a",
+]
+
+# The doc directory of this package is a symlink: license_source is a member of
+# gcc-mingw-w64-base 12.2.0-14+deb12u1+25.2+b1 (amd64), not of this package.
+# url    https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/gcc-mingw-w64-base_12.2.0-14+deb12u1+25.2+b1_amd64.deb
+# sha256 811339affa3a6cf974bcfe2c2be3ce2d8883a43f45934ea7349f1c26b932ee38 size 186040
+[[package]]
+id = "debian-bookworm-gxx-mingw-w64-x86-64-win32-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/g++-mingw-w64-x86-64-win32_12.2.0-14+deb12u1+25.2+b1_amd64.deb"
+sha256 = "88c84d22f35866730f8d00aae7c9fe8d7f6666632986324ae339699813a22095"
+size = 12995576
+library = "libstdc++"
+version = "12.2.0-14+deb12u1+25.2+b1"
+platform = "windows-x86_64"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1"
+license_source = "usr/share/doc/gcc-mingw-w64-base/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/gcc/x86_64-w64-mingw32/12-win32/libstdc++.a",
+    "usr/lib/gcc/x86_64-w64-mingw32/12-win32/libstdc++fs.a",
+]
+
+[[package]]
+id = "debian-bookworm-libz-mingw-w64-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/libz/libz-mingw-w64/libz-mingw-w64-dev_1.2.13+dfsg-1_all.deb"
+sha256 = "a5ec1f087a017955d15ca2deb288d9e3271589982f8d35a790c58ac520975736"
+size = 206128
+library = "zlib"
+version = "1.2.13+dfsg-1"
+platform = "windows-x86_64"
+license = "Zlib"
+license_source = "usr/share/doc/libz-mingw-w64-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/x86_64-w64-mingw32/lib/libz.a",
+]
+
+[[package]]
+id = "debian-trixie-libc6-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/glibc/libc6-dev_2.41-12+deb13u5_amd64.deb"
+sha256 = "858f4d477cc39324f3c6582cdebcf38928fb385bb17b40518c77a7dccd296428"
+size = 1991168
+library = "glibc"
+version = "2.41-12+deb13u5"
+platform = "linux-x86_64"
+license = "LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND ISC AND MIT AND SunPro AND Inner-Net-2.0 AND LicenseRef-DEC AND LicenseRef-Univ-Coimbra"
+license_source = "usr/share/doc/libc6-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libBrokenLocale.a",
+    "usr/lib/x86_64-linux-gnu/libc.a",
+    "usr/lib/x86_64-linux-gnu/libc_nonshared.a",
+    "usr/lib/x86_64-linux-gnu/libm-2.41.a",
+    "usr/lib/x86_64-linux-gnu/libmvec.a",
+    "usr/lib/x86_64-linux-gnu/libresolv.a",
+]
+
+[[package]]
+id = "debian-trixie-musl-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/m/musl/musl-dev_1.2.5-3.1~deb13u1_amd64.deb"
+sha256 = "a3f7d47e452129bb65aae201d6c115abf4d5d3efb136b38b7c6b4fa03ec065e9"
+size = 615788
+library = "musl"
+version = "1.2.5-3.1~deb13u1"
+platform = "linux-x86_64"
+license = "MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND SunPro AND LicenseRef-public-domain"
+license_source = "usr/share/doc/musl-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-musl/libc.a",
+]
+
+# The doc directory of this package is a symlink: license_source is a member of
+# gcc-14-base 14.2.0-19 (amd64), not of this package.
+# url    https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_amd64.deb
+# sha256 5b6825de4263824b78c4c51f6476414f3b4e89c2ab63e81dc8b9b5501e867cf6 size 49432
+[[package]]
+id = "debian-trixie-libstdcxx-14-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-14/libstdc++-14-dev_14.2.0-19_amd64.deb"
+sha256 = "4b962fac5f1af0bd8b1b3f97e0f47b9d8e9a79e88802143f00ebfbd78ad87a7b"
+size = 2375760
+library = "libstdc++"
+version = "14.2.0-19"
+platform = "linux-x86_64"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1 AND BSD-3-Clause"
+license_source = "usr/share/doc/gcc-14-base/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/gcc/x86_64-linux-gnu/14/libstdc++.a",
+    "usr/lib/gcc/x86_64-linux-gnu/14/libstdc++exp.a",
+    "usr/lib/gcc/x86_64-linux-gnu/14/libstdc++fs.a",
+]
+
+[[package]]
+id = "debian-trixie-libcxx-19-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/l/llvm-toolchain-19/libc++-19-dev_19.1.7-3+b1_amd64.deb"
+sha256 = "e2c81f828b438661822b95cc5292bec8017f0ec1660772c7b7670002d8c41134"
+size = 1286384
+library = "libc++"
+version = "1:19.1.7-3+b1"
+platform = "linux-x86_64"
+license = "Apache-2.0 WITH LLVM-exception"
+license_source = "usr/share/doc/libc++-19-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/llvm-19/lib/libc++.a",
+    "usr/lib/llvm-19/lib/libc++experimental.a",
+]
+
+[[package]]
+id = "debian-trixie-libcxxabi-19-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/l/llvm-toolchain-19/libc++abi-19-dev_19.1.7-3+b1_amd64.deb"
+sha256 = "f50542a435e49a95a7ffe677866551fd6f64d2b52a14c7bee09a3612eb28f51b"
+size = 128176
+library = "libc++abi"
+version = "1:19.1.7-3+b1"
+platform = "linux-x86_64"
+license = "Apache-2.0 WITH LLVM-exception"
+license_source = "usr/share/doc/libc++abi-19-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/llvm-19/lib/libc++abi.a",
+]
+
+[[package]]
+id = "debian-trixie-zlib1g-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1+deb13u1_amd64.deb"
+sha256 = "88ebb839a7a54c97dceb647e2a2bfa2451d6f440801ceef3d56f654022637eb9"
+size = 919568
+library = "zlib"
+version = "1:1.3.dfsg+really1.3.1-1+deb13u1"
+platform = "linux-x86_64"
+license = "Zlib"
+license_source = "usr/share/doc/zlib1g-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libz.a",
+]
+
+[[package]]
+id = "debian-trixie-libzstd-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/libz/libzstd/libzstd-dev_1.5.7+dfsg-1_amd64.deb"
+sha256 = "de5f8aabcf4cb5cd1b441495ea4c24838e88ecbb30ae22c032a1b3b68a9d6f1e"
+size = 371112
+library = "zstd"
+version = "1.5.7+dfsg-1"
+platform = "linux-x86_64"
+license = "(BSD-3-Clause OR GPL-2.0-only) AND MIT"
+license_source = "usr/share/doc/libzstd-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libzstd.a",
+]
+
+[[package]]
+id = "debian-trixie-liblz4-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/l/lz4/liblz4-dev_1.10.0-4_amd64.deb"
+sha256 = "b56779767ce81a4648f9b78a5ebce8264f14af2ac28dccd6896eb0402c685b2a"
+size = 88404
+library = "lz4"
+version = "1.10.0-4"
+platform = "linux-x86_64"
+license = "BSD-2-Clause"
+license_source = "usr/share/doc/liblz4-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/liblz4.a",
+]
+
+[[package]]
+id = "debian-trixie-libbrotli-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/b/brotli/libbrotli-dev_1.1.0-2+deb13u1_amd64.deb"
+sha256 = "e2caf8700d5b786049bec7eeadf57dd2d8dc8523084f957e74e2e6dbba166fee"
+size = 395536
+library = "brotli"
+version = "1.1.0-2+deb13u1"
+platform = "linux-x86_64"
+license = "MIT"
+license_source = "usr/share/doc/libbrotli-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libbrotlicommon.a",
+    "usr/lib/x86_64-linux-gnu/libbrotlidec.a",
+    "usr/lib/x86_64-linux-gnu/libbrotlienc.a",
+]
+
+[[package]]
+id = "debian-trixie-libssl-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/o/openssl/libssl-dev_3.5.9-1~deb13u1_amd64.deb"
+sha256 = "9988be213bb31bb87b07a61e6e201b1b570b500a607e4449725442add3a4d3e8"
+size = 2975776
+library = "openssl"
+version = "3.5.9-1~deb13u1"
+platform = "linux-x86_64"
+license = "Apache-2.0"
+license_source = "usr/share/doc/libssl-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libcrypto.a",
+    "usr/lib/x86_64-linux-gnu/libssl.a",
+]
+
+[[package]]
+id = "debian-trixie-libsodium-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/libs/libsodium/libsodium-dev_1.0.18-1+deb13u1_amd64.deb"
+sha256 = "eb6425199b9ecd4a997a834be40dbef6ccf3974da9fe6b2c07cfed5d56423c40"
+size = 184532
+library = "libsodium"
+version = "1.0.18-1+deb13u1"
+platform = "linux-x86_64"
+license = "ISC AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-public-domain"
+license_source = "usr/share/doc/libsodium-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libsodium.a",
+]
+
+[[package]]
+id = "debian-trixie-libmbedtls-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/m/mbedtls/libmbedtls-dev_3.6.6-0.1~deb13u1_amd64.deb"
+sha256 = "6aa5f24c353339fa231703a6d9e9061407f67d245644d774b03b7419d29a361f"
+size = 844072
+library = "mbedtls"
+version = "3.6.6-0.1~deb13u1"
+platform = "linux-x86_64"
+license = "(Apache-2.0 OR GPL-2.0-or-later) AND Apache-2.0"
+license_source = "usr/share/doc/libmbedtls-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libmbedcrypto.a",
+    "usr/lib/x86_64-linux-gnu/libmbedtls.a",
+    "usr/lib/x86_64-linux-gnu/libmbedx509.a",
+]
+
+# usr/share/doc/libsqlite3-dev/copyright says "public-domain"; the header carries the SQLite blessing.
+[[package]]
+id = "debian-trixie-libsqlite3-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/s/sqlite3/libsqlite3-dev_3.46.1-7+deb13u2_amd64.deb"
+sha256 = "56e1945d52292b506c1f0bcb77543fea289ccee857c478dcddded40226e1594d"
+size = 1109400
+library = "sqlite"
+version = "3.46.1-7+deb13u2"
+platform = "linux-x86_64"
+license = "blessing"
+license_source = "usr/include/sqlite3.h"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libsqlite3.a",
+]
+
+[[package]]
+id = "debian-trixie-libcurl4-openssl-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/c/curl/libcurl4-openssl-dev_8.14.1-2+deb13u7_amd64.deb"
+sha256 = "65f5a11aa2d8c21019ea0cc6953b5ea25585fa9fd129b1da23d376e32d642adc"
+size = 511132
+library = "libcurl"
+version = "8.14.1-2+deb13u7"
+platform = "linux-x86_64"
+license = "curl AND ISC AND BSD-3-Clause"
+license_source = "usr/share/doc/libcurl4-openssl-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libcurl.a",
+]
+
+[[package]]
+id = "debian-trixie-libuv1-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/libu/libuv1/libuv1-dev_1.50.0-2_amd64.deb"
+sha256 = "a638490607f08b4369b2515c013ced6b33dabecbf985b0a1629d4ad53ec9c9d2"
+size = 189372
+library = "libuv"
+version = "1.50.0-2"
+platform = "linux-x86_64"
+license = "MIT AND ISC AND BSD-2-Clause"
+license_source = "usr/share/doc/libuv1-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/x86_64-linux-gnu/libuv.a",
+]
+
+[[package]]
+id = "debian-trixie-libc6-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/glibc/libc6-dev_2.41-12+deb13u5_arm64.deb"
+sha256 = "ff13ef61799ef4a9526a9e9568a8b91311f25f4211ea2ab1dd63028c000b0451"
+size = 1626676
+library = "glibc"
+version = "2.41-12+deb13u5"
+platform = "linux-aarch64"
+license = "LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND ISC AND MIT AND SunPro AND Inner-Net-2.0 AND LicenseRef-DEC AND LicenseRef-Univ-Coimbra"
+license_source = "usr/share/doc/libc6-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libBrokenLocale.a",
+    "usr/lib/aarch64-linux-gnu/libc.a",
+    "usr/lib/aarch64-linux-gnu/libc_nonshared.a",
+    "usr/lib/aarch64-linux-gnu/libm-2.41.a",
+    "usr/lib/aarch64-linux-gnu/libmvec.a",
+    "usr/lib/aarch64-linux-gnu/libresolv.a",
+]
+
+[[package]]
+id = "debian-trixie-musl-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/m/musl/musl-dev_1.2.5-3.1~deb13u1_arm64.deb"
+sha256 = "384ea029e3694baac696d3993d93246f9a4b3741c493697e1ceb7256d8820748"
+size = 598316
+library = "musl"
+version = "1.2.5-3.1~deb13u1"
+platform = "linux-aarch64"
+license = "MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND SunPro AND LicenseRef-public-domain"
+license_source = "usr/share/doc/musl-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-musl/libc.a",
+]
+
+# The doc directory of this package is a symlink: license_source is a member of
+# gcc-14-base 14.2.0-19 (arm64), not of this package.
+# url    https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-14/gcc-14-base_14.2.0-19_arm64.deb
+# sha256 34ee90679b018c0e64234747a4c4c0ae6b7f63541115037465a8627c2dfbc594 size 49444
+[[package]]
+id = "debian-trixie-libstdcxx-14-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-14/libstdc++-14-dev_14.2.0-19_arm64.deb"
+sha256 = "8760122d044cd8eb8c69426311d6b5ce7bb8f0f76e9cda1944d153ae878138f8"
+size = 2294728
+library = "libstdc++"
+version = "14.2.0-19"
+platform = "linux-aarch64"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1 AND BSD-3-Clause"
+license_source = "usr/share/doc/gcc-14-base/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/gcc/aarch64-linux-gnu/14/libstdc++.a",
+    "usr/lib/gcc/aarch64-linux-gnu/14/libstdc++exp.a",
+    "usr/lib/gcc/aarch64-linux-gnu/14/libstdc++fs.a",
+]
+
+[[package]]
+id = "debian-trixie-libcxx-19-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/l/llvm-toolchain-19/libc++-19-dev_19.1.7-3+b1_arm64.deb"
+sha256 = "0e817215973f07e3c7081fe2edca7d19862fba101230404515b380e3c9f02734"
+size = 1263180
+library = "libc++"
+version = "1:19.1.7-3+b1"
+platform = "linux-aarch64"
+license = "Apache-2.0 WITH LLVM-exception"
+license_source = "usr/share/doc/libc++-19-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/llvm-19/lib/libc++.a",
+    "usr/lib/llvm-19/lib/libc++experimental.a",
+]
+
+[[package]]
+id = "debian-trixie-libcxxabi-19-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/l/llvm-toolchain-19/libc++abi-19-dev_19.1.7-3+b1_arm64.deb"
+sha256 = "e476f7945e4572ce43e2b453ca4370e25ab337c20e26ff7c275ab22411f2c1cd"
+size = 127104
+library = "libc++abi"
+version = "1:19.1.7-3+b1"
+platform = "linux-aarch64"
+license = "Apache-2.0 WITH LLVM-exception"
+license_source = "usr/share/doc/libc++abi-19-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/llvm-19/lib/libc++abi.a",
+]
+
+[[package]]
+id = "debian-trixie-zlib1g-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1+deb13u1_arm64.deb"
+sha256 = "b8f6740af90accda9a571ae7f3e5b0a40a83c2e9d095f4cab56b92b8ae744757"
+size = 916416
+library = "zlib"
+version = "1:1.3.dfsg+really1.3.1-1+deb13u1"
+platform = "linux-aarch64"
+license = "Zlib"
+license_source = "usr/share/doc/zlib1g-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libz.a",
+]
+
+[[package]]
+id = "debian-trixie-libzstd-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/libz/libzstd/libzstd-dev_1.5.7+dfsg-1_arm64.deb"
+sha256 = "05cf42de5c9fdf17f49f663b47bfe736f10fbc7080fcc3a86ac43d5d670de149"
+size = 335104
+library = "zstd"
+version = "1.5.7+dfsg-1"
+platform = "linux-aarch64"
+license = "(BSD-3-Clause OR GPL-2.0-only) AND MIT"
+license_source = "usr/share/doc/libzstd-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libzstd.a",
+]
+
+[[package]]
+id = "debian-trixie-liblz4-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/l/lz4/liblz4-dev_1.10.0-4_arm64.deb"
+sha256 = "9506a573fa9d6297d39c99f657e47e40ab60ad7b6d4fdff92aae624e3caa9e47"
+size = 85116
+library = "lz4"
+version = "1.10.0-4"
+platform = "linux-aarch64"
+license = "BSD-2-Clause"
+license_source = "usr/share/doc/liblz4-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/liblz4.a",
+]
+
+[[package]]
+id = "debian-trixie-libbrotli-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/b/brotli/libbrotli-dev_1.1.0-2+deb13u1_arm64.deb"
+sha256 = "e9a8ff07a9101640e46fb1f1682ec2d2563edad85a2a212b10b80f3f832146c3"
+size = 308436
+library = "brotli"
+version = "1.1.0-2+deb13u1"
+platform = "linux-aarch64"
+license = "MIT"
+license_source = "usr/share/doc/libbrotli-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libbrotlicommon.a",
+    "usr/lib/aarch64-linux-gnu/libbrotlidec.a",
+    "usr/lib/aarch64-linux-gnu/libbrotlienc.a",
+]
+
+[[package]]
+id = "debian-trixie-libssl-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/o/openssl/libssl-dev_3.5.9-1~deb13u1_arm64.deb"
+sha256 = "465ce1c3fb062bdfda604213697a4edd2f2308c117c502351b6ab479623b8e21"
+size = 3406728
+library = "openssl"
+version = "3.5.9-1~deb13u1"
+platform = "linux-aarch64"
+license = "Apache-2.0"
+license_source = "usr/share/doc/libssl-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libcrypto.a",
+    "usr/lib/aarch64-linux-gnu/libssl.a",
+]
+
+[[package]]
+id = "debian-trixie-libsodium-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/libs/libsodium/libsodium-dev_1.0.18-1+deb13u1_arm64.deb"
+sha256 = "15ebade6ea8b253542a7a0c849d34043b9d143c524e2ed3ffc397c84f67a32fc"
+size = 139932
+library = "libsodium"
+version = "1.0.18-1+deb13u1"
+platform = "linux-aarch64"
+license = "ISC AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-public-domain"
+license_source = "usr/share/doc/libsodium-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libsodium.a",
+]
+
+[[package]]
+id = "debian-trixie-libmbedtls-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/m/mbedtls/libmbedtls-dev_3.6.6-0.1~deb13u1_arm64.deb"
+sha256 = "5fd12e269b94bac5f8cfc9f0dfd119f140279072bc812f426ebff767023e0f5f"
+size = 831152
+library = "mbedtls"
+version = "3.6.6-0.1~deb13u1"
+platform = "linux-aarch64"
+license = "(Apache-2.0 OR GPL-2.0-or-later) AND Apache-2.0"
+license_source = "usr/share/doc/libmbedtls-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libmbedcrypto.a",
+    "usr/lib/aarch64-linux-gnu/libmbedtls.a",
+    "usr/lib/aarch64-linux-gnu/libmbedx509.a",
+]
+
+# usr/share/doc/libsqlite3-dev/copyright says "public-domain"; the header carries the SQLite blessing.
+[[package]]
+id = "debian-trixie-libsqlite3-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/s/sqlite3/libsqlite3-dev_3.46.1-7+deb13u2_arm64.deb"
+sha256 = "094aabe9e348895d14e1ec3d33fcb261df7722f33eca15c9318a4a880ea17a95"
+size = 1060688
+library = "sqlite"
+version = "3.46.1-7+deb13u2"
+platform = "linux-aarch64"
+license = "blessing"
+license_source = "usr/include/sqlite3.h"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libsqlite3.a",
+]
+
+[[package]]
+id = "debian-trixie-libcurl4-openssl-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/c/curl/libcurl4-openssl-dev_8.14.1-2+deb13u7_arm64.deb"
+sha256 = "013f0a7c3cda820a77133a7cc36e8b07d1646260c7f8dee8c93b63641b823485"
+size = 496252
+library = "libcurl"
+version = "8.14.1-2+deb13u7"
+platform = "linux-aarch64"
+license = "curl AND ISC AND BSD-3-Clause"
+license_source = "usr/share/doc/libcurl4-openssl-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libcurl.a",
+]
+
+[[package]]
+id = "debian-trixie-libuv1-dev-arm64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/libu/libuv1/libuv1-dev_1.50.0-2_arm64.deb"
+sha256 = "200e87135257be04cd52abc47f0842e04a3551b2251fa1e52c2f0d3e6b07287b"
+size = 186476
+library = "libuv"
+version = "1.50.0-2"
+platform = "linux-aarch64"
+license = "MIT AND ISC AND BSD-2-Clause"
+license_source = "usr/share/doc/libuv1-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/aarch64-linux-gnu/libuv.a",
+]
+
+# The doc directory of this package is a symlink: license_source is a member of
+# gcc-mingw-w64-base 14.2.0-19+27+b1 (amd64), not of this package.
+# url    https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/gcc-mingw-w64-base_14.2.0-19+27+b1_amd64.deb
+# sha256 8d2c64b886ab4a435a78ddc4cd3b510f149b65fbd6be8472e8f460627562718a size 194268
+[[package]]
+id = "debian-trixie-gxx-mingw-w64-x86-64-posix-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/g++-mingw-w64-x86-64-posix_14.2.0-19+27+b1_amd64.deb"
+sha256 = "cfa1773c2d0184819050138e587a81606d04a5f92e278b521b72b776d2c256c1"
+size = 15261820
+library = "libstdc++"
+version = "14.2.0-19+27+b1"
+platform = "windows-x86_64"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1 AND BSD-3-Clause"
+license_source = "usr/share/doc/gcc-mingw-w64-base/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/gcc/x86_64-w64-mingw32/14-posix/libstdc++.a",
+    "usr/lib/gcc/x86_64-w64-mingw32/14-posix/libstdc++exp.a",
+    "usr/lib/gcc/x86_64-w64-mingw32/14-posix/libstdc++fs.a",
+]
+
+# The doc directory of this package is a symlink: license_source is a member of
+# gcc-mingw-w64-base 14.2.0-19+27+b1 (amd64), not of this package.
+# url    https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/gcc-mingw-w64-base_14.2.0-19+27+b1_amd64.deb
+# sha256 8d2c64b886ab4a435a78ddc4cd3b510f149b65fbd6be8472e8f460627562718a size 194268
+[[package]]
+id = "debian-trixie-gxx-mingw-w64-x86-64-win32-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/g++-mingw-w64-x86-64-win32_14.2.0-19+27+b1_amd64.deb"
+sha256 = "9d84ad232f7e63ac297287b273653b443a3cd7a0613c43a30b3de9f9e20b6425"
+size = 15286384
+library = "libstdc++"
+version = "14.2.0-19+27+b1"
+platform = "windows-x86_64"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1 AND BSD-3-Clause"
+license_source = "usr/share/doc/gcc-mingw-w64-base/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/lib/gcc/x86_64-w64-mingw32/14-win32/libstdc++.a",
+    "usr/lib/gcc/x86_64-w64-mingw32/14-win32/libstdc++exp.a",
+    "usr/lib/gcc/x86_64-w64-mingw32/14-win32/libstdc++fs.a",
+]
+
+[[package]]
+id = "debian-trixie-libz-mingw-w64-dev-amd64"
+source = "debian"
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/libz/libz-mingw-w64/libz-mingw-w64-dev_1.3.1+dfsg-2_all.deb"
+sha256 = "c3af51b2d88864e50214bbb97c62ead98e346fdc93f3c32f8fb9cdfbfaeb31b1"
+size = 211100
+library = "zlib"
+version = "1.3.1+dfsg-2"
+platform = "windows-x86_64"
+license = "Zlib"
+license_source = "usr/share/doc/libz-mingw-w64-dev/copyright"
+redistribution = "unconfirmed"
+members = [
+    "usr/x86_64-w64-mingw32/lib/libz.a",
+    "usr/x86_64-w64-mingw32ucrt/lib/libz.a",
+]
+
+# compiler_builtins: the rust-src component of this release states
+# "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)" for that crate.
+# This archive carries no such notice, so "license" is what its COPYRIGHT states.
+[[package]]
+id = "rust-dist-1.100.1-rust-std-x86_64-unknown-linux-gnu"
+source = "rust-dist"
+url = "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1"
+size = 31378852
+library = "rust-std"
+version = "1.100.1"
+platform = "linux-x86_64"
+license = "MIT OR Apache-2.0"
+license_source = "rust-std-1.100.1-x86_64-unknown-linux-gnu/COPYRIGHT"
+redistribution = "unconfirmed"
+members = [
+    "rust-std-1.100.1-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib/liballoc-9bca7f26d7d58ece.rlib",
+    "rust-std-1.100.1-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib/libcompiler_builtins-71eea97a2e2810b5.rlib",
+    "rust-std-1.100.1-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib/libcore-66dcf66899dde14b.rlib",
+    "rust-std-1.100.1-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib/libstd-4bd8b0308e1f99f0.rlib",
+]
+
+# compiler_builtins: the rust-src component of this release states
+# "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)" for that crate.
+# This archive carries no such notice, so "license" is what its COPYRIGHT states.
+[[package]]
+id = "rust-dist-1.100.1-rust-std-aarch64-unknown-linux-gnu"
+source = "rust-dist"
+url = "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-aarch64-unknown-linux-gnu.tar.xz"
+sha256 = "0d3133492cb063e54073458f05dc59d7ec05a944f6942f47854b6aef74b6ec26"
+size = 31528640
+library = "rust-std"
+version = "1.100.1"
+platform = "linux-aarch64"
+license = "MIT OR Apache-2.0"
+license_source = "rust-std-1.100.1-aarch64-unknown-linux-gnu/COPYRIGHT"
+redistribution = "unconfirmed"
+members = [
+    "rust-std-1.100.1-aarch64-unknown-linux-gnu/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/aarch64-unknown-linux-gnu/lib/liballoc-0559fca8ec4e9224.rlib",
+    "rust-std-1.100.1-aarch64-unknown-linux-gnu/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/aarch64-unknown-linux-gnu/lib/libcompiler_builtins-ac290128ca42ff1e.rlib",
+    "rust-std-1.100.1-aarch64-unknown-linux-gnu/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/aarch64-unknown-linux-gnu/lib/libcore-71d19e597a0b3202.rlib",
+    "rust-std-1.100.1-aarch64-unknown-linux-gnu/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/aarch64-unknown-linux-gnu/lib/libstd-f15d3db3743b9a37.rlib",
+]
+
+# compiler_builtins: the rust-src component of this release states
+# "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)" for that crate.
+# This archive carries no such notice, so "license" is what its COPYRIGHT states.
+[[package]]
+id = "rust-dist-1.100.1-rust-std-x86_64-pc-windows-gnu"
+source = "rust-dist"
+url = "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-x86_64-pc-windows-gnu.tar.xz"
+sha256 = "3a0f58898d137dd68c8cfc3533989914420d7f4135cde62fbefec2d9a83058d6"
+size = 28129876
+library = "rust-std"
+version = "1.100.1"
+platform = "windows-x86_64"
+license = "MIT OR Apache-2.0"
+license_source = "rust-std-1.100.1-x86_64-pc-windows-gnu/COPYRIGHT"
+redistribution = "unconfirmed"
+members = [
+    "rust-std-1.100.1-x86_64-pc-windows-gnu/rust-std-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/lib/liballoc-3fc8ec20adf1505e.rlib",
+    "rust-std-1.100.1-x86_64-pc-windows-gnu/rust-std-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/lib/libcompiler_builtins-b1ec0ddf261434e9.rlib",
+    "rust-std-1.100.1-x86_64-pc-windows-gnu/rust-std-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/lib/libcore-ff3177eddfeddf46.rlib",
+    "rust-std-1.100.1-x86_64-pc-windows-gnu/rust-std-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/lib/libstd-0141d24a4dac2a89.rlib",
+]
+
+# compiler_builtins: the rust-src component of this release states
+# "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)" for that crate.
+# This archive carries no such notice, so "license" is what its COPYRIGHT states.
+[[package]]
+id = "rust-dist-1.100.1-rust-std-x86_64-pc-windows-msvc"
+source = "rust-dist"
+url = "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-x86_64-pc-windows-msvc.tar.xz"
+sha256 = "d0c5ef973943cc926f5d57716ffbaec82f94f30557da4607a668ba9b09b922a6"
+size = 23408020
+library = "rust-std"
+version = "1.100.1"
+platform = "windows-x86_64"
+license = "MIT OR Apache-2.0"
+license_source = "rust-std-1.100.1-x86_64-pc-windows-msvc/COPYRIGHT"
+redistribution = "unconfirmed"
+members = [
+    "rust-std-1.100.1-x86_64-pc-windows-msvc/rust-std-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/liballoc-7ab2e46ca103edec.rlib",
+    "rust-std-1.100.1-x86_64-pc-windows-msvc/rust-std-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libcompiler_builtins-381506dbab81a555.rlib",
+    "rust-std-1.100.1-x86_64-pc-windows-msvc/rust-std-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libcore-3136d82448fb29c6.rlib",
+    "rust-std-1.100.1-x86_64-pc-windows-msvc/rust-std-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libstd-1f187c4060916d30.rlib",
+]
+
+# compiler_builtins: the rust-src component of this release states
+# "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)" for that crate.
+# This archive carries no such notice, so "license" is what its COPYRIGHT states.
+[[package]]
+id = "rust-dist-1.98.1-rust-std-x86_64-unknown-linux-gnu"
+source = "rust-dist"
+url = "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "fa3ff450172a16c026944030230c5069947af93c728d9179971d44e5e0cfb561"
+size = 30715684
+library = "rust-std"
+version = "1.98.1"
+platform = "linux-x86_64"
+license = "MIT OR Apache-2.0"
+license_source = "rust-std-1.98.1-x86_64-unknown-linux-gnu/COPYRIGHT"
+redistribution = "unconfirmed"
+members = [
+    "rust-std-1.98.1-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib/liballoc-1ad4f876c768bda9.rlib",
+    "rust-std-1.98.1-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib/libcompiler_builtins-2d2ab9fb0fe1def5.rlib",
+    "rust-std-1.98.1-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib/libcore-df1bddb45adbe94b.rlib",
+    "rust-std-1.98.1-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib/libstd-64f5f36fb0927694.rlib",
+]
+
+# compiler_builtins: the rust-src component of this release states
+# "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)" for that crate.
+# This archive carries no such notice, so "license" is what its COPYRIGHT states.
+[[package]]
+id = "rust-dist-1.98.1-rust-std-aarch64-unknown-linux-gnu"
+source = "rust-dist"
+url = "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-aarch64-unknown-linux-gnu.tar.xz"
+sha256 = "9bf796a6ec5b004813ebd0b650775a7c6a4f3aae97ad362ae294798dca4f3b23"
+size = 30815124
+library = "rust-std"
+version = "1.98.1"
+platform = "linux-aarch64"
+license = "MIT OR Apache-2.0"
+license_source = "rust-std-1.98.1-aarch64-unknown-linux-gnu/COPYRIGHT"
+redistribution = "unconfirmed"
+members = [
+    "rust-std-1.98.1-aarch64-unknown-linux-gnu/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/aarch64-unknown-linux-gnu/lib/liballoc-5ed91a8779ad9241.rlib",
+    "rust-std-1.98.1-aarch64-unknown-linux-gnu/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/aarch64-unknown-linux-gnu/lib/libcompiler_builtins-bd0d6dc1a63d46e8.rlib",
+    "rust-std-1.98.1-aarch64-unknown-linux-gnu/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/aarch64-unknown-linux-gnu/lib/libcore-276de952897abe1c.rlib",
+    "rust-std-1.98.1-aarch64-unknown-linux-gnu/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/aarch64-unknown-linux-gnu/lib/libstd-96c9fe7a07d47cf2.rlib",
+]
+
+# compiler_builtins: the rust-src component of this release states
+# "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)" for that crate.
+# This archive carries no such notice, so "license" is what its COPYRIGHT states.
+[[package]]
+id = "rust-dist-1.98.1-rust-std-x86_64-pc-windows-gnu"
+source = "rust-dist"
+url = "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-x86_64-pc-windows-gnu.tar.xz"
+sha256 = "5bb599a541fcb9c0edc00e512570f60d2262623f1e2a19a44cce3a7a97208788"
+size = 27397568
+library = "rust-std"
+version = "1.98.1"
+platform = "windows-x86_64"
+license = "MIT OR Apache-2.0"
+license_source = "rust-std-1.98.1-x86_64-pc-windows-gnu/COPYRIGHT"
+redistribution = "unconfirmed"
+members = [
+    "rust-std-1.98.1-x86_64-pc-windows-gnu/rust-std-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/lib/liballoc-28312b8350e088b2.rlib",
+    "rust-std-1.98.1-x86_64-pc-windows-gnu/rust-std-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/lib/libcompiler_builtins-384e83f60adf8210.rlib",
+    "rust-std-1.98.1-x86_64-pc-windows-gnu/rust-std-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/lib/libcore-dc40e9d287882a7e.rlib",
+    "rust-std-1.98.1-x86_64-pc-windows-gnu/rust-std-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/lib/libstd-3a7e791385001413.rlib",
+]
+
+# compiler_builtins: the rust-src component of this release states
+# "MIT AND Apache-2.0 WITH LLVM-exception AND (MIT OR Apache-2.0)" for that crate.
+# This archive carries no such notice, so "license" is what its COPYRIGHT states.
+[[package]]
+id = "rust-dist-1.98.1-rust-std-x86_64-pc-windows-msvc"
+source = "rust-dist"
+url = "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-x86_64-pc-windows-msvc.tar.xz"
+sha256 = "42727764a01a54db7423e43db08a9c818405679af6a9a677068e8cd4b8361242"
+size = 23032992
+library = "rust-std"
+version = "1.98.1"
+platform = "windows-x86_64"
+license = "MIT OR Apache-2.0"
+license_source = "rust-std-1.98.1-x86_64-pc-windows-msvc/COPYRIGHT"
+redistribution = "unconfirmed"
+members = [
+    "rust-std-1.98.1-x86_64-pc-windows-msvc/rust-std-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/liballoc-e70c1e2d2d692bb9.rlib",
+    "rust-std-1.98.1-x86_64-pc-windows-msvc/rust-std-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libcompiler_builtins-d2ba6b5d33df79c1.rlib",
+    "rust-std-1.98.1-x86_64-pc-windows-msvc/rust-std-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libcore-5b8de9dae852fb90.rlib",
+    "rust-std-1.98.1-x86_64-pc-windows-msvc/rust-std-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libstd-44a584f44bc3dd65.rlib",
+]
+
+# Not covered.
+# - Go: Go archives hold Go object files, not ELF or COFF objects.
+# - Microsoft UCRT, VC runtime and STL: under Microsoft licence terms that have to be
+#   accepted (NuGet marks Microsoft.Windows.SDK.CPP.x64 requireLicenseAcceptance);
+#   nothing was accepted or downloaded.
+# - windows-x86_64: no package in bookworm or trixie main ships static mingw-w64
+#   builds of libc++, libc++abi, zstd, LZ4, Brotli, OpenSSL, libsodium, mbedTLS,
+#   SQLite, libcurl or libuv (checked against the signed Contents indexes).
+#   glibc and musl do not exist there.
+# - Available but not collected: the mingw-w64 C runtime, the ucrt64 libstdc++,
+#   non-default libc++ versions, the GnuTLS and NSS builds of libcurl, and the
+#   debian-security and updates suites.

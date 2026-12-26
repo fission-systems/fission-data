@@ -39,6 +39,10 @@ enum Command {
     GenerateCatalog(GenerateCatalogArgs),
     /// Build the SemanticDB datasets, cite their sources, request reviews.
     Semantics(SemanticsArgs),
+    /// Run the zlib fixtures in the toolchain container and capture what they
+    /// show (needs Docker).
+    #[command(visible_alias = "capture-phase1")]
+    CaptureFixtures(CaptureFixturesArgs),
     /// Build the FKB dataset of one zlib optimization level.
     BuildZlib(BuildZlibArgs),
     /// Assemble the zlib datasets into one generation.
@@ -60,9 +64,6 @@ enum Command {
     /// Build the TypeDB datasets: compile in the toolchain container and read
     /// the DWARF of the objects. The FunctionDB datasets must be built first.
     BuildTypedb(BuildNativeArgs),
-    /// Capture the fixtures under fixtures/phase1/ from pinned zlib in the
-    /// toolchain container.
-    CapturePhase1(CapturePhase1Args),
     /// Print the pins of catalog/sources.toml that a workflow reads, one
     /// `name=value` line each.
     Pins(PinsArgs),
@@ -107,19 +108,6 @@ struct CollectBuildArgs {
     /// Directory of the images and report.json.
     #[arg(long, value_name = "DIR")]
     out: PathBuf,
-}
-
-#[derive(clap::Args)]
-struct CapturePhase1Args {
-    /// Repository root [default: the repository this tool was built from].
-    #[arg(long, value_name = "DIR")]
-    root: Option<PathBuf>,
-    /// Pinned upstream inputs (cargo xtask fetch-sources --dest).
-    #[arg(long, value_name = "DIR")]
-    inputs: PathBuf,
-    /// Base directory of the fixtures written [default: the repository root].
-    #[arg(long, value_name = "DIR")]
-    out_root: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -223,6 +211,22 @@ struct BuildNativeArgs {
     /// Base directory of the generated files [default: the repository root].
     #[arg(long, value_name = "DIR")]
     out_root: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct CaptureFixturesArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Pinned upstream inputs (cargo xtask fetch-sources --dest).
+    #[arg(long, value_name = "DIR")]
+    inputs: PathBuf,
+    /// Base directory of the captures [default: the repository root].
+    #[arg(long, value_name = "DIR")]
+    out_root: Option<PathBuf>,
+    /// Compare with the captures there without writing anything.
+    #[arg(long)]
+    check: bool,
 }
 
 #[derive(clap::Args)]
@@ -500,6 +504,30 @@ fn run_semantics(args: SemanticsArgs) -> Result<bool> {
     }
 }
 
+/// Whether the captures are written or, with `--check`, unchanged.
+fn run_capture_fixtures(args: CaptureFixturesArgs) -> Result<bool> {
+    let root = repository(args.root);
+    let out_root = args
+        .out_root
+        .as_deref()
+        .map_or_else(|| root.clone(), resolve);
+    let inputs = resolve(&args.inputs);
+    let plan = compile::plan(&root)?;
+    capture::require_archive(&root, &inputs)?;
+    let tools = Docker {
+        image: plan.image,
+        platform: plan.platform,
+    };
+    let files = capture::capture(&root, &inputs, &tools)?;
+    let mut unchanged = true;
+    for (relative, content) in files {
+        unchanged &= capture::keep(&out_root, &relative, &content, args.check, &mut |line| {
+            println!("{line}");
+        })?;
+    }
+    Ok(unchanged)
+}
+
 fn run_build_zlib(args: BuildZlibArgs) -> Result<()> {
     let root = repository(args.root);
     let out_root = args
@@ -602,26 +630,6 @@ fn run_build_native(
     build(
         &root,
         &plan,
-        &resolve(&args.inputs),
-        &out_root,
-        &tools,
-        &mut |line| println!("{line}"),
-    )
-}
-
-fn run_capture_phase1(args: CapturePhase1Args) -> Result<()> {
-    let root = repository(args.root);
-    let out_root = args
-        .out_root
-        .as_deref()
-        .map_or_else(|| root.clone(), resolve);
-    let plan = compile::plan(&root)?;
-    let tools = Docker {
-        image: plan.image,
-        platform: plan.platform,
-    };
-    capture::capture_phase1(
-        &root,
         &resolve(&args.inputs),
         &out_root,
         &tools,
@@ -772,14 +780,12 @@ fn main() -> ExitCode {
         Command::FetchSources(args) => exit(run_fetch_sources(args)),
         Command::GenerateCatalog(args) => exit(run_generate_catalog(args)),
         Command::Semantics(args) => exit_status(run_semantics(args)),
+        Command::CaptureFixtures(args) => exit_status(run_capture_fixtures(args)),
         Command::BuildZlib(args) => exit(run_build_zlib(args)),
         Command::BuildGeneration(args) => exit(run_build_generation(args)),
         Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),
-<<<<<<< HEAD
         Command::NamesEval(args) => exit(run_names_eval(args)),
         Command::NamesEvalPe(args) => exit(run_names_eval_pe(args)),
-=======
->>>>>>> origin/feat/collect-inputs
         Command::Bench(args) => run_bench(&args),
         Command::CompileNative(args) => exit(run_compile_native(args)),
         Command::BuildFunctiondb(args) => {
@@ -788,14 +794,9 @@ fn main() -> ExitCode {
         Command::BuildTypedb(args) => {
             exit(run_build_native(args, compile::type_plan, typedb::build))
         }
-        Command::CapturePhase1(args) => exit(run_capture_phase1(args)),
         Command::Pins(args) => exit(run_pins(args)),
         Command::Measure(command) => exit(run_measure(command)),
         Command::Compilerdb(command) => exit(run_compilerdb(command)),
-<<<<<<< HEAD
-=======
-        Command::NamesEval(args) => exit(run_names_eval(args)),
         Command::Collect(command) => exit(run_collect(command)),
->>>>>>> origin/feat/collect-inputs
     }
 }

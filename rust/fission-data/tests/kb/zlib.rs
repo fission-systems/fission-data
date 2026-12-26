@@ -21,8 +21,8 @@ use fission_data::kb::zlib::{
 use fission_data::value::Value;
 
 use crate::support::{
-    committed, member, member_mut, rejects, repository_root, rows, set, text, value, version_root,
-    GENERATION_ID,
+    assert_same_files, committed, files, member, member_mut, rejects, repository_root, rows, set,
+    text, value, version_root, GENERATION_ID,
 };
 
 /// What a variant holds. Functions are (all, implementations, definitions,
@@ -801,27 +801,6 @@ fn a_license_and_a_toolchain_do_not_carry_a_source_verified_claim() {
             .validate_record_against_provenance(&record, &against),
         "record trust origin 'source_verified' does not match derived origin 'identified'",
     );
-}
-
-/// The names of the files directly in a directory.
-fn files(directory: &Path) -> BTreeSet<String> {
-    fs::read_dir(directory)
-        .unwrap()
-        .map(Result::unwrap)
-        .filter(|entry| entry.file_type().unwrap().is_file())
-        .map(|entry| entry.file_name().into_string().unwrap())
-        .collect()
-}
-
-fn assert_same_files(committed: &Path, rebuilt: &Path) {
-    assert_eq!(files(committed), files(rebuilt), "{}", committed.display());
-    for name in files(committed) {
-        assert!(
-            read(&committed.join(&name)) == read(&rebuilt.join(&name)),
-            "{} differs",
-            committed.join(&name).display()
-        );
-    }
 }
 
 #[test]

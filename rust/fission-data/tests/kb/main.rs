@@ -4,6 +4,7 @@
 mod common;
 mod contracts;
 mod envelope;
+mod evidence;
 mod fpk2;
 mod generation;
 mod identity;
@@ -11,6 +12,7 @@ mod phase0;
 mod provenance;
 mod registry;
 mod scale;
+mod selection;
 mod support;
 mod trust;
 mod zlib;

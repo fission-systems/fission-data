@@ -166,6 +166,7 @@ cargo xtask build-functiondb --inputs upstream/inputs
 cargo xtask build-typedb --inputs upstream/inputs
 cargo xtask semantics build
 cargo xtask generate-catalog
+cargo xtask capture-fixtures --inputs upstream/inputs --check   # zlib fixtures of the FKB slice
 ```
 
 The CompilerDB records are rebuilt from committed measurements with

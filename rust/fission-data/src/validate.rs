@@ -20,6 +20,8 @@ use crate::compilerdb::dataset;
 use crate::error::{Error, Kind, Result};
 use crate::fpk::{self, sha256_hex};
 use crate::json::{self, canonical};
+use crate::kb::artifacts::file_errors;
+use crate::kb::generation::Validators;
 use crate::kb::{committed, release};
 use crate::pattern;
 use crate::policy::check_review;
@@ -1667,12 +1669,64 @@ impl Validator<'_> {
         Ok(())
     }
 
+    /// That the files the knowledge base names are there with the digests
+    /// stated for them.
+    fn named_files(&mut self) -> Result<()> {
+        /// The files that hold evidence and the records that name files.
+        const TABLES: [&str; 4] = [
+            "compilers.jsonl",
+            "patterns.jsonl",
+            "provenance.jsonl",
+            "runtime.jsonl",
+        ];
+        let mut directories = vec![String::from("datasets/fkb")];
+        let mut tables = Vec::new();
+        while let Some(directory) = directories.pop() {
+            let host = self.root.join(&directory);
+            if !host.is_dir() {
+                continue;
+            }
+            for entry in std::fs::read_dir(&host).map_err(|error| Error::os(&error, &host))? {
+                let entry = entry.map_err(|error| Error::os(&error, &host))?;
+                let name = entry.file_name().to_string_lossy().into_owned();
+                let relative = format!("{directory}/{name}");
+                if entry.path().is_dir() {
+                    directories.push(relative);
+                } else if TABLES.contains(&name.as_str()) {
+                    tables.push(relative);
+                }
+            }
+        }
+        tables.sort();
+        for table in tables {
+            self.enter(table.as_str());
+            let text = read_text(&self.root.join(&table))?;
+            for (index, line) in split_lines(&text).into_iter().enumerate() {
+                if line.is_empty() {
+                    continue;
+                }
+                let row = match crate::json::parse(line) {
+                    Ok(row) => row,
+                    Err(error) => {
+                        self.error(format!("{table}:{}: {error}", index + 1));
+                        continue;
+                    }
+                };
+                for problem in file_errors(self.root, &row) {
+                    self.error(format!("{table}:{}: {problem}", index + 1));
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn repository(&mut self, options: &Options) -> Result<()> {
         let licenses = self.licenses()?;
         let provenance = self.provenance(&licenses)?;
         self.sources(&provenance)?;
         self.knowledge_base()?;
         self.toolchains()?;
+        self.named_files()?;
         // The catalog builders look provenance records up by name.
         let named = by_name(&provenance);
         let functions = self.functions(&provenance, &named)?;

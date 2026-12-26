@@ -15,6 +15,7 @@ const SEMANTICS: &str = "databases/semantics/zlib/1.3.1";
 const LICENSES: &str = "catalog/licenses.toml";
 const PROVENANCE: &str = "catalog/provenance.toml";
 const SOURCES: &str = "catalog/sources.toml";
+const ZLIB: &str = "datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2";
 
 /// A way to break a copy of the repository and the errors it must cause.
 type Case = (fn(&Repo), &'static [&'static str]);
@@ -730,4 +731,38 @@ fn every_catalog_matches_its_schema() {
             "{document}"
         );
     }
+}
+
+#[test]
+fn the_files_that_records_name_exist_with_their_digests() {
+    check_cases(&[
+        (
+            |repo| {
+                repo.replace(
+                    &file(ZLIB, "provenance.jsonl"),
+                    "\"text_file\":\"licenses/zlib.LICENSE\"",
+                    "\"text_file\":\"licenses/missing.LICENSE\"",
+                );
+            },
+            &["names licenses/missing.LICENSE, which does not exist"],
+        ),
+        (
+            |repo| repo.append("fixtures/phase1/pattern/toolchain_comment.raw.json", "\n"),
+            &["fixtures/phase1/pattern/toolchain_comment.raw.json has digest"],
+        ),
+        (
+            |repo| repo.append("fixtures/phase1/zlib_fixture.c", "\n"),
+            &["fixtures/phase1/zlib_fixture.c has digest"],
+        ),
+        (
+            |repo| {
+                repo.replace(
+                    &file(ZLIB, "provenance.jsonl"),
+                    "\"text_file\":\"licenses/zlib.LICENSE\"",
+                    "\"text_file\":\"../zlib.LICENSE\"",
+                );
+            },
+            &["names ../zlib.LICENSE, which is not a path inside the repository"],
+        ),
+    ]);
 }

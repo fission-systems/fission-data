@@ -7,6 +7,7 @@
 //! types are only as good as the file they came from. A rejected input is an
 //! [`Error`](crate::error::Error) whose message says why.
 
+pub mod artifacts;
 pub mod authority;
 pub mod capture;
 pub mod committed;

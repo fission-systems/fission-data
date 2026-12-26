@@ -34,3 +34,18 @@ fn a_missing_archive_fails_the_command_before_a_container_runs() {
         )
     );
 }
+
+#[test]
+fn both_names_of_the_command_take_an_output_root_and_a_check() {
+    for name in ["capture-fixtures", "capture-phase1"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+            .args([name, "--help"])
+            .output()
+            .unwrap();
+        let help = String::from_utf8(output.stdout).unwrap();
+
+        assert!(output.status.success(), "{name}: {help}");
+        assert!(help.contains("--out-root"), "{name}: {help}");
+        assert!(help.contains("--check"), "{name}: {help}");
+    }
+}

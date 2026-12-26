@@ -123,12 +123,29 @@ cargo xtask build-generation
 cargo test --locked -p fission-data --test kb
 ```
 
-The captured real fixture artifacts under `fixtures/phase1/` can be recreated
-in the pinned container with `cargo xtask capture-phase1 --inputs
-upstream/inputs`, which verifies the pinned source archive digest and builds and
-runs the zlib fixture for all three optimization variants. Raw observation and pattern fixture files are
-preserved as immutable evidence; builders derive normalized records
-deterministically from them.
+The captures under `fixtures/phase1/` are made in the pinned container:
+
+```sh
+cargo xtask capture-fixtures --inputs upstream/inputs          # write them
+cargo xtask capture-fixtures --inputs upstream/inputs --check  # compare only
+```
+
+`--out-root <dir>` writes the captures, or compares them, below another
+directory, and `capture-phase1` is another name of the command.
+
+The command verifies the pinned source archive, builds `libz.a` as the
+FunctionDB build of each optimization level does, links and runs the zlib
+fixture, and compiles the pattern fixture. A runtime observation holds what was
+measured: the exit status, standard output and standard error of the run, the
+digest of the executable, and the kernel name, machine, C library and compiler
+that the container reports. Builders derive normalized records from these files
+and refuse a capture of another toolchain, library build or source file.
+
+The builder takes the catalog entries of exactly its library, version,
+platform, compiler and optimization level; other entries in the catalog do not
+change its output. `cargo xtask validate` checks that every repository file
+named by a provenance, compiler, pattern or runtime row of `datasets/fkb/`
+exists and has the recorded digest.
 
 ## Remaining limitations
 
@@ -142,7 +159,8 @@ deterministically from them.
   independent human review; no semantic review is fabricated.
 - The deterministic rebuild test re-packages committed v1 datasets and preserved
   raw fixtures; it does not re-run a full GCC build/extraction from the source
-  archive. The capture script re-runs only the fixture programs/object capture.
+  archive. `capture-fixtures --check` does build the library again, in the
+  pinned container, and compares the captures.
 - Full language-pack type ASTs and v2 layout-hash recomputation are still
   planned; TypeDB structural identity currently uses the existing real v1
   structural hash plus qualified name.

@@ -91,6 +91,7 @@ entries.
 Section names are unique. A raw section requires `stored_len == raw_len`; a
 zlib section requires its decompressed length to equal `raw_len` and
 `raw_len <= (stored_len + 64) * 1024` (expansion-ratio guard mirroring FPK1).
+The stored bytes of a zlib section are one stream: no byte may follow its end.
 Digests validate stored bytes; decompression validates compressed payloads.
 
 Version 1 section names are fixed by type:
@@ -226,6 +227,11 @@ decompresses every row block and every index and checks line counts, UTF-8,
 entry ordering, key lengths, duplicate rules and `row_count`/`entry_count`
 invariants. Readers must expose a deep validation entry point; release
 validation uses it.
+
+The reference reader also bounds the resources a table may claim: file bytes,
+records, sections, uncompressed bytes per section and entries per index
+(`ResourceLimits`). A shipped table must be within its default limits, so the
+builders and the validator refuse a table that exceeds one.
 
 Any violation raises a typed format error (`Fpk2Error` in the reference
 implementation), never a partial result. Unknown codecs, section types, flags,

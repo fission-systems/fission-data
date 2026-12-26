@@ -122,6 +122,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" --title "$GITHUB_REF_NAME" \
-            --notes "Native FunctionDB, TypeDB and SemanticDB datasets. The bundle archive is compatible with Fission's install-resources script (signatures/functions, signatures/types, signatures/semantics, SHA256SUMS.functions, SHA256SUMS.types, SHA256SUMS.semantics, NOTICE). SemanticDB facts are unverified unless an independent human review record approves them; consumers must honor each fact's analysis_use. The metadata archive carries JSONL, catalogs, schemas and docs for other consumers." \
+            --notes "Native FunctionDB, TypeDB and SemanticDB datasets. The bundle archive holds signatures/functions, signatures/types, signatures/semantics, SHA256SUMS.functions, SHA256SUMS.types, SHA256SUMS.semantics and NOTICE; Fission does not install it, so unpack it and pass the directory with --resource-root. SemanticDB facts are unverified unless an independent human review record approves them; consumers must honor each fact's analysis_use. The metadata archive carries JSONL, catalogs, schemas and docs for other consumers." \
             fission-${GITHUB_REF_NAME}.tar.gz fission-${GITHUB_REF_NAME}.tar.gz.sha256 \
             fission-${GITHUB_REF_NAME}-metadata.tar.gz fission-${GITHUB_REF_NAME}-metadata.tar.gz.sha256

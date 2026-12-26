@@ -21,8 +21,8 @@ so a file that a builder no longer writes is such a change. It is also a
 reusable workflow: `release.yml` calls it as a
 dependency of the release job, so an archive can only be published after the
 same commit's rebuild succeeds. `validate --release` also requires the full
-text of every used license in `NOTICE`, the only license-bearing archive member
-accepted by Fission's installer.
+text of every used license in `NOTICE`, the only license-bearing member of the
+runtime bundle.
 
 Local reproduction (requires the pinned Rust toolchain, Docker and network):
 

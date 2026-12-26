@@ -20,8 +20,12 @@ use crate::text::is_space;
 use crate::value::{is_sorted_unique, repr_list, Map, Value};
 
 const ATTESTATION_KINDS: [&str; 3] = ["review", "test", "proof"];
-const SOURCE_VERIFIED_EVIDENCE_KINDS: [&str; 4] =
-    ["source", "source-archive", "toolchain", "license"];
+/// Evidence of the upstream source itself. A license or a toolchain says
+/// nothing about which source a claim came from.
+const SOURCE_EVIDENCE_KINDS: [&str; 2] = ["source", "source-archive"];
+/// Evidence that a claim was read from a binary. A source cited beside it does
+/// not show that the binary was built from that source.
+const BINARY_EVIDENCE_KIND: &str = "binary";
 const AI_AUTHORS: [&str; 3] = ["ai-assisted", "ai_assisted", "ai"];
 
 /// The verified, active attestations for a set of claims.
@@ -196,18 +200,17 @@ pub fn derive_origin(record: &Value, evidence_records: &[Value]) -> Result<&'sta
             }
         };
     }
-    Ok(
-        if kinds
+    let from_source = !kinds.contains(BINARY_EVIDENCE_KIND)
+        && SOURCE_EVIDENCE_KINDS
             .iter()
-            .any(|kind| SOURCE_VERIFIED_EVIDENCE_KINDS.contains(kind))
-        {
-            "source_verified"
-        } else if kinds.is_empty() {
-            "unknown"
-        } else {
-            "identified"
-        },
-    )
+            .any(|kind| kinds.contains(kind));
+    Ok(if from_source {
+        "source_verified"
+    } else if kinds.is_empty() {
+        "unknown"
+    } else {
+        "identified"
+    })
 }
 
 /// The derivation that the record's domain, kind and authors imply.

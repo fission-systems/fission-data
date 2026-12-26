@@ -26,13 +26,13 @@ Current status:
 
 The release workflow runs `cargo xtask validate --release` and fails if any
 shipped dataset lacks verified provenance or a resolved license, or if the full
-text of a used license is missing from `NOTICE`. Fission's resource installer
-accepts only `signatures/*`, `SHA256SUMS.*` and `NOTICE`, so `NOTICE` carries
-the full Apache-2.0 and Zlib texts and remains the license-bearing archive
-member. Native FunctionDB and TypeDB datasets are built from the pinned zlib
-1.3.1 source archive in the digest-pinned `gcc:13.3.0` container, with full
-build flags and outputs recorded in `catalog/sources.toml`,
-`catalog/functions.toml` and `catalog/types.toml`.
+text of a used license is missing from `NOTICE`. The `functiondb-*` bundle holds
+only `signatures/*`, `SHA256SUMS.*` and `NOTICE`, so `NOTICE` carries the full
+Apache-2.0 and Zlib texts and remains the license-bearing archive member.
+Native FunctionDB and TypeDB datasets are built from the pinned zlib 1.3.1
+source archive in the digest-pinned `gcc:13.3.0` container, with full build
+flags and outputs recorded in `catalog/sources.toml`, `catalog/functions.toml`
+and `catalog/types.toml`.
 `NOASSERTION` remains defined for future unresolved datasets.
 
 ## Maintenance status
@@ -60,9 +60,9 @@ All four are present for every dataset. See
 - Fission's single-binary policy is unchanged. Only optional or large resources
   belong here; resources embedded in `fission_cli` are not moved without an
   explicit decision in Fission.
-- Release archive members stay limited to `signatures/*`, `SHA256SUMS.*` and
-  `NOTICE` until Fission's installer is taught to accept more. Full license
-  texts therefore live in `NOTICE`.
+- Members of the `functiondb-*` bundle stay limited to `signatures/*`,
+  `SHA256SUMS.*` and `NOTICE`, the list that the installer of Fission releases
+  up to `v1.2.0` accepts. Full license texts therefore live in `NOTICE`.
 - Catalog and schema files describe the data and may change independently of
   the runtime archive.
 - The release job depends on the reproducibility workflow for the same commit,

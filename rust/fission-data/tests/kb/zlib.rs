@@ -6,7 +6,7 @@ use std::fs;
 use std::path::Path;
 
 use fission_data::kb::common::sha256_hex;
-use fission_data::kb::envelope::{compute_record_sha256, Provenance};
+use fission_data::kb::envelope::{compute_claim_sha256, compute_record_sha256, Provenance};
 use fission_data::kb::extractors::extractors_for_kind;
 use fission_data::kb::generation::{build_generation, Shard};
 use fission_data::kb::provenance::verify_evidence;
@@ -21,7 +21,7 @@ use fission_data::kb::zlib::{
 use fission_data::value::Value;
 
 use crate::support::{
-    committed, member, member_mut, repository_root, rows, set, text, value, version_root,
+    committed, member, member_mut, rejects, repository_root, rows, set, text, value, version_root,
     GENERATION_ID,
 };
 
@@ -760,6 +760,47 @@ fn fact_trust_must_match_its_recomputation() {
         .rules
         .validate_record_against_provenance(&record, &against)
         .is_err());
+}
+
+#[test]
+fn a_license_and_a_toolchain_do_not_carry_a_source_verified_claim() {
+    let shard = o2();
+    let validators = &committed().validators;
+    let evidence = provenance(shard, "evidence:");
+    let rulesets = rulesets();
+    let against = Provenance {
+        evidence_records: &evidence,
+        attestations: &[],
+        authority_registry: &validators.authority,
+        rulesets: &rulesets,
+        conflicts_by_claim: None,
+        claim_authors: None,
+    };
+    // A semantic record has no attestation, so only its origin rests on the
+    // evidence it refers to.
+    let mut record = domain(shard, "semantic")[0].clone();
+    let archive = evidence
+        .iter()
+        .find(|row| text(row, &["kind"]) == "source-archive")
+        .map(|row| member(row, &["id"]))
+        .unwrap();
+    let Value::List(refs) = member_mut(&mut record, &["evidence_refs"]) else {
+        panic!("evidence_refs is a list");
+    };
+    refs.retain(|reference| reference != archive);
+    let claim = Value::Str(compute_claim_sha256(&record).unwrap());
+    set(&mut record, "claim_sha256", claim);
+    let digest = Value::Str(compute_record_sha256(&record).unwrap());
+    set(&mut record, "record_sha256", digest);
+    validators.rules.validate_record(&record).unwrap();
+    assert_eq!(text(&record, &["trust", "origin"]), "source_verified");
+
+    rejects(
+        validators
+            .rules
+            .validate_record_against_provenance(&record, &against),
+        "record trust origin 'source_verified' does not match derived origin 'identified'",
+    );
 }
 
 /// The names of the files directly in a directory.

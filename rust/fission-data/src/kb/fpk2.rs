@@ -7,9 +7,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fission_kb::fpk2::{
-    Fpk2Error, Fpk2Reader, ResourceLimits, ALIGNMENT, CODEC_RAW, CODEC_ZLIB, FORMAT_VERSION,
-    HEADER_SIZE, KEY_BYTES, KEY_SHA256, KEY_UTF8, MAGIC, SECTION_ENTRY_SIZE, SECTION_INDEX,
-    SECTION_NAME_FIELD, SECTION_ROW_BLOCK, SECTION_ROW_DIRECTORY,
+    Fpk2Error, Fpk2Reader, ALIGNMENT, CODEC_RAW, CODEC_ZLIB, FORMAT_VERSION, HEADER_SIZE,
+    KEY_BYTES, KEY_SHA256, KEY_UTF8, MAGIC, SECTION_ENTRY_SIZE, SECTION_INDEX, SECTION_NAME_FIELD,
+    SECTION_ROW_BLOCK, SECTION_ROW_DIRECTORY,
 };
 use sha2::{Digest, Sha256};
 
@@ -441,16 +441,8 @@ pub fn reader_error(error: &Fpk2Error, data: &[u8]) -> Error {
     fail(message)
 }
 
-/// Opens a table that was made here or is being validated, so without the
-/// resource limits for untrusted input.
+/// Opens a table that was made here or is being validated. Such a table is
+/// shipped, so it has to be within the limits that a reader has by default.
 pub fn open(data: &[u8]) -> Result<Fpk2Reader<'_>> {
-    let limits = ResourceLimits {
-        max_file_bytes: usize::MAX,
-        max_record_count: u64::MAX,
-        max_section_count: u32::MAX,
-        max_uncompressed_section_bytes: usize::MAX,
-        max_index_entries: u64::MAX,
-    };
-    Fpk2Reader::open_with_limits(data, 32 * 1024 * 1024, limits)
-        .map_err(|error| reader_error(&error, data))
+    Fpk2Reader::open(data).map_err(|error| reader_error(&error, data))
 }

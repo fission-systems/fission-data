@@ -19,9 +19,9 @@ carry their own NOTICE. This repository no longer contains or ships them.
 License texts
 ------------------------------------------------------------------------
 This repository's own text and tools are under Apache-2.0; the native datasets
-are under the Zlib license. Fission's resource installer accepts NOTICE (not a
-separate licenses/ directory) as the license-bearing archive member, so both
-texts are included here.
+are under the Zlib license. NOTICE (not a separate licenses/ directory) is the
+license-bearing member of the runtime release archive, so both texts are
+included here.
 
 Apache License 2.0 (this repository's own text and tools)
 ------------------------------------------------------------------------

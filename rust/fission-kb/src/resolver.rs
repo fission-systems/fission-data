@@ -11,10 +11,12 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::path::Path;
 
+mod detection;
 mod entity;
 mod fpk3;
 
 use crate::byte_identification::ByteIdentificationIndex;
+use crate::detection::PATTERN_KIND as DETECTION_PATTERN_KIND;
 use crate::error::{Error, Result};
 use crate::fpk3::reader::{Fpk3Reader, OpenOptions, ValidationState};
 use crate::generation::VerifiedGeneration;
@@ -383,6 +385,15 @@ impl Backend {
         }
     }
 
+    fn detection_patterns(&self) -> Result<Candidates<'_>> {
+        match self {
+            Self::Generation(backend) => Ok(Candidates::Ids(&backend.index.detection_patterns)),
+            Self::Fpk3(backend) => backend
+                .patterns_of_kind(DETECTION_PATTERN_KIND)
+                .map(Candidates::Rows),
+        }
+    }
+
     fn runtime_observations(&self) -> Result<Candidates<'_>> {
         match self {
             Self::Generation(backend) => Ok(Candidates::Ids(&backend.index.runtime_observations)),
@@ -407,6 +418,7 @@ struct ResolverIndex {
     semantic_by_symbol: BTreeMap<String, Vec<String>>,
     symbols_by_name: BTreeMap<String, Vec<String>>,
     toolchain_patterns: Vec<String>,
+    detection_patterns: Vec<String>,
     runtime_observations: Vec<String>,
 }
 
@@ -422,6 +434,7 @@ impl ResolverIndex {
             semantic_by_symbol: BTreeMap::new(),
             symbols_by_name: BTreeMap::new(),
             toolchain_patterns: Vec::new(),
+            detection_patterns: Vec::new(),
             runtime_observations: Vec::new(),
         };
         for (entity_id, entity) in generation.generation().entities() {
@@ -507,8 +520,14 @@ impl ResolverIndex {
                     let kind = entity
                         .get("payload")
                         .and_then(|payload| string_field(payload, "pattern_kind"));
-                    if kind.as_deref() == Some("toolchain-metadata") {
-                        index.toolchain_patterns.push(entity_id.clone());
+                    match kind.as_deref() {
+                        Some("toolchain-metadata") => {
+                            index.toolchain_patterns.push(entity_id.clone());
+                        }
+                        Some(DETECTION_PATTERN_KIND) => {
+                            index.detection_patterns.push(entity_id.clone());
+                        }
+                        _ => {}
                     }
                 }
                 (Some("runtime"), Some("observation")) => {

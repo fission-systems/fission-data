@@ -594,6 +594,12 @@ impl<'a> Fpk2Reader<'a> {
                         quoted(&section.name)
                     ));
                 }
+                if decoder.total_in() != stored.len() as u64 {
+                    return error(format!(
+                        "section {} has bytes after its zlib stream",
+                        quoted(&section.name)
+                    ));
+                }
                 decoded
             }
             _ => return error("unknown section codec"),
@@ -907,6 +913,9 @@ fn validate_padding(
         cursor = align(end, ALIGNMENT);
         if cursor > total_file_size {
             return error("section padding extends past file end");
+        }
+        if data[end..cursor].iter().any(|byte| *byte != 0) {
+            return error("non-zero section padding");
         }
     }
     if data[cursor..total_file_size].iter().any(|byte| *byte != 0) {

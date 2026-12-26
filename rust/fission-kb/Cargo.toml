@@ -22,6 +22,22 @@ object = { version = "0.37", default-features = false, features = ["read_core", 
 [features]
 # FPK3 image writer (FKB-PERF-04). Off by default: readers do not compile it.
 writer = ["dep:miniz_oxide", "dep:object"]
+# Install, verify, activate and roll back release archives (ADR 0005). Off by
+# default: readers do not compile it. It reads local files and has no network
+# access. It compiles libzstd, so it needs a C compiler. Unix and Windows only.
+install = ["dep:fs4", "dep:tar", "dep:zstd"]
+
+[target.'cfg(any(unix, windows))'.dependencies]
+# Locks a store against a concurrent install.
+fs4 = { version = "1", optional = true }
+tar = { version = "0.4", default-features = false, optional = true }
+# libzstd, the reference decoder, built from the sources that zstd-sys ships.
+# Default features off: no formats older than zstd 0.8 and no dictionary
+# builder. 0.14.5 for its typed error. The README says what bounds its memory.
+zstd = { version = "0.14.5", default-features = false, optional = true }
+
+[dev-dependencies]
+tempfile = "3"
 
 [[bin]]
 name = "fpk3"

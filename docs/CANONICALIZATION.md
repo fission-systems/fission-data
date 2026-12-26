@@ -4,8 +4,9 @@ Profile id: `fission-fkb-json/1`.
 
 FKB identity keys, claim hashes, attestation hashes and record digests use a
 restricted, deterministic subset of RFC 8785 JSON Canonicalization Scheme (JCS).
-Every FKB implementation (the data tooling and every consumer) must
-produce the same bytes for the same logical value. This document states the
+Every FKB implementation (`rust/fission-data`, which builds the data, and
+`rust/fission-kb`, which reads it) must produce the same bytes for the same
+logical value. This document states the
 exact differences from full RFC 8785 so they cannot be left implicit.
 
 ## Rules

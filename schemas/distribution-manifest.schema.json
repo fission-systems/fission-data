@@ -1,0 +1,90 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fission-systems/fission-data/schemas/distribution-manifest.schema.json",
+  "title": "fission-data knowledge base distribution manifest",
+  "description": "fission-kb-<version>-distribution.json, outside the release archives. fission_kb::release::DistributionManifest is the normative parser; it also checks what this schema cannot, such as the target and asset names. It holds no digest of itself, of SHA256SUMS or of an attestation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "version",
+    "tag",
+    "targets",
+    "knowledge_breaking_changes"
+  ],
+  "properties": {
+    "schema": {
+      "const": "fission-kb/distribution-manifest/1"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$"
+    },
+    "tag": {
+      "type": "string",
+      "pattern": "^fkb-[0-9]+[.][0-9]+[.][0-9]+$"
+    },
+    "targets": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runtime",
+          "metadata",
+          "manifest_sha256",
+          "root_sha256"
+        ],
+        "properties": {
+          "runtime": {
+            "$ref": "#/$defs/asset"
+          },
+          "metadata": {
+            "$ref": "#/$defs/asset"
+          },
+          "manifest_sha256": {
+            "$ref": "#/$defs/sha256"
+          },
+          "root_sha256": {
+            "$ref": "#/$defs/sha256"
+          }
+        }
+      }
+    },
+    "knowledge_breaking_changes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "$defs": {
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "bytes",
+        "sha256"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^fission-kb-[0-9]+[.][0-9]+[.][0-9]+-[a-z0-9]+-[a-z0-9_]+-(runtime|metadata)[.]tar[.]zst$"
+        },
+        "bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    }
+  }
+}

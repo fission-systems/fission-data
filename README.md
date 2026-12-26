@@ -18,11 +18,13 @@ It currently contains:
   covering named structs/unions, typedefs, enums and function prototypes with
   structural/layout hashes and FunctionDB cross-references
   ([`docs/TYPEDB.md`](docs/TYPEDB.md));
-- **SemanticDB** for zlib 1.3.1: all 94 public API entries with FunctionDB and
-  TypeDB references, 16 functions with per-fact behavior summaries (effects,
-  memory, return values, lifecycle) that cite pinned source lines by SHA-256.
-  Every fact stays `unverified` and blocked from analysis until an independent
-  human review approves it ([`docs/SEMANTICDB.md`](docs/SEMANTICDB.md),
+- **SemanticDB** for zlib 1.3.1: all 94 public API entries, 88 of them with
+  FunctionDB and TypeDB references and per-fact behavior summaries (1,406 facts
+  about effects, memory, return values, lifecycle and more) that cite pinned
+  source lines by SHA-256. The other six are macros or a Windows-only name.
+  Every fact is AI-assisted, `unverified` and blocked from analysis until an
+  independent human review approves it
+  ([`docs/SEMANTICDB.md`](docs/SEMANTICDB.md),
   [`docs/SEMANTIC_MODEL.md`](docs/SEMANTIC_MODEL.md)).
 - **Fission Knowledge Base (FKB) v2** internal slices under `datasets/fkb/`:
   the same zlib 1.3.1 `O0`/`O2`/`Os` data migrated to envelope v2 across nine
@@ -32,41 +34,40 @@ It currently contains:
   [`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)). FKB v2 is not released yet;
   the public release unit will be `fkb-1.0.0`.
 - **`fission-kb`**, the reference Rust reader and `KnowledgeResolver` for FKB
-  v2 generations ([`rust/fission-kb`](rust/fission-kb/README.md)); Fission's
-  `fission-knowledge` crate depends on it by git revision.
+  v2 generations and for [FPK3](docs/FPK3_SPEC.md) images, the single-file
+  runtime format, with the image writer
+  ([`rust/fission-kb`](rust/fission-kb/README.md)); Fission's
+  `fission-knowledge` crate depends on it by git revision. No image is
+  published.
 
-The Ghidra-derived Function ID (FID) corpus is no longer kept or shipped here.
-The `fid-1` release stays published for compatibility, and Fission keeps its
-FID reader, so FID can still be installed optionally; see
-[Legacy FID](#legacy-fid). See [`docs/STATUS.md`](docs/STATUS.md) for
+The Ghidra-derived Function ID (FID) corpus is no longer kept or shipped here,
+and Fission has removed its FID engine from its main branch. The `fid-1` release
+stays published for older Fission releases; see [Legacy FID](#legacy-fid). See
+[`docs/STATUS.md`](docs/STATUS.md) for
 implemented/merged/released/installed status, [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md),
 [`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) and
 [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
-## Install
+## Use with Fission
 
-From a Fission checkout or release archive:
+Fission has no resource installer any more: its main branch removed
+`scripts/install-resources.sh`, `install-resources.ps1` and `resources.lock`
+together with the FID engine. No Fission release reads the native databases of
+this repository yet. A build of Fission's main branch reads them as follows.
+
+**FunctionDB and TypeDB.** Download `fission-functiondb-1.tar.gz` and its
+`.sha256` file from the `functiondb-1` release, check the digest, unpack the
+archive into an empty directory and name that directory as the resource root:
 
 ```sh
-scripts/install-resources.sh          # macOS, Linux
+sha256sum --check fission-functiondb-1.tar.gz.sha256   # macOS: shasum -a 256 -c
+mkdir fission-data-resources
+tar -xzf fission-functiondb-1.tar.gz -C fission-data-resources
+fission_cli --resource-root fission-data-resources resources status
 ```
 
-```powershell
-scripts/install-resources.ps1         # Windows
-```
-
-The script reads `resources.lock` in the Fission tree, downloads the archive it
-names from this repository's releases, checks the SHA-256 pinned there, and
-unpacks it into the per-user bundle:
-
-| OS | Destination |
-|---|---|
-| macOS | `~/Library/Application Support/fission/resources/` |
-| Linux | `${XDG_DATA_HOME:-~/.local/share}/fission/resources/` |
-| Windows | `%LOCALAPPDATA%\fission\resources\` |
-
-`fission_cli resources status` then lists the installed resource directories
-under that directory. An explicit `--resource-root` still takes precedence.
+**FKB.** Build an FPK3 image and name it with `FISSION_FKB_GENERATION`
+([`rust/fission-kb`](rust/fission-kb/README.md)).
 
 ## Layout
 
@@ -84,7 +85,7 @@ datasets/fkb/<library>/<version>/<target>/generation*.{json,jsonl}
 datasets/fkb/compilerdb/                     FKB v2 compiler records measured with pinned toolchains
 fixtures/compilerdb/                         compiler probe programs and what they measured
 fixtures/                                    pinned Phase 0/1 fixture sources and captured raw evidence
-rust/fission-kb/                             reference Rust reader and resolver for FKB v2
+rust/fission-kb/                             reference Rust reader, resolver and FPK3 image writer
 source/semantics/                            SemanticDB annotations and human review records
 catalog/functions.toml                       generated FunctionDB dataset inventory with hashes
 catalog/types.toml                           generated TypeDB dataset inventory with hashes
@@ -138,8 +139,10 @@ cargo xtask generate-catalog
 
 ## Reproduce
 
-Every dataset is rebuilt from the pinned zlib source archive (FunctionDB and
-TypeDB in the pinned `gcc:13.3.0` container) and compared byte for byte:
+Every dataset under `databases/` is rebuilt from the pinned zlib source archive
+(FunctionDB and TypeDB in the pinned `gcc:13.3.0` container) and compared byte
+for byte. The FKB v2 datasets under `datasets/fkb/` are re-packaged from those
+records and captured fixture evidence ([`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)).
 
 ```sh
 cargo xtask fetch-sources --dest upstream/inputs
@@ -157,7 +160,7 @@ with `cargo xtask compilerdb probe --check` (see
 See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md),
 [`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) and
 [`docs/DATA_MODEL.md`](docs/DATA_MODEL.md) for the full steps and data model.
-`.github/workflows/reproducibility.yml` runs every rebuild automatically, and
+`.github/workflows/reproducibility.yml` runs these rebuilds automatically, and
 `.github/workflows/evaluate.yml` runs the effectiveness evaluation.
 
 ## Releases
@@ -166,15 +169,16 @@ Pushing a tag `functiondb-<n>` runs `.github/workflows/release.yml`, which
 depends on the reproducibility workflow for the same commit and builds two
 deterministic archives plus their `.sha256` files:
 
-- `fission-functiondb-<n>.tar.gz`: runtime-only installer-compatible bundle
+- `fission-functiondb-<n>.tar.gz`: runtime-only bundle
   with `signatures/functions`, `signatures/types` and `signatures/semantics`
   FPK tables, their `SHA256SUMS.functions` / `SHA256SUMS.types` /
   `SHA256SUMS.semantics`, and `NOTICE`;
 - `fission-functiondb-<n>-metadata.tar.gz`: JSONL sources, FPK, stats,
   catalogs, schemas, license texts and docs for other consumers.
 
-`functiondb-1` (FunctionDB and TypeDB) is published; Fission does not install
-it by default yet. See [`docs/STATUS.md`](docs/STATUS.md) and
+`functiondb-1` (FunctionDB and TypeDB) is published. Fission neither downloads
+nor installs it; see [Use with Fission](#use-with-fission),
+[`docs/STATUS.md`](docs/STATUS.md) and
 [`docs/FISSION_INTEGRATION.md`](docs/FISSION_INTEGRATION.md).
 
 ## Legacy FID
@@ -185,12 +189,12 @@ and other libraries. They were removed from the main branch so that
 reproducibility, licensing and distribution cover only the native databases.
 
 - The `fid-1` release and its archive `fission-fid-1.tar.gz` stay published
-  unchanged; Fission's `resources.lock` pins it by SHA-256, so existing
-  installs keep working.
-- Fission keeps its FID reader for compatibility, so FID can still be
-  installed optionally from `fid-1`.
+  unchanged. Fission `v0.7.0` to `v1.2.0` pin it by SHA-256 in their
+  `resources.lock` and install it with their install scripts.
+- Fission's main branch removed the FID engine, so builds of it cannot use
+  `fid-1` (Fission ADR 0040).
 - Native FunctionDB covers zlib only so far; libraries that only FID covered
-  are not identified without the optional FID install.
+  are not identified by any published data.
 - The data, catalogs and rebuild pipeline remain in this repository's git
   history up to the commit before their removal.
 

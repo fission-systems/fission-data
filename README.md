@@ -82,6 +82,8 @@ datasets/fkb/<library>/<version>/<target>/<opt>/<domain>.{jsonl,fpk}, dataset.js
                                              FKB v2 envelope records and FPK2 tables per domain
 datasets/fkb/<library>/<version>/<target>/generation*.{json,jsonl}
                                              FKB v2 generation manifest, entity and alias indexes
+datasets/fkb/compilerdb/                     FKB v2 compiler records measured with pinned toolchains
+fixtures/compilerdb/                         compiler probe programs and what they measured
 fixtures/                                    pinned Phase 0/1 fixture sources and captured raw evidence,
                                              and the programs of `cargo xtask names-eval`
 rust/fission-kb/                             reference Rust reader, resolver and FPK3 image writer
@@ -92,15 +94,13 @@ catalog/semantics.toml                       generated SemanticDB dataset invent
 catalog/provenance.toml                      upstream, status and provenance per dataset family
 catalog/licenses.toml                        license records referenced by provenance
 catalog/sources.toml                         pinned upstream sources and build toolchains
+toolchains/                                  pinned compiler toolchains and held-out versions
 licenses/                                    upstream license texts
 schemas/                                     public JSON Schemas for catalogs and records
 rust/fission-data/                           data tooling: validation, FKB v2 rules and builders
 xtask/                                       repository automation (`cargo xtask`)
-tools/                                       v1 dataset builders, catalog generator, source fetcher
-scripts/functiondb-build.sh                  builds FunctionDB in the pinned container
-scripts/typedb-build.sh                      builds TypeDB in the pinned container
 scripts/musl-names-build.sh                  builds what `cargo xtask names-eval` measures
-tests/                                       builder tests
+tests/golden/                                golden vectors that the Rust tests check
 docs/                                        architecture, data model, per-database docs, policy, reproducibility, roadmap
 benchmarks/                                  FunctionDB effectiveness and TypeDB accuracy evaluations
 ```
@@ -110,22 +110,26 @@ Each `.fpk` carries a SHA-256 of its payload in its header;
 
 ## Validate
 
-Validation and the FKB v2 builders need the Rust toolchain pinned in
-`rust-toolchain.toml`. The v1 dataset builders and their tests need Python 3.11+
-(standard library only; no third-party packages).
+Validation and the builders need the Rust toolchain pinned in
+`rust-toolchain.toml`; the native dataset builds also need Docker. Some
+measurements under `benchmarks/` are still Python scripts.
 
 ```sh
-cargo xtask validate                   # catalogs, native datasets, FPK digests, schemas
-cargo xtask validate --release         # also enforces policy and license texts in NOTICE
+cargo xtask validate                   # catalogs, native datasets, FPK digests, schemas, toolchain pins, FKB datasets
+cargo xtask validate --release         # also enforces the release policy (licences, provenance, NOTICE)
 cargo xtask validate --inputs upstream/inputs        # also checks SemanticDB citations
-cargo test --locked --all-features     # reader, validator and their tests
-python3 tools/schema_check.py          # catalog TOML vs public JSON Schemas
-python3 -m unittest discover -s tests -v
+cargo test --locked --all-features     # reader, data tooling and their tests
 ```
 
-The Rust tests also cover the FKB v2 datasets under `datasets/fkb/`, which
-`cargo xtask build-zlib` and `cargo xtask build-generation` rebuild (see
-[`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)). `cargo xtask names-eval` (needs
+`cargo xtask validate` also checks every FKB v2 dataset and generation under
+`datasets/fkb/`: digests, FPK2 tables against the JSONL files, the record
+envelope, references and recomputed trust. The directory must be exactly what
+the builders (`cargo xtask build-zlib`, `build-generation` and
+`compilerdb build`) write from the committed inputs, so a record edited by hand
+is rejected even when all its digests are consistent (see
+[`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)). With `--release` it also applies
+the release policy of the knowledge base datasets (see
+[`docs/DATA_POLICY.md`](docs/DATA_POLICY.md)). `cargo xtask names-eval` (needs
 Docker) measures what a names-only image of musl names in stripped static
 programs ([`docs/FKB_NAMES_ELF.md`](docs/FKB_NAMES_ELF.md)). The Rust reader is
 checked against the same committed tables:
@@ -140,7 +144,7 @@ cargo test --locked
 After changing datasets or provenance records, regenerate the catalogs:
 
 ```sh
-python3 tools/generate_catalog.py
+cargo xtask generate-catalog
 ```
 
 ## Reproduce
@@ -151,12 +155,17 @@ for byte. The FKB v2 datasets under `datasets/fkb/` are re-packaged from those
 records and captured fixture evidence ([`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)).
 
 ```sh
-python3 tools/fetch_sources.py --dest upstream/inputs
-scripts/functiondb-build.sh
-scripts/typedb-build.sh
-python3 tools/build_semanticdb.py build
-python3 tools/generate_catalog.py
+cargo xtask fetch-sources --dest upstream/inputs
+cargo xtask build-functiondb --inputs upstream/inputs
+cargo xtask build-typedb --inputs upstream/inputs
+cargo xtask semantics build
+cargo xtask generate-catalog
 ```
+
+The CompilerDB records are rebuilt from committed measurements with
+`cargo xtask compilerdb build`, and measured again in the pinned containers
+with `cargo xtask compilerdb probe --check` (see
+[`docs/COMPILERDB.md`](docs/COMPILERDB.md)).
 
 See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md),
 [`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) and

@@ -7,7 +7,7 @@ mod common;
 
 use common::{assert_clean, assert_rejected, repository_root, set, Repo};
 use fission_data::value::Value;
-use fission_data::{validate, Options, Report};
+use fission_data::{schema, validate, Options, Report};
 
 const FUNCTIONS: &str = "databases/functions/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2";
 const TYPES: &str = "databases/types/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2";
@@ -109,9 +109,16 @@ fn release_gate_blocks_unverified_provenance() {
     );
     assert_clean(&check(&repo));
     let report = release(&repo);
-    // 3 FunctionDB + 3 TypeDB + 1 SemanticDB datasets derive from zlib-1.3.1.
-    assert_eq!(report.errors.len(), 1, "{:#?}", report.errors);
-    assert_rejected(&report, &["release policy: 7 dataset(s)"]);
+    // 3 FunctionDB + 3 TypeDB + 1 SemanticDB datasets derive from zlib-1.3.1,
+    // and so does the zlib library of the FKB datasets.
+    assert_eq!(report.errors.len(), 2, "{:#?}", report.errors);
+    assert_rejected(
+        &report,
+        &[
+            "release policy: 7 dataset(s)",
+            "release policy: library zlib 1.3.1: provenance zlib-1.3.1 is identified, not verified",
+        ],
+    );
 }
 
 #[test]
@@ -278,7 +285,8 @@ fn function_catalog_entries_are_checked() {
             |repo| repo.replace(CATALOG, "license = \"Zlib\"", "license = \"MIT\""),
             &[
                 "license 'MIT' does not match provenance 'Zlib'",
-                "catalog/functions.toml is out of date with FunctionDB outputs",
+                "catalog/functions.toml is out of date with FunctionDB outputs; \
+                 run `cargo xtask generate-catalog`",
             ],
         ),
         (
@@ -490,7 +498,8 @@ fn type_catalog_entries_are_checked() {
             |repo| repo.replace(CATALOG, "license = \"Zlib\"", "license = \"MIT\""),
             &[
                 "license mismatch",
-                "catalog/types.toml is out of date with TypeDB outputs",
+                "catalog/types.toml is out of date with TypeDB outputs; \
+                 run `cargo xtask generate-catalog`",
             ],
         ),
         (
@@ -658,17 +667,18 @@ fn semantic_outputs_and_reviews_are_checked() {
         ),
         (
             |repo| repo.replace(CATALOG, "jsonl_records = ", "jsonl_records = 1"),
-            &["catalog/semantics.toml: differs from regenerated catalog"],
+            &["catalog/semantics.toml: differs from regenerated catalog; \
+                 run cargo xtask generate-catalog"],
         ),
         (
             |repo| {
                 repo.replace(&file(SEMANTICS, "semantics.jsonl"), "adler32", "adler00");
             },
-            &["semantics.jsonl: differs from rebuild"],
+            &["semantics.jsonl: differs from rebuild; run cargo xtask semantics build"],
         ),
         (
             |repo| repo.remove(&file(SEMANTICS, "semantics.fpk")),
-            &["semantics.fpk: missing; run tools/build_semanticdb.py build"],
+            &["semantics.fpk: missing; run cargo xtask semantics build"],
         ),
         (
             |repo| repo.write(&file(SEMANTICS, "semantics.fpk"), b"FPK0"),
@@ -682,7 +692,42 @@ fn semantic_outputs_and_reviews_are_checked() {
                     "## Guidance",
                 );
             },
-            &["docs/reviews/semanticdb-zlib-1.3.1-r1.md: stale review request"],
+            &[
+                "docs/reviews/semanticdb-zlib-1.3.1-r1.md: stale review request; \
+                 regenerate with cargo xtask semantics review-request",
+            ],
         ),
     ]);
+}
+
+/// The FID corpus that FunctionDB replaced must stay gone.
+#[test]
+fn the_legacy_fid_corpus_is_gone() {
+    let root = repository_root();
+    for path in [
+        "signatures",
+        "SHA256SUMS.fid",
+        "catalog/manifest.toml",
+        "catalog/frozen-fid.lock",
+        "schemas/manifest.schema.json",
+        "source/fid",
+        "tools/rebuild.py",
+        "licenses/threatrack-fidb-repo.LICENSE",
+    ] {
+        assert!(!root.join(path).exists(), "{path}");
+    }
+    assert!(schema::SCHEMA_TARGETS
+        .iter()
+        .all(|(document, _)| *document != "catalog/manifest.toml"));
+}
+
+#[test]
+fn every_catalog_matches_its_schema() {
+    for (document, _) in schema::SCHEMA_TARGETS {
+        assert_eq!(
+            schema::validate_document(&repository_root(), document).unwrap(),
+            Vec::<String>::new(),
+            "{document}"
+        );
+    }
 }

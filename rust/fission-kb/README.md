@@ -26,7 +26,7 @@ produced by `fission-data`:
   evidence from PatternDB `binary-detection` records. No rules or records are
   committed yet;
 - Target Context validation/matching and fail-closed trust
-  projection/policy resolution with golden vectors
+  projection/policy resolution with pinned golden vectors
   (`src/target.rs`, `src/trust.rs`, `tests/golden/fkb_trust_vectors.json`);
 - absolute FPK2 parser resource limits (`ResourceLimits`) for file size,
   record count, section count, uncompressed section bytes and index entries.
@@ -88,6 +88,82 @@ The JSON Schemas are `schemas/release-manifest.schema.json` and
 number of its entities in the image; for `provenance`, which the image only
 refers to, it is the number of its records in the generation.
 
+## Installing releases
+
+The `install` cargo feature (off by default, Unix and Windows) adds
+`fission_kb::install::Store` (`src/install/`), which installs, verifies,
+activates and rolls back releases (ADR 0005, section 4). It takes a runtime
+archive as a local file together with the SHA-256 that the caller pinned, and has
+no network access. Fetching the archive, keeping the pin and the command line
+belong to the consumer. The feature adds `fs4`, `tar` and `zstd`; the default
+features and their dependencies do not change. It compiles libzstd, so it needs
+a C compiler.
+
+```text
+<data root>/<target>/
+  current.json          the active release and the one before it
+  releases/fkb-X.Y.Z/   installed releases, never modified
+  staging/              the install in progress
+  lock                  held while the store is changed
+```
+
+An install checks, in this order: the archive's SHA-256, and again on a private
+copy of it, which is all it decodes; that the copy is one zstd frame holding a
+tar file of regular files with safe relative paths and bounded sizes; the
+release manifest, its target and any pinned version or image root;
+that every listed member is there with its size and digest, that no other member
+is, and that `SHA256SUMS` agrees; and that the image opens with the manifest's
+root, every page verified, was compiled from the manifest's generation and holds
+the listed number of entities in each domain. Only then is the release directory
+renamed into place and `current.json` replaced, so a failed or interrupted
+install leaves the active release as it was.
+
+- Installing the active archive again verifies it and writes nothing.
+  `rollback` activates the previous release; both `rollback` and `activate`
+  verify a release in full before they switch to it, and `verify` does the same
+  without switching. `status` is cheap and does not read the image.
+- Open `Release::image` with `Release::root_sha256` as the expected root. That
+  authenticates the image against the installed release, not against a
+  publisher: a consumer that pins releases has to compare
+  `Release::root_sha256` with its pinned image root, because verification checks
+  that one against the image. `Release::archive_sha256` alone proves nothing:
+  the store keeps no archive, so it only reads back what it recorded, and
+  whoever can write the data root can put another release under it.
+- A damaged release is reported (`InstallError::Corrupt`) and never replaced.
+  To repair it, delete its directory and install it again.
+- A `current.json` that cannot be read stops install, verification, activation
+  and rollback. Delete it and install the active archive again; which release
+  to roll back to is then forgotten.
+- Old releases are not removed.
+
+**The decoder** is libzstd, the reference implementation, through the `zstd`
+crate. `zstd-sys` builds it from the C sources it ships, unless the build asks
+for the system's libzstd (`ZSTD_SYS_USE_PKG_CONFIG` or the `pkg-config`
+feature). The crate's default features are off, which leaves out the dictionary
+builder and the formats older than zstd 0.8; another dependency of a consumer
+can turn them on, so the installer itself accepts only the standard format. An
+archive does not decide how much memory decoding takes:
+
+- the window that a frame header asks for is limited to 64 MiB, set explicitly,
+  and a frame that asks for more is refused before the window is allocated;
+- a block cannot decode to more than 128 KiB, or than the window if that is
+  smaller, and libzstd refuses one that would.
+
+The decoder therefore holds the window and a few buffers of a block's size,
+under 65 MiB, however far the archive expands. What is written is bounded apart
+from that, by `Limits`: the archive, the unpacked stream, each member, the
+manifest and the number of members.
+
+Whoever builds a runtime archive has to keep to what the installer accepts:
+regular files only (no directory entries, no PAX or GNU long-name headers), in
+one zstd frame with nothing before or after it, not even a skippable frame, and
+with a window of at most 64 MiB. Levels up to 21 stay within it; level 22 and
+`--long` can exceed it.
+
+```sh
+cargo test --locked --features install,writer --test install --test install_memory
+```
+
 ## Names-only images
 
 `fpk3 names` (feature `writer`, `src/names/`) builds an image from libraries
@@ -129,8 +205,10 @@ only for x86-64 C programs on Linux ignore the rest of a Linux image.
 
 The crate has no Fission analysis or decompiler code.
 Integration tests consume the committed FPK2 tables and generation artifacts,
-which `cargo xtask` builds with `rust/fission-data`, and the golden vectors
-under the repository root, so that the builder and the reader stay compatible.
+which `cargo xtask` builds with `rust/fission-data`, and the pinned golden
+vectors under the repository root, so that the builder and the reader stay
+compatible. The golden vectors were produced by the Python implementation that
+this repository no longer contains.
 
 ```sh
 cargo fmt --check
@@ -138,12 +216,12 @@ cargo clippy --all-targets --all-features -- -D warnings
 cargo test --locked --all-features
 ```
 
-`benches/read_path.rs` is a read-path baseline binary (`harness = false`).
+`benches/read_path.rs` is a read-path benchmark binary (`harness = false`).
 Plain `cargo bench` runs a short phase and query benchmark on the committed
-zlib generation; `benchmarks/fkb_read_path.py` drives the full per-process
-memory and latency measurements described in
-`docs/FKB_PERFORMANCE_BASELINE.md`. The `open-fpk3` and `open-fpk3-bytes`
-modes, and `queries --fpk3 IMAGE` or `--fpk3-bytes IMAGE` (with
-`--page-cache-mib N`), measure the FPK3 reader. `cold-probes` and `cold` serve
-`benchmarks/fpk3_cold_start.py`, which measures queries from a cold start.
-`image-queries` needs no generation and serves `benchmarks/fpk3_scale.py`.
+zlib generation. `cargo xtask bench` runs one process per measurement with it
+and writes a report; see
+[`benchmarks/README.md`](../../benchmarks/README.md). The `open-fpk3` and
+`open-fpk3-bytes` modes, and `queries --fpk3 IMAGE` or `--fpk3-bytes IMAGE`
+(with `--page-cache-mib N`), measure the FPK3 reader. `cold-probes` and `cold`
+measure the first queries of a fresh process, and `image-queries` needs no
+generation.

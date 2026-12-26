@@ -1,8 +1,7 @@
 //! The JSON Schema 2020-12 subset used by `schemas/*.json`.
 //!
-//! This is a port of `tools/schema_check.py`, not a general validator: a
-//! keyword it does not implement is an error, so that a new schema feature
-//! cannot be silently ignored.
+//! This is not a general validator: a keyword it does not implement is an
+//! error, so that a new schema feature cannot be silently ignored.
 
 use std::path::Path;
 
@@ -12,7 +11,7 @@ use crate::repr::repr_str;
 use crate::text::{load_json, load_toml};
 use crate::value::{distinct, repr_list, sorted, Value};
 
-/// The catalog documents and the schema each one follows.
+/// The catalog documents and pin files, and the schema each one follows.
 pub const SCHEMA_TARGETS: &[(&str, &str)] = &[
     ("catalog/functions.toml", "schemas/functions.schema.json"),
     ("catalog/types.toml", "schemas/types.schema.json"),
@@ -20,6 +19,10 @@ pub const SCHEMA_TARGETS: &[(&str, &str)] = &[
     ("catalog/provenance.toml", "schemas/provenance.schema.json"),
     ("catalog/licenses.toml", "schemas/license.schema.json"),
     ("catalog/sources.toml", "schemas/sources.schema.json"),
+    (
+        "toolchains/toolchains.toml",
+        "schemas/toolchains.schema.json",
+    ),
 ];
 
 /// Bounds recursion, which a `$ref` back to its own schema would not end.

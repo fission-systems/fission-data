@@ -87,6 +87,14 @@ pub fn normalize(path: &str) -> String {
     format!("{root}{}", parts.join("/"))
 }
 
+/// The last component of a `/`-separated path, without repeated or trailing
+/// separators and `.` segments; empty when there is none.
+pub fn file_name(path: &str) -> &str {
+    path.split('/')
+        .rfind(|part| !matches!(*part, "" | "."))
+        .unwrap_or("")
+}
+
 /// `root` joined with a path from a catalog, [normalized](normalize).
 pub fn join(root: &Path, relative: &str) -> PathBuf {
     let relative = normalize(relative);

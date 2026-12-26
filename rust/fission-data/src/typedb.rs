@@ -1,9 +1,17 @@
-//! The canonical structure and layout hashes of a TypeDB record; a port of
-//! `tools/typedb.py`, which the DWARF builder still uses.
+//! TypeDB: the named types and function prototypes of the compiled library
+//! objects, read from their DWARF with the toolchain's `readelf`, and the
+//! canonical structure and layout hashes of a record.
 //!
 //! `structural_sha256` hashes the definition without member names and source
 //! type spellings. `layout_sha256` hashes ABI size, alignment, member offsets
 //! and sizes, and canonical member types.
+
+mod dataset;
+mod dies;
+mod render;
+
+pub use dataset::{build, extract_object, merge_records, ObjectStats};
+pub use dies::{parse_dies, parse_file_table, Die};
 
 use crate::error::Result;
 use crate::fpk::sha256_hex;

@@ -11,11 +11,25 @@ publish = false
 [dependencies]
 clap = { version = "4", features = ["derive"] }
 fission-data = { path = "../rust/fission-data" }
-# The names-only image that `names-eval` builds and measures.
+# Downloads the pinned source archives. No content decoding: the bytes are
+# stored as they are sent. 3.6 moves `rustls` to the AWS-LC provider, which is a
+# much larger C build, so stay on 3.5 and its `ring` provider.
+ureq = { version = "~3.5", default-features = false, features = ["rustls"] }
+# `names-eval` writes names-only FPK3 images; `bench` reads FPK3 segments.
 fission-kb = { path = "../rust/fission-kb", features = ["writer"] }
 # The symbol tables of the programs that `names-eval` measures.
 object = { version = "0.37", default-features = false, features = ["read_core", "elf", "std"] }
+flate2.workspace = true
+serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+sha2.workspace = true
+
+# `bench` reads files that the operating system has not cached.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 workspace = true

@@ -18,8 +18,8 @@ use crate::kb::fpk2::pack_fpk2;
 use crate::kb::generation::Validators;
 use crate::kb::identity::{self, Plan, SymbolName};
 use crate::kb::provenance::{
-    make_attestation, make_evidence, verify_attestations, verify_record_provenance, Approval,
-    Verification,
+    make_attestation, make_evidence, verify_attestations, verify_evidence,
+    verify_record_provenance, Approval, Verification,
 };
 use crate::kb::references::{
     normalize_references, validate_legacy_aliases, validate_reference_closure, KnownIds,
@@ -35,6 +35,8 @@ pub const VARIANTS: [&str; 3] = ["O0", "O2", "Os"];
 pub const DEFAULT_VARIANT: &str = "O2";
 /// The directory of the committed variants, below the repository root.
 pub const VERSION_ROOT: &str = "datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0";
+/// The id of the generation of the committed variants.
+pub const GENERATION_ID: &str = "phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0";
 /// The row block size of the committed tables.
 pub const BLOCK_TARGET: u32 = 4096;
 
@@ -103,10 +105,14 @@ pub fn dataset_id(variant: &str) -> String {
 /// its records.
 #[derive(Debug, Default)]
 pub struct Sealer {
-    evidence: Vec<Value>,
-    evidence_ids: BTreeSet<String>,
+    /// The evidence by id.
+    evidence: BTreeMap<String, Value>,
     attestations: BTreeMap<String, Value>,
     base_evidence_refs: Vec<String>,
+    /// The tool authority that attests, instead of the zlib builders.
+    authority: Option<String>,
+    /// The rulesets records are sealed under, instead of the zlib ones.
+    rulesets: Option<Value>,
 }
 
 impl Sealer {
@@ -114,16 +120,29 @@ impl Sealer {
     pub fn with_evidence(records: impl IntoIterator<Item = Value>) -> Result<Self> {
         let mut sealer = Self::default();
         for record in records {
+            verify_evidence(&record)?;
             sealer.insert_evidence(record)?;
         }
         Ok(sealer)
     }
 
+    /// Attests with the registered tool authority `authority`.
+    #[must_use]
+    pub fn attesting_as(mut self, authority: &str) -> Self {
+        self.authority = Some(authority.to_owned());
+        self
+    }
+
+    /// Seals records under `rulesets`.
+    #[must_use]
+    pub fn sealing_under(mut self, rulesets: Value) -> Self {
+        self.rulesets = Some(rulesets);
+        self
+    }
+
     fn insert_evidence(&mut self, record: Value) -> Result<String> {
         let id = text_at(&record, "id")?.to_owned();
-        if self.evidence_ids.insert(id.clone()) {
-            self.evidence.push(record);
-        }
+        self.evidence.entry(id.clone()).or_insert(record);
         Ok(id)
     }
 
@@ -138,9 +157,9 @@ impl Sealer {
     }
 
     /// Evidence and attestations by id, the rows of the provenance table.
-    fn provenance_rows(&self) -> Result<Vec<Value>> {
+    pub(crate) fn provenance_rows(&self) -> Result<Vec<Value>> {
         let mut rows = BTreeMap::new();
-        for row in self.evidence.iter().chain(self.attestations.values()) {
+        for row in self.evidence.values().chain(self.attestations.values()) {
             rows.insert(text_at(row, "id")?.to_owned(), row.clone());
         }
         Ok(rows.into_values().collect())
@@ -197,10 +216,16 @@ impl Sealer {
         record
             .as_map_mut()?
             .insert("evidence_refs".to_owned(), strings(&refs));
-        let (origin, derived) = verify_record_provenance(&record, &self.evidence)?;
+        // Only the cited evidence, so that sealing a dataset is not quadratic.
+        let cited: Vec<Value> = refs
+            .iter()
+            .filter_map(|id| self.evidence.get(id))
+            .cloned()
+            .collect();
+        let (origin, derived) = verify_record_provenance(&record, &cited)?;
         if origin != "source_verified" {
             return Err(invalid(format!(
-                "zlib record origin must be source_verified, got {origin}"
+                "record origin must be source_verified, got {origin}"
             )));
         }
         if let Some(supplied) = derivation.filter(|supplied| *supplied != derived) {
@@ -210,16 +235,16 @@ impl Sealer {
                 repr_str(derived)
             )));
         }
-        let rulesets = rulesets();
+        let rulesets = self.rulesets.clone().unwrap_or_else(rulesets);
         let claim_sha = compute_claim_sha256(&record)?;
         let applicability = subscript(&record, "applicability")?.clone();
         let domain = text_at(&record, "domain")?;
         let mut active = Vec::new();
         if domain != "semantic" {
-            let authority = if domain == "runtime" {
-                "fkb-zlib-runtime-fixture"
-            } else {
-                "fkb-zlib-builder"
+            let authority = match &self.authority {
+                Some(authority) => authority.as_str(),
+                None if domain == "runtime" => "fkb-zlib-runtime-fixture",
+                None => "fkb-zlib-builder",
             };
             let author = Value::table([
                 ("authority_id", Value::str(authority)),
@@ -242,7 +267,7 @@ impl Sealer {
         let verified = verify_attestations(
             &active,
             &Verification {
-                evidence_records: &self.evidence,
+                evidence_records: &cited,
                 claim_sha256s: std::slice::from_ref(&claim),
                 rulesets: &rulesets,
                 claim_authors: None,
@@ -1496,25 +1521,6 @@ impl<'a> Builder<'a> {
             .collect()
     }
 
-    /// A checked FPK2 table of `rows`.
-    fn table(&self, kind: u16, rows: &[Value]) -> Result<Vec<u8>> {
-        let registry = &self.validators.registry;
-        let spec = registry
-            .get(&kind)
-            .ok_or_else(|| Error::missing(&Value::Int(i128::from(kind))))?;
-        let extractors = extractors_for_kind(i128::from(kind))?;
-        let packed = rows
-            .iter()
-            .map(|row| index_row(&extractors, canonical_json(row)?))
-            .collect::<Result<Vec<_>>>()?;
-        let table = pack_fpk2(kind, &packed, &spec.index_specs(), BLOCK_TARGET)?;
-        let reader = validate_fpk2_semantics(&table, kind, &extractors, registry)?;
-        if reader.info().record_count != rows.len() as u64 {
-            return Err(invalid(format!("row count mismatch for kind {kind}")));
-        }
-        Ok(table)
-    }
-
     fn build(mut self, out_root: &Path) -> Result<Value> {
         self.build_library_compiler()?;
         let functions = self.build_symbols_and_functions()?;
@@ -1525,7 +1531,7 @@ impl<'a> Builder<'a> {
 
         let all_records = by_entity(self.records.values().flatten())?;
         let known = KnownIds {
-            evidence: self.sealer.evidence_ids.clone(),
+            evidence: self.sealer.evidence.keys().cloned().collect(),
             attestations: self.sealer.attestations.keys().cloned().collect(),
             ..KnownIds::default()
         };
@@ -1542,11 +1548,11 @@ impl<'a> Builder<'a> {
         std::fs::create_dir_all(out_root).map_err(|error| Error::os(&error, out_root))?;
         let mut domains = Map::new();
         for (domain, kind, file, rows) in self.domain_rows()? {
-            let table = self.table(kind, &rows)?;
+            let table = fpk2_table(self.validators, kind, &rows)?;
             let entry = write_table(out_root, kind, file, &rows, &table)?;
             domains.insert(domain.to_owned(), entry);
         }
-        let table = self.table(COMPATIBILITY_KIND, &compatibility)?;
+        let table = fpk2_table(self.validators, COMPATIBILITY_KIND, &compatibility)?;
         let compatibility = write_table(
             out_root,
             COMPATIBILITY_KIND,
@@ -1584,7 +1590,7 @@ impl<'a> Builder<'a> {
 }
 
 /// The records by entity id.
-fn by_entity<'a>(records: impl Iterator<Item = &'a Value>) -> Result<Vec<Value>> {
+pub(crate) fn by_entity<'a>(records: impl Iterator<Item = &'a Value>) -> Result<Vec<Value>> {
     let mut sorted = records
         .map(|record| Ok((text_at(record, "entity_id")?, record)))
         .collect::<Result<Vec<_>>>()?;
@@ -1626,6 +1632,35 @@ pub fn table_entry(
     ])
 }
 
+/// A checked FPK2 table of `rows`.
+pub(crate) fn fpk2_table(validators: &Validators, kind: u16, rows: &[Value]) -> Result<Vec<u8>> {
+    let registry = &validators.registry;
+    let spec = registry
+        .get(&kind)
+        .ok_or_else(|| Error::missing(&Value::Int(i128::from(kind))))?;
+    let extractors = extractors_for_kind(i128::from(kind))?;
+    let packed = rows
+        .iter()
+        .map(|row| index_row(&extractors, canonical_json(row)?))
+        .collect::<Result<Vec<_>>>()?;
+    let table = pack_fpk2(kind, &packed, &spec.index_specs(), BLOCK_TARGET)?;
+    let reader = validate_fpk2_semantics(&table, kind, &extractors, registry)?;
+    if reader.info().record_count != rows.len() as u64 {
+        return Err(invalid(format!("row count mismatch for kind {kind}")));
+    }
+    Ok(table)
+}
+
+/// The canonical rows of a JSONL file.
+pub(crate) fn jsonl_bytes(rows: &[Value]) -> Result<Vec<u8>> {
+    let mut jsonl = Vec::new();
+    for row in rows {
+        jsonl.extend_from_slice(canonical_json(row)?.as_bytes());
+        jsonl.push(b'\n');
+    }
+    Ok(jsonl)
+}
+
 fn write_table(
     out_root: &Path,
     kind: u16,
@@ -1633,11 +1668,7 @@ fn write_table(
     rows: &[Value],
     table: &[u8],
 ) -> Result<Value> {
-    let mut jsonl = Vec::new();
-    for row in rows {
-        jsonl.extend_from_slice(canonical_json(row)?.as_bytes());
-        jsonl.push(b'\n');
-    }
+    let jsonl = jsonl_bytes(rows)?;
     for (extension, data) in [("jsonl", jsonl.as_slice()), ("fpk", table)] {
         let path = out_root.join(format!("{file}.{extension}"));
         std::fs::write(&path, data).map_err(|error| Error::os(&error, &path))?;

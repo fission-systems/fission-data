@@ -1,6 +1,6 @@
 //! FPK1 packs: the structural and digest checks of
 //! `crates/fission-signatures/src/fpk.rs` in Fission, the record decoder and
-//! the deterministic writer. Ports of `tools/fpk.py` and `tools/fpk_pack.py`.
+//! the deterministic writer.
 
 use std::io::Write as _;
 use std::path::Path;

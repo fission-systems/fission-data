@@ -51,12 +51,11 @@ the `functiondb-*` archives are what that branch reads under a resource root.
   provenance, licenses, and pinned source/build records
 - `licenses/` — upstream license texts
 - `schemas/` — public data-model schemas for catalogs and records
-- `rust/fission-data/` — data tooling: catalog, dataset and policy validation,
-  and the FKB v2 rules and builders
-- `xtask/` — repository automation, including `cargo xtask validate`
-- `tools/` — dependency-free builders, catalog generator and source fetcher
-- `scripts/` — FunctionDB and TypeDB builds in the pinned container
-- `tests/` — builder unit tests; the validator tests are in `rust/fission-data`
+- `rust/fission-data/` — data tooling: source fetching, the dataset and
+  catalog builders, and catalog, dataset and policy validation, with their tests
+- `xtask/` — repository automation: `cargo xtask <command>` runs every build and
+  check
+- `tests/golden/` — golden vectors that the Rust tests check
 - `docs/` — architecture, data model, per-database docs, data policy,
   reproducibility and roadmap
 
@@ -121,12 +120,10 @@ rust/fission-kb/     reference Rust reader, resolver and FPK3 writer for FKB v2
 catalog/             dataset catalogs, provenance, licenses, pinned sources/toolchains
 schemas/             public data-model schemas
 source/semantics/    SemanticDB annotations and review records
-rust/fission-data/   data tooling: validation, FKB v2 rules and builders
+rust/fission-data/   data tooling: builders, FKB v2 rules, and validation
 xtask/               repository automation
-tools/               builders, catalog generator, source fetcher
-scripts/             reproducible container build entry points
 benchmarks/          data-quality measurements (not FreshBench evaluation)
-tests/               builder tests
+tests/golden/        golden vectors for the Rust tests
 licenses/            upstream license texts
 docs/                architecture, data model, per-database docs, policy, roadmap
 ```

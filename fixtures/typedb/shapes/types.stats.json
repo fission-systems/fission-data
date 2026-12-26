@@ -1,0 +1,44 @@
+{
+  "by_kind": {
+    "enum": 2,
+    "prototype": 10,
+    "struct": 7,
+    "typedef": 14,
+    "union": 1
+  },
+  "by_object": [
+    {
+      "named_types_emitted": 13,
+      "named_types_total": 13,
+      "object": "other.o",
+      "skipped_anonymous": 3,
+      "skipped_external_file": 0,
+      "skipped_forward_declaration": 0,
+      "skipped_missing_source": 0,
+      "skipped_non_library_subprogram": 0,
+      "unresolved_type_refs": 0
+    },
+    {
+      "named_types_emitted": 20,
+      "named_types_total": 34,
+      "object": "shapes.o",
+      "skipped_anonymous": 3,
+      "skipped_external_file": 9,
+      "skipped_forward_declaration": 0,
+      "skipped_missing_source": 5,
+      "skipped_non_library_subprogram": 1,
+      "unresolved_type_refs": 0
+    }
+  ],
+  "dataset": "types/shapes/1.0/linux-x86_64-gcc-13.3.0/O2",
+  "duplicates_merged": 9,
+  "objects_total": 2,
+  "schema_version": 1,
+  "skipped_anonymous": 6,
+  "skipped_external_file": 9,
+  "skipped_forward_declaration": 0,
+  "skipped_missing_source": 5,
+  "skipped_non_library_subprogram": 1,
+  "types_emitted": 34,
+  "unresolved_type_refs": 0
+}

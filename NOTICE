@@ -11,6 +11,11 @@ dataset build flags, hashes and record counts are recorded in
 catalog/functions.toml, catalog/types.toml and catalog/semantics.toml; the
 zlib license text is at licenses/zlib.LICENSE and reproduced below.
 
+FKB libraries (datasets/fkb/)
+------------------------------------------------------------------------------
+fkb-abi-probe 1.0.0: Apache-2.0 (https://github.com/fission-systems/fission-data)
+zlib 1.3.1: Zlib (https://github.com/madler/zlib)
+
 Earlier releases tagged fid-* shipped Function ID databases converted from
 Ghidra (Apache-2.0) and the Threatrack ghidra-fidb-repo (MIT); those archives
 carry their own NOTICE. This repository no longer contains or ships them.

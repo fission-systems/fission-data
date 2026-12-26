@@ -6,7 +6,7 @@
 //! entity stays the claim of its shard. A legacy id resolves only together
 //! with its dataset id.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use fission_kb::identity;
@@ -131,7 +131,7 @@ fn member_path(directory: &Path, info: &Value, field: &str) -> Result<PathBuf> {
     Ok(join(directory, subscript(info, field)?.as_str()?))
 }
 
-fn load_raw_shard(directory: &Path) -> Result<Shard> {
+pub(crate) fn load_raw_shard(directory: &Path) -> Result<Shard> {
     let manifest_bytes = read_bytes(&directory.join("dataset.json"))?;
     let manifest = crate::json::parse(decode(&manifest_bytes)?)?;
     let shown = directory.display();
@@ -260,6 +260,61 @@ fn kind_id(kind: &Value) -> Option<u16> {
     }
 }
 
+/// The attestations of a shard by the claim they target, so that a record is
+/// checked against its own and not against every one.
+#[derive(Default)]
+struct Attestations<'a> {
+    by_claim: HashMap<&'a str, Vec<&'a Value>>,
+    /// Those that name no claim, which the rules refuse for any record.
+    untargeted: Vec<&'a Value>,
+}
+
+impl<'a> Attestations<'a> {
+    fn add(&mut self, row: &'a Value) {
+        match row.get("target_claim_sha256").and_then(Value::as_str) {
+            Ok(claim) => self.by_claim.entry(claim).or_default().push(row),
+            Err(_) => self.untargeted.push(row),
+        }
+    }
+
+    /// The attestations of the claims of a record and of its facts.
+    fn of(&self, record: &Value) -> Vec<Value> {
+        let claim = |value: &Value| {
+            let claim = value.get("claim_sha256").and_then(Value::as_str);
+            claim.ok().and_then(|claim| self.by_claim.get(claim))
+        };
+        let facts = record
+            .get("payload")
+            .and_then(|payload| payload.items_of("facts"))
+            .unwrap_or_default();
+        std::iter::once(record)
+            .chain(&facts)
+            .filter_map(claim)
+            .flatten()
+            .chain(&self.untargeted)
+            .map(|row| (*row).clone())
+            .collect()
+    }
+}
+
+/// The evidence that a record and its attestations cite.
+fn cited_evidence(
+    record: &Value,
+    attestations: &[Value],
+    evidence: &HashMap<&str, &Value>,
+) -> Vec<Value> {
+    let cited: BTreeSet<String> = std::iter::once(record)
+        .chain(attestations)
+        .filter_map(|value| value.items_of("evidence_refs").ok())
+        .flatten()
+        .filter_map(|reference| reference.as_str().ok().map(str::to_owned))
+        .collect();
+    cited
+        .iter()
+        .filter_map(|id| evidence.get(id.as_str()).map(|row| (*row).clone()))
+        .collect()
+}
+
 impl Validators {
     /// Loads the rules and registries of the repository at `root`.
     pub fn load(root: &Path) -> Result<Self> {
@@ -285,8 +340,9 @@ impl Validators {
             )));
         }
 
-        let mut evidence = Vec::new();
-        let mut attestations = Vec::new();
+        let mut evidence = HashMap::new();
+        let mut attestations = Attestations::default();
+        let mut attestation_count = 0;
         let mut known = KnownIds::default();
         for row in &shard.evidence {
             let identifier = row.get("id")?;
@@ -295,11 +351,14 @@ impl Validators {
             };
             if identifier.starts_with("evidence:") {
                 verify_evidence(row)?;
+                if evidence.insert(identifier.as_str(), row).is_some() {
+                    return Err(invalid(format!("{id}: duplicate evidence id {identifier}")));
+                }
                 known.evidence.insert(identifier.clone());
-                evidence.push(row.clone());
             } else if identifier.starts_with("attestation:") {
                 known.attestations.insert(identifier.clone());
-                attestations.push(row.clone());
+                attestations.add(row);
+                attestation_count += 1;
             } else {
                 return Err(invalid(format!(
                     "{id}: unsupported provenance object {}",
@@ -308,11 +367,12 @@ impl Validators {
             }
         }
         for record in &shard.records {
+            let relevant = attestations.of(record);
             self.rules.validate_record_against_provenance(
                 record,
                 &Provenance {
-                    evidence_records: &evidence,
-                    attestations: &attestations,
+                    evidence_records: &cited_evidence(record, &relevant, &evidence),
+                    attestations: &relevant,
                     authority_registry: &self.authority,
                     rulesets,
                     conflicts_by_claim: inputs.conflicts_by_claim,
@@ -327,7 +387,7 @@ impl Validators {
         let validation = Validation {
             records: shard.records.len(),
             evidence: evidence.len(),
-            attestations: attestations.len(),
+            attestations: attestation_count,
             references: closure.references,
             aliases: aliases.len(),
             fpk2_tables: tables,
@@ -1132,9 +1192,11 @@ fn write_file(path: &Path, data: &[u8]) -> Result<()> {
     std::fs::write(path, data).map_err(|error| Error::os(&error, path))
 }
 
-/// Writes the three index files of a generation and returns the manifest.
-pub fn write_generation(generation: &Generation, out_dir: &Path) -> Result<Value> {
-    std::fs::create_dir_all(out_dir).map_err(|error| Error::os(&error, out_dir))?;
+/// The index files of a generation, each with its name, the manifest last.
+pub type GenerationFiles = [(&'static str, Vec<u8>); 3];
+
+/// The manifest of a generation and its index files.
+pub fn generation_files(generation: &Generation) -> Result<(Value, GenerationFiles)> {
     let entities: Vec<Value> = generation.entities.values().cloned().collect();
     let aliases = alias_entries(&generation.aliases);
     let file = |path: &str, entries: &[Value], data: &[u8]| {
@@ -1146,8 +1208,6 @@ pub fn write_generation(generation: &Generation, out_dir: &Path) -> Result<Value
     };
     let entity_bytes = jsonl(&entities)?;
     let alias_bytes = jsonl(&aliases)?;
-    write_file(&out_dir.join("generation-entities.jsonl"), &entity_bytes)?;
-    write_file(&out_dir.join("generation-aliases.jsonl"), &alias_bytes)?;
     let mut manifest = generation.manifest.clone();
     let fields = manifest.as_map_mut()?;
     fields.insert(
@@ -1175,7 +1235,21 @@ pub fn write_generation(generation: &Generation, out_dir: &Path) -> Result<Value
         );
     }
     let text = crate::json::indented(&manifest)? + "\n";
-    write_file(&out_dir.join("generation.json"), text.as_bytes())?;
+    let files = [
+        ("generation-entities.jsonl", entity_bytes),
+        ("generation-aliases.jsonl", alias_bytes),
+        ("generation.json", text.into_bytes()),
+    ];
+    Ok((manifest, files))
+}
+
+/// Writes the three index files of a generation and returns the manifest.
+pub fn write_generation(generation: &Generation, out_dir: &Path) -> Result<Value> {
+    std::fs::create_dir_all(out_dir).map_err(|error| Error::os(&error, out_dir))?;
+    let (manifest, files) = generation_files(generation)?;
+    for (name, data) in files {
+        write_file(&out_dir.join(name), &data)?;
+    }
     Ok(manifest)
 }
 

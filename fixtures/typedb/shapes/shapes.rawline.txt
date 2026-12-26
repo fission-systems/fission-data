@@ -1,0 +1,256 @@
+Raw dump of debug contents of section .debug_line:
+
+  Offset:                      0
+  Length:                      427
+  DWARF Version:               5
+  Address size (bytes):        8
+  Segment selector (bytes):    0
+  Prologue Length:             98
+  Minimum Instruction Length:  1
+  Maximum Ops per Instruction: 1
+  Initial value of 'is_stmt':  1
+  Line Base:                   -5
+  Line Range:                  14
+  Opcode Base:                 13
+
+ Opcodes:
+  Opcode 1 has 0 args
+  Opcode 2 has 1 arg
+  Opcode 3 has 1 arg
+  Opcode 4 has 1 arg
+  Opcode 5 has 1 arg
+  Opcode 6 has 0 args
+  Opcode 7 has 0 args
+  Opcode 8 has 0 args
+  Opcode 9 has 1 arg
+  Opcode 10 has 0 args
+  Opcode 11 has 0 args
+  Opcode 12 has 1 arg
+
+ The Directory Table (offset 0x22, lines 5, columns 1):
+  Entry	Name
+  0	(indirect line string, offset: 0x2a): /tmp/functiondb-build/shapes-1.0
+  1	(indirect line string, offset: 0x4b): /usr/local/lib/gcc/x86_64-linux-gnu/13.3.0/include
+  2	(indirect line string, offset: 0x7e): /usr/include/x86_64-linux-gnu/bits
+  3	(indirect line string, offset: 0xa1): /usr/include/x86_64-linux-gnu/bits/types
+  4	(indirect line string, offset: 0xca): /usr/include
+
+ The File Name Table (offset 0x3c, lines 10, columns 2):
+  Entry	Dir	Name
+  0	0	(indirect line string, offset: 0xd7): shapes.c
+  1	0	(indirect line string, offset: 0xe0): shapes.c
+  2	0	(indirect line string, offset: 0xe9): <built-in>
+  3	1	(indirect line string, offset: 0xf4): stdarg.h
+  4	1	(indirect line string, offset: 0xfd): stddef.h
+  5	2	(indirect line string, offset: 0x106): types.h
+  6	3	(indirect line string, offset: 0x10e): struct_FILE.h
+  7	3	(indirect line string, offset: 0x11c): FILE.h
+  8	0	(indirect line string, offset: 0x123): shapes.h
+  9	4	(indirect line string, offset: 0x12c): stdio.h
+
+ Line Number Statements:
+  [0x0000006e]  Set column to 70
+  [0x00000070]  Extended opcode 2: set Address to 0
+  [0x0000007b]  Special opcode 13: advance Address by 0 to 0 and Line by 8 to 9
+  [0x0000007c]  Set column to 5
+  [0x0000007e]  Special opcode 6: advance Address by 0 to 0 and Line by 1 to 10 (view 1)
+  [0x0000007f]  Set column to 70
+  [0x00000081]  Set is_stmt to 0
+  [0x00000082]  Special opcode 4: advance Address by 0 to 0 and Line by -1 to 9 (view 2)
+  [0x00000083]  Set column to 25
+  [0x00000085]  Extended opcode 4: set Discriminator to 1
+  [0x00000089]  Special opcode 62: advance Address by 4 to 0x4 and Line by 1 to 10
+  [0x0000008a]  Set column to 70
+  [0x0000008c]  Special opcode 32: advance Address by 2 to 0x6 and Line by -1 to 9
+  [0x0000008d]  Set column to 36
+  [0x0000008f]  Special opcode 118: advance Address by 8 to 0xe and Line by 1 to 10
+  [0x00000090]  Special opcode 47: advance Address by 3 to 0x11 and Line by 0 to 10
+  [0x00000091]  Set column to 25
+  [0x00000093]  Extended opcode 4: set Discriminator to 1
+  [0x00000097]  Copy (view 1)
+  [0x00000098]  Set column to 5
+  [0x0000009a]  Set is_stmt to 1
+  [0x0000009b]  Special opcode 34: advance Address by 2 to 0x13 and Line by 1 to 11
+  [0x0000009c]  Special opcode 34: advance Address by 2 to 0x15 and Line by 1 to 12
+  [0x0000009d]  Set column to 28
+  [0x0000009f]  Set is_stmt to 0
+  [0x000000a0]  Copy (view 1)
+  [0x000000a1]  Set column to 12
+  [0x000000a3]  Special opcode 61: advance Address by 4 to 0x19 and Line by 0 to 12
+  [0x000000a4]  Set column to 42
+  [0x000000a6]  Extended opcode 4: set Discriminator to 1
+  [0x000000aa]  Special opcode 75: advance Address by 5 to 0x1e and Line by 0 to 12
+  [0x000000ab]  Set column to 12
+  [0x000000ad]  Special opcode 61: advance Address by 4 to 0x22 and Line by 0 to 12
+  [0x000000ae]  Set column to 19
+  [0x000000b0]  Set is_stmt to 1
+  [0x000000b1]  Special opcode 28: advance Address by 2 to 0x24 and Line by -5 to 7
+  [0x000000b2]  Set column to 38
+  [0x000000b4]  Copy (view 1)
+  [0x000000b5]  Set column to 45
+  [0x000000b7]  Set is_stmt to 0
+  [0x000000b8]  Copy (view 2)
+  [0x000000b9]  Special opcode 75: advance Address by 5 to 0x29 and Line by 0 to 7
+  [0x000000ba]  Set column to 40
+  [0x000000bc]  Extended opcode 4: set Discriminator to 2
+  [0x000000c0]  Special opcode 52: advance Address by 3 to 0x2c and Line by 5 to 12
+  [0x000000c1]  Set column to 19
+  [0x000000c3]  Set is_stmt to 1
+  [0x000000c4]  Special opcode 56: advance Address by 4 to 0x30 and Line by -5 to 7
+  [0x000000c5]  Set column to 38
+  [0x000000c7]  Copy (view 1)
+  [0x000000c8]  Set column to 45
+  [0x000000ca]  Set is_stmt to 0
+  [0x000000cb]  Copy (view 2)
+  [0x000000cc]  Special opcode 75: advance Address by 5 to 0x35 and Line by 0 to 7
+  [0x000000cd]  Set column to 1
+  [0x000000cf]  Special opcode 11: advance Address by 0 to 0x35 and Line by 6 to 13 (view 1)
+  [0x000000d0]  Set column to 65
+  [0x000000d2]  Extended opcode 4: set Discriminator to 3
+  [0x000000d6]  Special opcode 60: advance Address by 4 to 0x39 and Line by -1 to 12
+  [0x000000d7]  Set column to 1
+  [0x000000d9]  Special opcode 62: advance Address by 4 to 0x3d and Line by 1 to 13
+  [0x000000da]  Special opcode 19: advance Address by 1 to 0x3e and Line by 0 to 13
+  [0x000000db]  Set column to 38
+  [0x000000dd]  Set is_stmt to 1
+  [0x000000de]  Special opcode 35: advance Address by 2 to 0x40 and Line by 2 to 15
+  [0x000000df]  Set is_stmt to 0
+  [0x000000e0]  Copy (view 1)
+  [0x000000e1]  Set column to 5
+  [0x000000e3]  Set is_stmt to 1
+  [0x000000e4]  Advance PC by 91 to 0x9b
+  [0x000000e6]  Special opcode 6: advance Address by 0 to 0x9b and Line by 1 to 16
+  [0x000000e7]  Special opcode 6: advance Address by 0 to 0x9b and Line by 1 to 17 (view 1)
+  [0x000000e8]  Set column to 19
+  [0x000000ea]  Set is_stmt to 0
+  [0x000000eb]  Special opcode 118: advance Address by 8 to 0xa3 and Line by 1 to 18
+  [0x000000ec]  Special opcode 145: advance Address by 10 to 0xad and Line by 0 to 18
+  [0x000000ed]  Set column to 5
+  [0x000000ef]  Special opcode 74: advance Address by 5 to 0xb2 and Line by -1 to 17
+  [0x000000f0]  Set is_stmt to 1
+  [0x000000f1]  Advance PC by constant 17 to 0xc3
+  [0x000000f2]  Special opcode 202: advance Address by 14 to 0xd1 and Line by 1 to 18
+  [0x000000f3]  Set column to 19
+  [0x000000f5]  Set is_stmt to 0
+  [0x000000f6]  Copy (view 1)
+  [0x000000f7]  Set column to 5
+  [0x000000f9]  Set is_stmt to 1
+  [0x000000fa]  Special opcode 76: advance Address by 5 to 0xd6 and Line by 1 to 19
+  [0x000000fb]  Special opcode 6: advance Address by 0 to 0xd6 and Line by 1 to 20 (view 1)
+  [0x000000fc]  Set column to 1
+  [0x000000fe]  Set is_stmt to 0
+  [0x000000ff]  Special opcode 6: advance Address by 0 to 0xd6 and Line by 1 to 21 (view 2)
+  [0x00000100]  Set column to 41
+  [0x00000102]  Set is_stmt to 1
+  [0x00000103]  Special opcode 147: advance Address by 10 to 0xe0 and Line by 2 to 23
+  [0x00000104]  Set column to 5
+  [0x00000106]  Special opcode 6: advance Address by 0 to 0xe0 and Line by 1 to 24 (view 1)
+  [0x00000107]  Special opcode 6: advance Address by 0 to 0xe0 and Line by 1 to 25 (view 2)
+  [0x00000108]  Set column to 12
+  [0x0000010a]  Set is_stmt to 0
+  [0x0000010b]  Copy (view 3)
+  [0x0000010c]  Special opcode 117: advance Address by 8 to 0xe8 and Line by 0 to 25
+  [0x0000010d]  Set column to 1
+  [0x0000010f]  Special opcode 90: advance Address by 6 to 0xee and Line by 1 to 26
+  [0x00000110]  Set column to 35
+  [0x00000112]  Set is_stmt to 1
+  [0x00000113]  Special opcode 35: advance Address by 2 to 0xf0 and Line by 2 to 28
+  [0x00000114]  Set column to 37
+  [0x00000116]  Copy (view 1)
+  [0x00000117]  Set column to 71
+  [0x00000119]  Extended opcode 4: set Discriminator to 1
+  [0x0000011d]  Set is_stmt to 0
+  [0x0000011e]  Copy (view 2)
+  [0x0000011f]  Set column to 82
+  [0x00000121]  Special opcode 117: advance Address by 8 to 0xf8 and Line by 0 to 28
+  [0x00000122]  Set column to 64
+  [0x00000124]  Set is_stmt to 1
+  [0x00000125]  Special opcode 119: advance Address by 8 to 0x100 and Line by 2 to 30
+  [0x00000126]  Set column to 66
+  [0x00000128]  Copy (view 1)
+  [0x00000129]  Set column to 64
+  [0x0000012b]  Set is_stmt to 0
+  [0x0000012c]  Copy (view 2)
+  [0x0000012d]  Set column to 83
+  [0x0000012f]  Special opcode 47: advance Address by 3 to 0x103 and Line by 0 to 30
+  [0x00000130]  Extended opcode 4: set Discriminator to 1
+  [0x00000134]  Special opcode 75: advance Address by 5 to 0x108 and Line by 0 to 30
+  [0x00000135]  Extended opcode 4: set Discriminator to 2
+  [0x00000139]  Special opcode 229: advance Address by 16 to 0x118 and Line by 0 to 30
+  [0x0000013a]  Set column to 88
+  [0x0000013c]  Special opcode 131: advance Address by 9 to 0x121 and Line by 0 to 30
+  [0x0000013d]  Set column to 70
+  [0x0000013f]  Set is_stmt to 1
+  [0x00000140]  Special opcode 217: advance Address by 15 to 0x130 and Line by 2 to 32
+  [0x00000141]  Set column to 5
+  [0x00000143]  Special opcode 6: advance Address by 0 to 0x130 and Line by 1 to 33 (view 1)
+  [0x00000144]  Set column to 70
+  [0x00000146]  Set is_stmt to 0
+  [0x00000147]  Special opcode 4: advance Address by 0 to 0x130 and Line by -1 to 32 (view 2)
+  [0x00000148]  Set column to 47
+  [0x0000014a]  Special opcode 77: advance Address by 5 to 0x135 and Line by 2 to 34
+  [0x0000014b]  Set column to 70
+  [0x0000014d]  Special opcode 45: advance Address by 3 to 0x138 and Line by -2 to 32
+  [0x0000014e]  Set column to 10
+  [0x00000150]  Special opcode 34: advance Address by 2 to 0x13a and Line by 1 to 33
+  [0x00000151]  Set column to 5
+  [0x00000153]  Set is_stmt to 1
+  [0x00000154]  Special opcode 48: advance Address by 3 to 0x13d and Line by 1 to 34
+  [0x00000155]  Set column to 26
+  [0x00000157]  Set is_stmt to 0
+  [0x00000158]  Copy (view 1)
+  [0x00000159]  Set column to 40
+  [0x0000015b]  Special opcode 47: advance Address by 3 to 0x140 and Line by 0 to 34
+  [0x0000015c]  Set column to 47
+  [0x0000015e]  Special opcode 61: advance Address by 4 to 0x144 and Line by 0 to 34
+  [0x0000015f]  Set column to 26
+  [0x00000161]  Special opcode 61: advance Address by 4 to 0x148 and Line by 0 to 34
+  [0x00000162]  Set column to 40
+  [0x00000164]  Special opcode 47: advance Address by 3 to 0x14b and Line by 0 to 34
+  [0x00000165]  Set column to 47
+  [0x00000167]  Special opcode 47: advance Address by 3 to 0x14e and Line by 0 to 34
+  [0x00000168]  Set column to 45
+  [0x0000016a]  Extended opcode 4: set Discriminator to 1
+  [0x0000016e]  Special opcode 33: advance Address by 2 to 0x150 and Line by 0 to 34
+  [0x0000016f]  Set column to 1
+  [0x00000171]  Special opcode 132: advance Address by 9 to 0x159 and Line by 1 to 35
+  [0x00000172]  Special opcode 61: advance Address by 4 to 0x15d and Line by 0 to 35
+  [0x00000173]  Set column to 53
+  [0x00000175]  Set is_stmt to 1
+  [0x00000176]  Special opcode 49: advance Address by 3 to 0x160 and Line by 2 to 37
+  [0x00000177]  Set column to 5
+  [0x00000179]  Special opcode 6: advance Address by 0 to 0x160 and Line by 1 to 38 (view 1)
+  [0x0000017a]  Set column to 53
+  [0x0000017c]  Set is_stmt to 0
+  [0x0000017d]  Special opcode 4: advance Address by 0 to 0x160 and Line by -1 to 37 (view 2)
+  [0x0000017e]  Special opcode 19: advance Address by 1 to 0x161 and Line by 0 to 37
+  [0x0000017f]  Set column to 5
+  [0x00000181]  Special opcode 48: advance Address by 3 to 0x164 and Line by 1 to 38
+  [0x00000182]  Set is_stmt to 1
+  [0x00000183]  Special opcode 34: advance Address by 2 to 0x166 and Line by 1 to 39
+  [0x00000184]  Set column to 1
+  [0x00000186]  Set is_stmt to 0
+  [0x00000187]  Special opcode 6: advance Address by 0 to 0x166 and Line by 1 to 40 (view 1)
+  [0x00000188]  Special opcode 61: advance Address by 4 to 0x16a and Line by 0 to 40
+  [0x00000189]  Set column to 76
+  [0x0000018b]  Set is_stmt to 1
+  [0x0000018c]  Special opcode 91: advance Address by 6 to 0x170 and Line by 2 to 42
+  [0x0000018d]  Set column to 5
+  [0x0000018f]  Special opcode 6: advance Address by 0 to 0x170 and Line by 1 to 43 (view 1)
+  [0x00000190]  Set column to 49
+  [0x00000192]  Extended opcode 4: set Discriminator to 4
+  [0x00000196]  Set is_stmt to 0
+  [0x00000197]  Copy (view 2)
+  [0x00000198]  Special opcode 33: advance Address by 2 to 0x172 and Line by 0 to 43
+  [0x00000199]  Set column to 29
+  [0x0000019b]  Extended opcode 4: set Discriminator to 1
+  [0x0000019f]  Special opcode 75: advance Address by 5 to 0x177 and Line by 0 to 43
+  [0x000001a0]  Set column to 49
+  [0x000001a2]  Extended opcode 4: set Discriminator to 4
+  [0x000001a6]  Special opcode 47: advance Address by 3 to 0x17a and Line by 0 to 43
+  [0x000001a7]  Set column to 1
+  [0x000001a9]  Special opcode 230: advance Address by 16 to 0x18a and Line by 1 to 44
+  [0x000001aa]  Advance PC by 1 to 0x18b
+  [0x000001ac]  Extended opcode 1: End of Sequence
+
+

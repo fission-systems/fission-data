@@ -1,6 +1,5 @@
 //! Derives each fact's `verification` and `analysis_use` from hash-bound human
-//! reviews and from conflicts between facts; a port of
-//! `tools/semantic_policy.py`. See `docs/SEMANTIC_MODEL.md`.
+//! reviews and from conflicts between facts. See `docs/SEMANTIC_MODEL.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -245,6 +244,38 @@ fn conflicting_ids(facts: &[Value]) -> Result<BTreeSet<Key>> {
     Ok(conflicting)
 }
 
+/// Whether verification over the scope `outer` covers a claim made for `inner`.
+fn scope_covers(outer: &Value, inner: &Value) -> Result<bool> {
+    if outer.is_none() {
+        return Ok(false);
+    }
+    if !key_set(inner.at("platforms")?)?.is_subset(&key_set(outer.at("platforms")?)?) {
+        return Ok(false);
+    }
+    if key_set(outer.at("build_conditions")?)? != key_set(inner.at("build_conditions")?)? {
+        return Ok(false);
+    }
+    // A verification scope does not record which condition was exercised, so
+    // only verification over all inputs can cover a claim.
+    Ok(outer.at("inputs")?.as_str().ok() == Some("all"))
+}
+
+/// What an analysis may do with a fact that carries its `verification`.
+pub fn analysis_use(fact: &Value, resolved: bool) -> Result<&'static str> {
+    let verification = fact.at("verification")?;
+    let status = verification.at("status")?.as_str()?;
+    if !resolved || fact.at("certainty")?.as_str()? == "unknown" {
+        return Ok("blocked");
+    }
+    Ok(match status {
+        "reviewed" => "hint",
+        "tested" | "proven" if scope_covers(verification.at("scope")?, fact.at("scope")?)? => {
+            "scoped"
+        }
+        _ => "blocked",
+    })
+}
+
 /// Reviews that no longer apply, or ask for a change.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Counters {
@@ -307,12 +338,11 @@ pub fn derive_verification(
         let entries = decisions.get(&key).map(Vec::as_slice).unwrap_or_default();
         let has = |wanted: &str| entries.iter().any(|(decision, _)| decision == wanted);
         let unverified = || verification("unverified", "none", Value::None, Vec::new());
-        let (result, reviewed) = if conflicting.contains(&key) || has("reject") {
-            let result = verification("conflicting", "none", Value::None, Vec::new());
-            (result, false)
+        let result = if conflicting.contains(&key) || has("reject") {
+            verification("conflicting", "none", Value::None, Vec::new())
         } else if has("needs_change") {
             // An open change request on the current claim withholds promotion.
-            (unverified(), false)
+            unverified()
         } else if has("approve") {
             let approvals = entries
                 .iter()
@@ -321,18 +351,15 @@ pub fn derive_verification(
                 .collect();
             let ids = crate::value::sorted(distinct(approvals)?.into_values().collect())?;
             let scope = fact.at("scope")?.clone();
-            (verification("reviewed", "source_review", scope, ids), true)
+            verification("reviewed", "source_review", scope, ids)
         } else {
-            (unverified(), false)
+            unverified()
         };
+        fact.as_map_mut()?.insert("verification".to_owned(), result);
         // `tested` and `proven` are never derived, so nothing is ever `scoped`.
-        let usable = reviewed && resolved && fact.at("certainty")?.as_str()? != "unknown";
-        let map = fact.as_map_mut()?;
-        map.insert("verification".to_owned(), result);
-        map.insert(
-            "analysis_use".to_owned(),
-            Value::str(if usable { "hint" } else { "blocked" }),
-        );
+        let usage = analysis_use(fact, resolved)?;
+        fact.as_map_mut()?
+            .insert("analysis_use".to_owned(), Value::str(usage));
     }
     Ok(counters)
 }

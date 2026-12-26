@@ -197,10 +197,10 @@
             ]
           },
           "value": {
-            "description": "Typed per predicate; enforced by tools/semanticdb.py check_fact."
+            "description": "Typed per predicate; enforced by check_fact in rust/fission-data/src/semantic.rs."
           },
           "condition": {
-            "description": "Declarative condition (docs/SEMANTIC_MODEL.md); enforced by tools/semanticdb.py."
+            "description": "Declarative condition (docs/SEMANTIC_MODEL.md); enforced by rust/fission-data/src/semantic.rs."
           },
           "condition_tag": {
             "type": "string",

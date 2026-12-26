@@ -1,10 +1,10 @@
 # SemanticDB model (normative)
 
 This document is the normative definition of SemanticDB records, facts and the
-consumer policy. The implementation is `tools/semanticdb.py` (vocabulary,
-identifiers, hashing) and `tools/semantic_policy.py` (verification and
-conflicts); the JSON Schemas in `schemas/semantic*.schema.json` describe the
-same shapes. Dataset layout, build and distribution are in
+consumer policy. The implementation is in `rust/fission-data`:
+`src/semantic.rs` (vocabulary, identifiers, hashing) and `src/policy.rs`
+(verification and conflicts); the JSON Schemas in
+`schemas/semantic*.schema.json` describe the same shapes. Dataset layout, build and distribution are in
 [`SEMANTICDB.md`](SEMANTICDB.md).
 
 ## Responsibility
@@ -241,7 +241,7 @@ as unknown. With SemanticDB disabled, analysis must behave as before.
 
 Extending any closed vocabulary (predicates, categories, resources, build
 conditions, named constants) requires a pull request that updates
-`tools/semanticdb.py`, the schemas and this document together.
+`rust/fission-data/src/semantic.rs`, the schemas and this document together.
 
 ## Statistics
 

@@ -1,0 +1,395 @@
+//! Synthetic ELF64 objects, source archives and a toolchain that runs nothing.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::fs;
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+
+use fission_data::container::{Invocation, Toolchain};
+use fission_data::error::{Error, Result};
+use fission_data::fpk::sha256_hex;
+use fission_data::value::Value;
+
+const SHT_PROGBITS: u32 = 1;
+const SHT_SYMTAB: u32 = 2;
+const SHT_STRTAB: u32 = 3;
+const SHT_RELA: u32 = 4;
+
+/// `(name, type, binding, section index, value, size)`.
+pub type Sym<'a> = (&'a str, u8, u8, u16, u64, u64);
+/// `(offset, type, symbol name, addend)`.
+pub type Rela<'a> = (u64, u32, &'a str, i64);
+
+/// A relocatable object as the extractor's cases need it. With a
+/// `.text` section it is section 1.
+pub struct Elf<'a> {
+    pub text: &'a [u8],
+    pub symbols: &'a [Sym<'a>],
+    pub relocations: &'a [Rela<'a>],
+    pub machine: u16,
+    pub symtab: bool,
+    pub text_section: bool,
+    pub class: u8,
+    pub data: u8,
+}
+
+impl Default for Elf<'_> {
+    fn default() -> Self {
+        Self {
+            text: b"",
+            symbols: &[],
+            relocations: &[],
+            machine: 62,
+            symtab: true,
+            text_section: true,
+            class: 2,
+            data: 1,
+        }
+    }
+}
+
+fn pad(body: &mut Vec<u8>, alignment: usize) {
+    while body.len() % alignment != 0 {
+        body.push(0);
+    }
+}
+
+fn add_string(table: &mut Vec<u8>, text: &str) -> u32 {
+    let offset = u32::try_from(table.len()).unwrap();
+    table.extend(text.as_bytes());
+    table.push(0);
+    offset
+}
+
+impl Elf<'_> {
+    pub fn build(&self) -> Vec<u8> {
+        let relocations = if self.symtab { self.relocations } else { &[] };
+        let mut names = vec![".text", ".strtab", ".symtab", ".shstrtab"];
+        if !relocations.is_empty() {
+            names.insert(3, ".rela.text");
+        }
+        names.retain(|name| {
+            (self.symtab || *name != ".symtab") && (self.text_section || *name != ".text")
+        });
+        let index_of: HashMap<&str, u32> = names.iter().copied().zip(1..).collect();
+
+        let mut strtab = vec![0];
+        let mut name_offsets: HashMap<&str, u32> = HashMap::new();
+        for (name, ..) in self.symbols {
+            name_offsets
+                .entry(name)
+                .or_insert_with(|| add_string(&mut strtab, name));
+        }
+        let symbol_indices: HashMap<&str, u64> = self
+            .symbols
+            .iter()
+            .map(|symbol| symbol.0)
+            .zip(1..)
+            .collect();
+        let mut symtab = vec![0; 24];
+        for &(name, kind, binding, section, value, size) in self.symbols {
+            symtab.extend(name_offsets[name].to_le_bytes());
+            symtab.extend([(binding << 4) | kind, 0]);
+            symtab.extend(section.to_le_bytes());
+            symtab.extend(value.to_le_bytes());
+            symtab.extend(size.to_le_bytes());
+        }
+        let mut rela = Vec::new();
+        for &(offset, kind, symbol, addend) in relocations {
+            rela.extend(offset.to_le_bytes());
+            rela.extend(((symbol_indices[symbol] << 32) | u64::from(kind)).to_le_bytes());
+            rela.extend(addend.to_le_bytes());
+        }
+
+        let mut shstrtab = vec![0];
+        let section_names: HashMap<&str, u32> = names
+            .iter()
+            .map(|name| (*name, add_string(&mut shstrtab, name)))
+            .collect();
+
+        let mut body = vec![0; 64];
+        body[..4].copy_from_slice(b"\x7fELF");
+        body[4] = self.class;
+        body[5] = self.data;
+        body[6] = 1;
+
+        // name, type, flags, offset, size, link, info, alignment, entry size
+        let mut headers = vec![[0_u64; 9]];
+        for &name in &names {
+            let (content, kind, flags, alignment): (&[u8], u32, u64, usize) = match name {
+                ".text" => (self.text, SHT_PROGBITS, 0x6, 16),
+                ".strtab" if self.symtab => (&strtab, SHT_STRTAB, 0, 1),
+                ".symtab" => (&symtab, SHT_SYMTAB, 0, 8),
+                ".rela.text" => (&rela, SHT_RELA, 0x40, 8),
+                ".shstrtab" => (&shstrtab, SHT_STRTAB, 0, 1),
+                _ => (b"", SHT_STRTAB, 0, 1),
+            };
+            pad(&mut body, alignment);
+            let (link, info, entry) = match name {
+                ".symtab" => (index_of[".strtab"], 1, 24),
+                ".rela.text" => (
+                    index_of[".symtab"],
+                    index_of.get(".text").copied().unwrap_or(0),
+                    24,
+                ),
+                _ => (0, 0, 0),
+            };
+            headers.push([
+                u64::from(section_names[name]),
+                u64::from(kind),
+                flags,
+                body.len() as u64,
+                content.len() as u64,
+                u64::from(link),
+                u64::from(info),
+                alignment as u64,
+                entry,
+            ]);
+            body.extend(content);
+        }
+        pad(&mut body, 8);
+        let table = body.len() as u64;
+        for [name, kind, flags, offset, size, link, info, alignment, entry] in &headers {
+            body.extend((*name as u32).to_le_bytes());
+            body.extend((*kind as u32).to_le_bytes());
+            body.extend(flags.to_le_bytes());
+            body.extend(0_u64.to_le_bytes()); // address
+            body.extend(offset.to_le_bytes());
+            body.extend(size.to_le_bytes());
+            body.extend((*link as u32).to_le_bytes());
+            body.extend((*info as u32).to_le_bytes());
+            body.extend(alignment.to_le_bytes());
+            body.extend(entry.to_le_bytes());
+        }
+
+        body[16..18].copy_from_slice(&1_u16.to_le_bytes()); // ET_REL
+        body[18..20].copy_from_slice(&self.machine.to_le_bytes());
+        body[20..24].copy_from_slice(&1_u32.to_le_bytes());
+        body[40..48].copy_from_slice(&table.to_le_bytes());
+        body[52..54].copy_from_slice(&64_u16.to_le_bytes());
+        body[58..60].copy_from_slice(&64_u16.to_le_bytes());
+        body[60..62].copy_from_slice(&(headers.len() as u16).to_le_bytes());
+        body[62..64].copy_from_slice(&(index_of[".shstrtab"] as u16).to_le_bytes());
+        body
+    }
+}
+
+/// One entry of a source archive.
+pub enum Entry<'a> {
+    Directory(&'a str),
+    File(&'a str, &'a [u8]),
+    Symlink(&'a str, &'a str),
+    HardLink(&'a str, &'a str),
+}
+
+/// A gzip-compressed tar archive with the names exactly as given, which the
+/// `tar` crate would otherwise refuse when they are unsafe.
+pub fn archive(entries: &[Entry<'_>]) -> Vec<u8> {
+    let encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    let mut builder = tar::Builder::new(encoder);
+    for entry in entries {
+        let (kind, name, content, target): (_, _, &[u8], _) = match *entry {
+            Entry::Directory(name) => (tar::EntryType::Directory, name, b"", ""),
+            Entry::File(name, content) => (tar::EntryType::Regular, name, content, ""),
+            Entry::Symlink(name, target) => (tar::EntryType::Symlink, name, b"", target),
+            Entry::HardLink(name, target) => (tar::EntryType::Link, name, b"", target),
+        };
+        let mut header = tar::Header::new_gnu();
+        header.set_entry_type(kind);
+        header.as_old_mut().name[..name.len()].copy_from_slice(name.as_bytes());
+        header.as_old_mut().linkname[..target.len()].copy_from_slice(target.as_bytes());
+        header.set_mode(0o755);
+        header.set_size(content.len() as u64);
+        header.set_cksum();
+        builder.append(&header, content).unwrap();
+    }
+    let mut data = builder.into_inner().unwrap().finish().unwrap();
+    data.flush().unwrap();
+    data
+}
+
+/// The source record of `catalog/sources.toml` that pins `data`.
+pub fn source(data: &[u8]) -> Value {
+    Value::table([
+        ("id", Value::str("pkg-1.0")),
+        (
+            "archive_url",
+            Value::str("https://example.invalid/releases/pkg-1.0.tar.gz"),
+        ),
+        ("archive_sha256", Value::Str(sha256_hex(data))),
+        ("archive_bytes", Value::Int(data.len() as i128)),
+        ("archive_root", Value::str("pkg-1.0")),
+    ])
+}
+
+/// A `[[function_build]]` of that source.
+pub fn spec() -> Value {
+    Value::table([
+        (
+            "id",
+            Value::str("functions/pkg/1.0/linux-x86_64-gcc-13.3.0/O2"),
+        ),
+        ("source", Value::str("pkg-1.0")),
+        ("library", Value::str("pkg")),
+        ("library_version", Value::str("1.0")),
+        ("platform", Value::str("linux-x86_64")),
+        ("compiler", Value::str("gcc")),
+        ("compiler_version", Value::str("13.3.0")),
+        ("optimization", Value::str("O2")),
+        (
+            "flags",
+            Value::List(["-g", "-O2", "-fno-ident"].map(Value::str).to_vec()),
+        ),
+    ])
+}
+
+/// A directory of inputs holding the archive of [`source`].
+pub fn inputs(data: &[u8]) -> tempfile::TempDir {
+    let directory = tempfile::tempdir().unwrap();
+    fs::write(directory.path().join("pkg-1.0.tar.gz"), data).unwrap();
+    directory
+}
+
+/// One command that was run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Call {
+    pub cwd: String,
+    pub command: Vec<String>,
+    pub env: Vec<(String, String)>,
+}
+
+/// A toolchain that records its commands and imitates their effects in the
+/// mounted build directory.
+pub struct Fake {
+    /// The members of `libz.a` with their contents.
+    pub objects: Vec<(String, Vec<u8>)>,
+    pub version_line: String,
+    /// The program that fails, if one does.
+    pub failing: Option<String>,
+    /// Outputs of `addr2line` by object name.
+    pub lines: HashMap<String, String>,
+    /// Outputs of `readelf --debug-dump=<kind>` by object name and kind.
+    pub dumps: HashMap<(String, &'static str), String>,
+    /// Empty files that unpacking the archive leaves in the source tree.
+    pub files: Vec<String>,
+    pub calls: RefCell<Vec<Call>>,
+    build_directory: RefCell<Option<PathBuf>>,
+}
+
+impl Fake {
+    pub fn new(objects: &[(&str, Vec<u8>)]) -> Self {
+        Self {
+            objects: objects
+                .iter()
+                .map(|(name, data)| ((*name).to_owned(), data.clone()))
+                .collect(),
+            version_line: "gcc (GCC) 13.3.0".to_owned(),
+            failing: None,
+            lines: HashMap::new(),
+            dumps: HashMap::new(),
+            files: Vec::new(),
+            calls: RefCell::default(),
+            build_directory: RefCell::default(),
+        }
+    }
+
+    pub fn programs(&self) -> Vec<String> {
+        self.calls
+            .borrow()
+            .iter()
+            .map(|call| call.command[0].clone())
+            .collect()
+    }
+
+    fn source_directory(&self) -> PathBuf {
+        let build = self.build_directory.borrow();
+        build.as_ref().expect("unpacked first").join("pkg-1.0")
+    }
+}
+
+impl Toolchain for Fake {
+    fn image(&self) -> &str {
+        "example.invalid/gcc@sha256:0000"
+    }
+
+    fn platform(&self) -> &str {
+        "linux/amd64"
+    }
+
+    fn run(&self, invocation: &Invocation<'_>) -> Result<String> {
+        let command: Vec<String> = invocation.command.iter().map(|&a| a.to_owned()).collect();
+        self.calls.borrow_mut().push(Call {
+            cwd: invocation.cwd.to_owned(),
+            command: command.clone(),
+            env: invocation
+                .env
+                .iter()
+                .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
+                .collect(),
+        });
+        if matches!(command[0].as_str(), "addr2line" | "readelf") {
+            // Extraction only reads the source tree.
+            let [tree] = invocation.mounts else {
+                panic!("one mount for addr2line: {:?}", invocation.mounts);
+            };
+            assert_eq!(tree.container, "/tmp/functiondb-build/pkg-1.0");
+            assert!(tree.read_only);
+            assert!(tree.host.is_dir());
+        } else {
+            let build = invocation
+                .mounts
+                .iter()
+                .find(|mount| mount.container == "/tmp/functiondb-build")
+                .expect("the build directory is mounted");
+            *self.build_directory.borrow_mut() = Some(build.host.to_path_buf());
+        }
+        if self.failing.as_deref() == Some(command[0].as_str()) {
+            return Err(Error::value(format!("{} failed", command[0])));
+        }
+        Ok(match command[0].as_str() {
+            "tar" => {
+                fs::create_dir_all(self.source_directory()).unwrap();
+                for name in &self.files {
+                    fs::write(self.source_directory().join(name), b"").unwrap();
+                }
+                String::new()
+            }
+            "gcc" => format!("{}\nCopyright (C) 2023\n", self.version_line),
+            "./configure" => String::new(),
+            "make" => {
+                for (name, data) in &self.objects {
+                    fs::write(self.source_directory().join(name), data).unwrap();
+                }
+                String::new()
+            }
+            "ar" => self
+                .objects
+                .iter()
+                .map(|(name, _)| format!("{name}\n"))
+                .collect(),
+            "readelf" => {
+                let object = Path::new(&command[2])
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap();
+                let kind = command[1].strip_prefix("--debug-dump=").unwrap();
+                let found = self
+                    .dumps
+                    .iter()
+                    .find(|((name, wanted), _)| name == object && *wanted == kind);
+                found.expect("a dump for the object").1.clone()
+            }
+            "addr2line" => {
+                let object = Path::new(&command[3])
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap();
+                self.lines[object].clone()
+            }
+            other => panic!("unexpected command {other}"),
+        })
+    }
+}

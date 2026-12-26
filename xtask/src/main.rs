@@ -1,13 +1,21 @@
 //! Repository automation, run as `cargo xtask <command>`.
 
+mod bench;
+mod http;
+
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
+use fission_data::compilerdb::{dataset, probe};
+use fission_data::container::{Docker, Toolchain};
 use fission_data::error::Result;
-use fission_data::kb::{generation, scale, zlib};
-use fission_data::{validate, Options};
+use fission_data::kb::{capture, generation, scale, zlib};
+use fission_data::measure;
+use fission_data::semantic_commands::{self, Citation, Line, ReviewRequest};
+use fission_data::sources::{self, fetch_sources};
+use fission_data::{catalog, compile, functiondb, typedb, validate, Options};
 
 mod names_eval;
 
@@ -22,6 +30,12 @@ struct Cli {
 enum Command {
     /// Validate fission-data catalogs, native datasets and FPK tables.
     Validate(ValidateArgs),
+    /// Fetch and verify the pinned source archives of catalog/sources.toml.
+    FetchSources(FetchSourcesArgs),
+    /// Regenerate catalog/functions.toml, types.toml and semantics.toml.
+    GenerateCatalog(GenerateCatalogArgs),
+    /// Build the SemanticDB datasets, cite their sources, request reviews.
+    Semantics(SemanticsArgs),
     /// Build the FKB dataset of one zlib optimization level.
     BuildZlib(BuildZlibArgs),
     /// Assemble the zlib datasets into one generation.
@@ -31,6 +45,159 @@ enum Command {
     /// Measure what a names-only image of musl names in stripped static
     /// programs (needs Docker).
     NamesEval(NamesEvalArgs),
+    /// Measure the knowledge base read path and compare it with a baseline.
+    Bench(bench::BenchArgs),
+    /// Compile the pinned libraries in the toolchain container and print the
+    /// digest of every object.
+    CompileNative(CompileNativeArgs),
+    /// Build the FunctionDB datasets: compile in the toolchain container and
+    /// extract from the objects.
+    BuildFunctiondb(BuildNativeArgs),
+    /// Build the TypeDB datasets: compile in the toolchain container and read
+    /// the DWARF of the objects. The FunctionDB datasets must be built first.
+    BuildTypedb(BuildNativeArgs),
+    /// Capture the fixtures under fixtures/phase1/ from pinned zlib in the
+    /// toolchain container.
+    CapturePhase1(CapturePhase1Args),
+    /// Print the pins of catalog/sources.toml that a workflow reads, one
+    /// `name=value` line each.
+    Pins(PinsArgs),
+    /// Measure identification by bytes over x86-64 static libraries.
+    #[command(subcommand)]
+    Measure(MeasureCommand),
+    /// Probe the pinned toolchains and build the CompilerDB dataset.
+    #[command(subcommand)]
+    Compilerdb(CompilerdbCommand),
+}
+
+#[derive(clap::Args)]
+struct CapturePhase1Args {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Pinned upstream inputs (cargo xtask fetch-sources --dest).
+    #[arg(long, value_name = "DIR")]
+    inputs: PathBuf,
+    /// Base directory of the fixtures written [default: the repository root].
+    #[arg(long, value_name = "DIR")]
+    out_root: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct PinsArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+enum MeasureCommand {
+    /// Report the relocation masks and lookup hashes of growing subsets of
+    /// the archives, as JSON.
+    RelocationMasks(RelocationMasksArgs),
+    /// Count functions of other libraries that the implementations of a
+    /// knowledge base match by bytes, under limits on identifying code.
+    IdentificationCollisions(IdentificationCollisionsArgs),
+}
+
+#[derive(clap::Args)]
+struct RelocationMasksArgs {
+    /// Searched for *.a files.
+    #[arg(long, value_name = "DIR")]
+    directory: PathBuf,
+    /// Order in which the archives are added.
+    #[arg(long, default_value_t = 1, allow_negative_numbers = true)]
+    seed: i64,
+    /// Corpus sizes to report, besides the whole corpus.
+    #[arg(
+        long,
+        value_name = "N",
+        num_args = 0..,
+        default_values_t = [10_000, 20_000, 50_000, 100_000, 200_000],
+        allow_negative_numbers = true,
+    )]
+    steps: Vec<i64>,
+}
+
+#[derive(clap::Args)]
+struct IdentificationCollisionsArgs {
+    /// Directory of a generation, with generation-entities.jsonl.
+    #[arg(long, value_name = "DIR")]
+    generation: PathBuf,
+    /// Searched for *.a files; may be repeated. They must hold none of the
+    /// knowledge base's own libraries.
+    #[arg(long, value_name = "DIR", required = true)]
+    archives: Vec<PathBuf>,
+    /// File name of an archive to skip; may be repeated.
+    #[arg(long, value_name = "NAME")]
+    exclude: Vec<String>,
+}
+
+#[derive(Subcommand)]
+enum CompilerdbCommand {
+    /// Measure pinned toolchains in their containers (needs Docker and, for
+    /// Clang, a download) and rebuild the dataset.
+    Probe(ProbeArgs),
+    /// Rebuild the dataset from the committed observations.
+    Build(CompilerdbBuildArgs),
+}
+
+#[derive(clap::Args)]
+struct ProbeArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Id of a pinned toolchain; may be repeated [default with --check: every
+    /// committed observation].
+    #[arg(long, value_name = "ID")]
+    toolchain: Vec<String>,
+    /// Container platform to probe.
+    #[arg(
+        long,
+        default_value = "linux/amd64",
+        value_parser = PossibleValuesParser::new(["linux/amd64", "linux/arm64"]),
+    )]
+    platform: String,
+    /// Compare with the committed observations without writing anything.
+    #[arg(long)]
+    check: bool,
+}
+
+#[derive(clap::Args)]
+struct CompilerdbBuildArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Output directory [default: the committed dataset].
+    #[arg(long, value_name = "DIR")]
+    out_root: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct BuildNativeArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Pinned upstream inputs (cargo xtask fetch-sources --dest).
+    #[arg(long, value_name = "DIR")]
+    inputs: PathBuf,
+    /// Base directory of the generated files [default: the repository root].
+    #[arg(long, value_name = "DIR")]
+    out_root: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct CompileNativeArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Pinned upstream inputs (cargo xtask fetch-sources --dest).
+    #[arg(long, value_name = "DIR")]
+    inputs: PathBuf,
+    /// Output directory; each build gets a new directory below it, named
+    /// after its id.
+    #[arg(long, value_name = "DIR")]
+    out: PathBuf,
 }
 
 #[derive(clap::Args)]
@@ -39,11 +206,88 @@ struct ValidateArgs {
     #[arg(long, value_name = "DIR")]
     root: Option<PathBuf>,
     /// Enforce the redistribution policy for release artifacts: verified
-    /// provenance, resolved licenses and their full text in NOTICE.
+    /// provenance, resolved licenses and their full text in NOTICE, pinned
+    /// sources only and nothing of FreshBench.
     #[arg(long)]
     release: bool,
-    /// Pinned upstream inputs (tools/fetch_sources.py --dest); enables the
+    /// Pinned upstream inputs (cargo xtask fetch-sources --dest); enables the
     /// SemanticDB citation and public-API checks.
+    #[arg(long, value_name = "DIR")]
+    inputs: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct FetchSourcesArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Directory for the fetched source archives (created if needed).
+    #[arg(long, value_name = "DIR")]
+    dest: PathBuf,
+    /// Directory for the downloaded archives [default: DEST/.cache].
+    #[arg(long, value_name = "DIR")]
+    archive_cache: Option<PathBuf>,
+    /// Fetch only sources of this kind (repeatable), e.g. source-archive.
+    #[arg(long, value_name = "KIND")]
+    source_kind: Vec<String>,
+}
+
+#[derive(clap::Args)]
+struct GenerateCatalogArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct SemanticsArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR", global = true)]
+    root: Option<PathBuf>,
+    #[command(subcommand)]
+    command: SemanticsCommand,
+}
+
+#[derive(Subcommand)]
+enum SemanticsCommand {
+    /// Write the files of every [[semantic_build]] dataset.
+    Build,
+    /// Print an evidence entry for a line range of a pinned source.
+    Cite(CiteArgs),
+    /// Write docs/reviews/semanticdb-<library>-<version>-<round>.md.
+    ReviewRequest(ReviewRequestArgs),
+}
+
+#[derive(clap::Args)]
+struct CiteArgs {
+    /// Pinned upstream inputs (cargo xtask fetch-sources --dest).
+    #[arg(long, value_name = "DIR")]
+    inputs: PathBuf,
+    /// Id of the source in catalog/sources.toml.
+    #[arg(long, value_name = "ID")]
+    source: String,
+    /// The lines are documentation rather than source code.
+    #[arg(long)]
+    documentation: bool,
+    /// File in the source archive, relative to its root directory.
+    file: String,
+    /// First line, counted from 1.
+    #[arg(allow_negative_numbers = true)]
+    start: i64,
+    /// Last line.
+    #[arg(allow_negative_numbers = true)]
+    end: i64,
+}
+
+#[derive(clap::Args)]
+struct ReviewRequestArgs {
+    /// Functions to review, separated by commas.
+    #[arg(long, value_name = "NAMES")]
+    functions: String,
+    /// Name of the review round, part of the file name.
+    #[arg(long, value_name = "NAME")]
+    round: String,
+    /// Pinned upstream inputs; also prints the cited lines.
     #[arg(long, value_name = "DIR")]
     inputs: Option<PathBuf>,
 }
@@ -75,7 +319,7 @@ struct BuildGenerationArgs {
     #[arg(long, value_name = "DIR")]
     version_root: Option<PathBuf>,
     /// Id of the generation.
-    #[arg(long, default_value = "phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0")]
+    #[arg(long, default_value = zlib::GENERATION_ID)]
     generation_id: String,
 }
 
@@ -148,6 +392,59 @@ fn repository(root: Option<PathBuf>) -> PathBuf {
     resolve(&root.unwrap_or(built_from))
 }
 
+fn run_fetch_sources(args: FetchSourcesArgs) -> Result<()> {
+    let root = repository(args.root);
+    let dest = resolve(&args.dest);
+    let cache = args.archive_cache.as_deref().map(resolve);
+    let request = sources::Request {
+        root: &root,
+        dest: &dest,
+        cache: cache.as_deref(),
+        kinds: &args.source_kind,
+    };
+    fetch_sources(&request, &mut http::Http::new(), &mut |line| {
+        println!("{line}");
+    })
+}
+
+fn run_generate_catalog(args: GenerateCatalogArgs) -> Result<()> {
+    let root = repository(args.root);
+    catalog::generate(&root, &mut |line| println!("{line}"))
+}
+
+/// Runs a SemanticDB command; `false` when it printed errors of its own.
+fn run_semantics(args: SemanticsArgs) -> Result<bool> {
+    let root = repository(args.root);
+    let report = &mut |line| match line {
+        Line::Out(text) => println!("{text}"),
+        Line::Err(text) => eprintln!("{text}"),
+    };
+    match args.command {
+        SemanticsCommand::Build => semantic_commands::build(&root, report),
+        SemanticsCommand::Cite(cite) => {
+            let inputs = resolve(&cite.inputs);
+            let citation = Citation {
+                inputs: &inputs,
+                source: &cite.source,
+                file: &cite.file,
+                start: cite.start.into(),
+                end: cite.end.into(),
+                documentation: cite.documentation,
+            };
+            semantic_commands::cite(&root, &citation, report).map(|()| true)
+        }
+        SemanticsCommand::ReviewRequest(request) => {
+            let inputs = request.inputs.as_deref().map(resolve);
+            let request = ReviewRequest {
+                functions: &request.functions,
+                round: &request.round,
+                inputs: inputs.as_deref(),
+            };
+            semantic_commands::review_request(&root, &request, report)
+        }
+    }
+}
+
 fn run_build_zlib(args: BuildZlibArgs) -> Result<()> {
     let root = repository(args.root);
     let out_root = args
@@ -206,6 +503,132 @@ fn run_names_eval(args: NamesEvalArgs) -> Result<()> {
     names_eval::run(&root, &options)
 }
 
+fn run_compile_native(args: CompileNativeArgs) -> Result<()> {
+    let root = repository(args.root);
+    let inputs = resolve(&args.inputs);
+    let plan = compile::plan(&root)?;
+    if plan.builds.is_empty() {
+        println!("no [[function_build]] entries in catalog/sources.toml");
+        return Ok(());
+    }
+    let tools = Docker {
+        image: plan.image,
+        platform: plan.platform,
+    };
+    for (spec, source) in &plan.builds {
+        let id = compile::build_id(spec)?;
+        let compiled = compile::compile(spec, source, &inputs, &args.out.join(id), &tools)?;
+        for object in &compiled.objects {
+            println!("{}  {id}/{}", object.sha256, object.name);
+        }
+    }
+    Ok(())
+}
+
+/// The stage of a native dataset, [`functiondb::build`] or [`typedb::build`].
+type NativeBuild =
+    fn(&Path, &compile::Plan, &Path, &Path, &dyn Toolchain, &mut dyn FnMut(&str)) -> Result<()>;
+
+fn run_build_native(
+    args: BuildNativeArgs,
+    plan: fn(&Path) -> Result<compile::Plan>,
+    build: NativeBuild,
+) -> Result<()> {
+    let root = repository(args.root);
+    let out_root = args
+        .out_root
+        .as_deref()
+        .map_or_else(|| root.clone(), resolve);
+    let plan = plan(&root)?;
+    let tools = Docker {
+        image: plan.image.clone(),
+        platform: plan.platform.clone(),
+    };
+    build(
+        &root,
+        &plan,
+        &resolve(&args.inputs),
+        &out_root,
+        &tools,
+        &mut |line| println!("{line}"),
+    )
+}
+
+fn run_capture_phase1(args: CapturePhase1Args) -> Result<()> {
+    let root = repository(args.root);
+    let out_root = args
+        .out_root
+        .as_deref()
+        .map_or_else(|| root.clone(), resolve);
+    let plan = compile::plan(&root)?;
+    let tools = Docker {
+        image: plan.image,
+        platform: plan.platform,
+    };
+    capture::capture_phase1(
+        &root,
+        &resolve(&args.inputs),
+        &out_root,
+        &tools,
+        &mut |line| println!("{line}"),
+    )
+}
+
+fn run_pins(args: PinsArgs) -> Result<()> {
+    for line in sources::pins(&repository(args.root))? {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+fn run_bench(args: &bench::BenchArgs) -> ExitCode {
+    match bench::run(&repository(args.root.clone()), args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run_compilerdb(command: CompilerdbCommand) -> Result<()> {
+    match command {
+        CompilerdbCommand::Probe(args) => {
+            let request = probe::Request {
+                toolchains: args.toolchain,
+                platform: args.platform,
+                check: args.check,
+            };
+            probe::run(&repository(args.root), &request, &mut |line| {
+                println!("{line}");
+            })
+        }
+        CompilerdbCommand::Build(args) => {
+            let root = repository(args.root);
+            let out_root = args
+                .out_root
+                .unwrap_or_else(|| root.join(dataset::DATASET_ROOT));
+            println!("{}", dataset::write(&root, &out_root)?);
+            Ok(())
+        }
+    }
+}
+
+fn run_measure(command: MeasureCommand) -> Result<()> {
+    match command {
+        MeasureCommand::RelocationMasks(args) => {
+            let report = measure::relocation_masks(&args.directory, args.seed, &args.steps)?;
+            println!("{report}");
+        }
+        MeasureCommand::IdentificationCollisions(args) => {
+            for line in measure::collisions(&args.generation, &args.archives, &args.exclude)? {
+                println!("{line}");
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Reports the failure of a builder.
 fn exit(result: Result<()>) -> ExitCode {
     match result {
@@ -214,6 +637,15 @@ fn exit(result: Result<()>) -> ExitCode {
             eprintln!("error: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// Reports the outcome of a command that prints its own errors.
+fn exit_status(result: Result<bool>) -> ExitCode {
+    match result {
+        Ok(true) => ExitCode::SUCCESS,
+        Ok(false) => ExitCode::FAILURE,
+        Err(error) => exit(Err(error)),
     }
 }
 
@@ -247,9 +679,24 @@ fn run_validate(args: ValidateArgs) -> ExitCode {
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Validate(args) => run_validate(args),
+        Command::FetchSources(args) => exit(run_fetch_sources(args)),
+        Command::GenerateCatalog(args) => exit(run_generate_catalog(args)),
+        Command::Semantics(args) => exit_status(run_semantics(args)),
         Command::BuildZlib(args) => exit(run_build_zlib(args)),
         Command::BuildGeneration(args) => exit(run_build_generation(args)),
         Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),
         Command::NamesEval(args) => exit(run_names_eval(args)),
+        Command::Bench(args) => run_bench(&args),
+        Command::CompileNative(args) => exit(run_compile_native(args)),
+        Command::BuildFunctiondb(args) => {
+            exit(run_build_native(args, compile::plan, functiondb::build))
+        }
+        Command::BuildTypedb(args) => {
+            exit(run_build_native(args, compile::type_plan, typedb::build))
+        }
+        Command::CapturePhase1(args) => exit(run_capture_phase1(args)),
+        Command::Pins(args) => exit(run_pins(args)),
+        Command::Measure(command) => exit(run_measure(command)),
+        Command::Compilerdb(command) => exit(run_compilerdb(command)),
     }
 }

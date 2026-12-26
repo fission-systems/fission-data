@@ -17,22 +17,13 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install the Rust toolchain of this repository
+        run: rustup toolchain install 1.100.1 --profile minimal --no-self-update
       - name: Read pinned consumer toolchain
         id: pins
-        run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import tomllib
-          with open("catalog/sources.toml", "rb") as f:
-              toolchain = tomllib.load(f)["toolchain"]
-          for key in (
-              "fission_repository",
-              "function_consumer_fission_commit",
-              "rust_version",
-          ):
-              print(f"{key}={toolchain[key]}")
-          PY
+        run: cargo xtask pins >> "$GITHUB_OUTPUT"
       - name: Fetch FunctionDB source archive only
-        run: python3 tools/fetch_sources.py --dest upstream/inputs --source-kind source-archive
+        run: cargo xtask fetch-sources --dest upstream/inputs --source-kind source-archive
       - name: Install pinned Rust toolchain
         run: |
           set -euo pipefail
@@ -69,8 +60,10 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install the Rust toolchain of this repository
+        run: rustup toolchain install 1.100.1 --profile minimal --no-self-update
       - name: Fetch TypeDB source archive only
-        run: python3 tools/fetch_sources.py --dest upstream/inputs --source-kind source-archive
+        run: cargo xtask fetch-sources --dest upstream/inputs --source-kind source-archive
       - name: Run TypeDB layout accuracy evaluation
         run: python3 benchmarks/typedb_accuracy.py --report upstream/typedb-accuracy.json
       - name: Upload TypeDB accuracy report

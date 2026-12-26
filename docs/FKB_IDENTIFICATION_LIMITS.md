@@ -80,10 +80,17 @@ and no corpus of AArch64 code has been measured like the one above.
 docker run --rm --platform linux/amd64 gcc:13.3.0 sh -c \
   'find /usr/lib /usr/local/lib /usr/local/lib64 -name "*.a" -type f -print0 |
    tar --null -T - -cf -' | tar -xf - -C ARCHIVES
-python3 benchmarks/identification_collisions.py \
+cargo xtask measure identification-collisions \
   --generation datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0 \
   --archives ARCHIVES --exclude libz.a
 ```
 
 For the second set, compile C projects with the same image, put their objects
 in archives, and pass that directory as another `--archives`.
+
+The versions of the projects of the second set and their build commands were not
+recorded, so the table above cannot be repeated exactly. The archives of the
+image alone are pinned: they give 158 archives and 120,402 functions, with 390
+false matches and 46 wrong names without a limit and none from (8, 8) on. The
+names lost and the implementations dropped depend only on the knowledge base and
+equal those of the table.

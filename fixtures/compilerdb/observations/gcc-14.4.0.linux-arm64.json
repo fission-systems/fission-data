@@ -1,0 +1,740 @@
+{
+  "abi": {
+    "calling_convention": {
+      "arguments": {
+        "doubles": [
+          "v0",
+          "v1",
+          "v2",
+          "v3",
+          "v4",
+          "v5",
+          "v6",
+          "v7",
+          "stack+0",
+          "stack+8"
+        ],
+        "integers": [
+          "x0",
+          "x1",
+          "x2",
+          "x3",
+          "x4",
+          "x5",
+          "x6",
+          "x7",
+          "stack+0",
+          "stack+8"
+        ],
+        "large_result_first_argument": [
+          "x0"
+        ],
+        "long_int128": [
+          "x0",
+          "x2",
+          "x3"
+        ],
+        "mixed": [
+          "x0",
+          "v0",
+          "x1",
+          "v1"
+        ],
+        "struct_24_bytes": [
+          "memory_address_in_x0+0",
+          "memory_address_in_x0+8",
+          "memory_address_in_x0+16"
+        ],
+        "struct_double_double": [
+          "v0",
+          "v1"
+        ],
+        "struct_float_float": [
+          "v0",
+          "v1"
+        ],
+        "struct_int_int": [
+          "x0"
+        ],
+        "struct_long_double": [
+          "x0",
+          "x1"
+        ],
+        "struct_long_long": [
+          "x0",
+          "x1"
+        ],
+        "variadic": [
+          "x0",
+          "v0",
+          "x1",
+          "v1",
+          "v2"
+        ]
+      },
+      "facts": {
+        "entry_sp_mod_16": 0
+      },
+      "returns": {
+        "double": [
+          "v0"
+        ],
+        "float": [
+          "v0"
+        ],
+        "int128": [
+          "x0",
+          "x1"
+        ],
+        "long": [
+          "x0"
+        ],
+        "struct_32_bytes": [
+          "memory_address_in_x8"
+        ],
+        "struct_double_double": [
+          "v0",
+          "v1"
+        ],
+        "struct_float_float": [
+          "v0",
+          "v1"
+        ],
+        "struct_long_double": [
+          "x0",
+          "x1"
+        ],
+        "struct_long_long": [
+          "x0",
+          "x1"
+        ]
+      }
+    },
+    "properties": {
+      "char_signed": 0,
+      "enum_small_signed": 0,
+      "float_evaluation_method": 0,
+      "little_endian": 1,
+      "long_double_mantissa_digits": 113,
+      "wchar_t_signed": 0
+    },
+    "records": {
+      "bits_int": {
+        "alignment": 4,
+        "members": {
+          "third": 1
+        },
+        "size": 4
+      },
+      "bits_mixed": {
+        "alignment": 4,
+        "size": 4
+      },
+      "bits_zero": {
+        "alignment": 4,
+        "members": {
+          "second": 4
+        },
+        "size": 8
+      },
+      "char_double": {
+        "alignment": 8,
+        "members": {
+          "second": 8
+        },
+        "size": 16
+      },
+      "char_int": {
+        "alignment": 4,
+        "members": {
+          "second": 4
+        },
+        "size": 8
+      },
+      "char_llong": {
+        "alignment": 8,
+        "members": {
+          "second": 8
+        },
+        "size": 16
+      },
+      "char_long_double": {
+        "alignment": 16,
+        "members": {
+          "second": 16
+        },
+        "size": 32
+      },
+      "flexible": {
+        "alignment": 4,
+        "members": {
+          "data": 4
+        },
+        "size": 4
+      },
+      "int_char": {
+        "alignment": 4,
+        "members": {
+          "second": 4
+        },
+        "size": 8
+      },
+      "int_double": {
+        "alignment": 8,
+        "size": 8
+      },
+      "packed_char_int": {
+        "alignment": 1,
+        "members": {
+          "second": 1
+        },
+        "size": 5
+      }
+    },
+    "red_zone": false,
+    "registers": {
+      "clobbered": [
+        "x0",
+        "x1",
+        "x2",
+        "x3",
+        "x4",
+        "x5",
+        "x6",
+        "x7",
+        "x8",
+        "x9",
+        "x10",
+        "x11",
+        "x12",
+        "x13",
+        "x14",
+        "x15"
+      ],
+      "preserved": [
+        "x19",
+        "x20",
+        "x21",
+        "x22",
+        "x23",
+        "x24",
+        "x25",
+        "x26",
+        "x27",
+        "x28",
+        "x29"
+      ]
+    },
+    "types": {
+      "_Bool": {
+        "alignment": 1,
+        "size": 1
+      },
+      "_Float16": {
+        "alignment": 2,
+        "size": 2
+      },
+      "__int128": {
+        "alignment": 16,
+        "size": 16
+      },
+      "char": {
+        "alignment": 1,
+        "size": 1
+      },
+      "char16_t": {
+        "alignment": 2,
+        "size": 2
+      },
+      "char32_t": {
+        "alignment": 4,
+        "size": 4
+      },
+      "double": {
+        "alignment": 8,
+        "size": 8
+      },
+      "enum_negative": {
+        "alignment": 4,
+        "size": 4
+      },
+      "enum_small": {
+        "alignment": 4,
+        "size": 4
+      },
+      "float": {
+        "alignment": 4,
+        "size": 4
+      },
+      "function_pointer": {
+        "alignment": 8,
+        "size": 8
+      },
+      "int": {
+        "alignment": 4,
+        "size": 4
+      },
+      "intmax_t": {
+        "alignment": 8,
+        "size": 8
+      },
+      "jmp_buf": {
+        "alignment": 8,
+        "size": 312
+      },
+      "long": {
+        "alignment": 8,
+        "size": 8
+      },
+      "long_double": {
+        "alignment": 16,
+        "size": 16
+      },
+      "long_long": {
+        "alignment": 8,
+        "size": 8
+      },
+      "max_align_t": {
+        "alignment": 16,
+        "size": 32
+      },
+      "pointer": {
+        "alignment": 8,
+        "size": 8
+      },
+      "ptrdiff_t": {
+        "alignment": 8,
+        "size": 8
+      },
+      "short": {
+        "alignment": 2,
+        "size": 2
+      },
+      "size_t": {
+        "alignment": 8,
+        "size": 8
+      },
+      "va_list": {
+        "alignment": 8,
+        "size": 32
+      },
+      "wchar_t": {
+        "alignment": 4,
+        "size": 4
+      },
+      "wint_t": {
+        "alignment": 4,
+        "size": 4
+      }
+    }
+  },
+  "archives": [],
+  "builds": {
+    "O0": {
+      "codegen": {
+        "common_symbols": false,
+        "entry_instruction": "none",
+        "fortified_calls": [],
+        "frame_pointer": true,
+        "stack_probing": false,
+        "stack_protected_functions": [],
+        "unwind_tables": true
+      },
+      "comments": [
+        "GCC: (GNU) 14.4.0"
+      ],
+      "flags": [
+        "-O0"
+      ],
+      "link": {
+        "bind_now": false,
+        "build_id": false,
+        "gnu_stack": "RW",
+        "hash_sections": [
+          ".gnu.hash"
+        ],
+        "pie": false,
+        "relro": true
+      },
+      "macros": {
+        "count": 417,
+        "selected": {
+          "__ARM_ARCH": "8",
+          "__BYTE_ORDER__": "__ORDER_LITTLE_ENDIAN__",
+          "__CHAR_UNSIGNED__": "1",
+          "__ELF__": "1",
+          "__GNUC_MINOR__": "4",
+          "__GNUC_PATCHLEVEL__": "0",
+          "__GNUC__": "14",
+          "__LP64__": "1",
+          "__SIZEOF_LONG_DOUBLE__": "16",
+          "__SIZEOF_LONG__": "8",
+          "__SIZEOF_POINTER__": "8",
+          "__SIZEOF_WCHAR_T__": "4",
+          "__STDC_VERSION__": "201710L",
+          "__VERSION__": "\"14.4.0\""
+        },
+        "sha256": "315e2841f41e4d2708169de6d7a23c460b213c6f67a2563acfbfd933f09f0a6c"
+      }
+    },
+    "O2": {
+      "codegen": {
+        "common_symbols": false,
+        "entry_instruction": "none",
+        "fortified_calls": [],
+        "frame_pointer": true,
+        "stack_probing": false,
+        "stack_protected_functions": [],
+        "unwind_tables": true
+      },
+      "comments": [
+        "GCC: (GNU) 14.4.0"
+      ],
+      "flags": [
+        "-O2"
+      ],
+      "link": {
+        "bind_now": false,
+        "build_id": false,
+        "gnu_stack": "RW",
+        "hash_sections": [
+          ".gnu.hash"
+        ],
+        "pie": false,
+        "relro": true
+      },
+      "macros": {
+        "count": 417,
+        "selected": {
+          "__ARM_ARCH": "8",
+          "__BYTE_ORDER__": "__ORDER_LITTLE_ENDIAN__",
+          "__CHAR_UNSIGNED__": "1",
+          "__ELF__": "1",
+          "__GNUC_MINOR__": "4",
+          "__GNUC_PATCHLEVEL__": "0",
+          "__GNUC__": "14",
+          "__LP64__": "1",
+          "__OPTIMIZE__": "1",
+          "__SIZEOF_LONG_DOUBLE__": "16",
+          "__SIZEOF_LONG__": "8",
+          "__SIZEOF_POINTER__": "8",
+          "__SIZEOF_WCHAR_T__": "4",
+          "__STDC_VERSION__": "201710L",
+          "__VERSION__": "\"14.4.0\""
+        },
+        "sha256": "fd15f59252426e28611191276ccca1fd85c54ebc56b91317c050d42910c38cf6"
+      }
+    }
+  },
+  "commands": [
+    [
+      "gcc",
+      "-dumpfullversion"
+    ],
+    [
+      "gcc",
+      "-dumpmachine"
+    ],
+    [
+      "gcc",
+      "--version"
+    ],
+    [
+      "gcc",
+      "-v"
+    ],
+    [
+      "which",
+      "gcc"
+    ],
+    [
+      "readlink",
+      "-f",
+      "/usr/local/bin/gcc"
+    ],
+    [
+      "sha256sum",
+      "/usr/local/bin/gcc"
+    ],
+    [
+      "gcc",
+      "-print-prog-name=cc1"
+    ],
+    [
+      "readlink",
+      "-f",
+      "/usr/local/libexec/gcc/aarch64-linux-gnu/14.4.0/cc1"
+    ],
+    [
+      "sha256sum",
+      "/usr/local/libexec/gcc/aarch64-linux-gnu/14.4.0/cc1"
+    ],
+    [
+      "as",
+      "--version"
+    ],
+    [
+      "ld",
+      "--version"
+    ],
+    [
+      "ldd",
+      "--version"
+    ],
+    [
+      "gcc",
+      "-###",
+      "-S",
+      "-x",
+      "c",
+      "/dev/null",
+      "-o",
+      "null.s"
+    ],
+    [
+      "gcc",
+      "-O0",
+      "-o",
+      "layout",
+      "/src/layout.c"
+    ],
+    [
+      "./layout"
+    ],
+    [
+      "gcc",
+      "-O0",
+      "-o",
+      "callconv",
+      "/src/callconv.c",
+      "/src/callconv_aarch64.S"
+    ],
+    [
+      "./callconv"
+    ],
+    [
+      "gcc",
+      "-O2",
+      "-o",
+      "callconv",
+      "/src/callconv.c",
+      "/src/callconv_aarch64.S"
+    ],
+    [
+      "./callconv"
+    ],
+    [
+      "gcc",
+      "-O2",
+      "-o",
+      "preserved",
+      "/src/preserved.c",
+      "/src/preserved_aarch64.S",
+      "/src/pressure.c"
+    ],
+    [
+      "./preserved"
+    ],
+    [
+      "gcc",
+      "-O2",
+      "-c",
+      "-o",
+      "pressure.o",
+      "/src/pressure.c"
+    ],
+    [
+      "objdump",
+      "-dr",
+      "--no-show-raw-insn",
+      "pressure.o"
+    ],
+    [
+      "gcc",
+      "-O0",
+      "-dM",
+      "-E",
+      "-x",
+      "c",
+      "/dev/null"
+    ],
+    [
+      "gcc",
+      "-O0",
+      "-c",
+      "-o",
+      "defaults.o",
+      "/src/defaults.c"
+    ],
+    [
+      "objdump",
+      "-dr",
+      "--no-show-raw-insn",
+      "defaults.o"
+    ],
+    [
+      "readelf",
+      "-sW",
+      "defaults.o"
+    ],
+    [
+      "readelf",
+      "-SW",
+      "defaults.o"
+    ],
+    [
+      "gcc",
+      "-O0",
+      "-o",
+      "defaults",
+      "/src/defaults.c",
+      "/src/defaults_main.c"
+    ],
+    [
+      "./defaults"
+    ],
+    [
+      "readelf",
+      "-hW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-lW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-dW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-SW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-p",
+      ".comment",
+      "defaults"
+    ],
+    [
+      "gcc",
+      "-O2",
+      "-dM",
+      "-E",
+      "-x",
+      "c",
+      "/dev/null"
+    ],
+    [
+      "gcc",
+      "-O2",
+      "-c",
+      "-o",
+      "defaults.o",
+      "/src/defaults.c"
+    ],
+    [
+      "objdump",
+      "-dr",
+      "--no-show-raw-insn",
+      "defaults.o"
+    ],
+    [
+      "readelf",
+      "-sW",
+      "defaults.o"
+    ],
+    [
+      "readelf",
+      "-SW",
+      "defaults.o"
+    ],
+    [
+      "gcc",
+      "-O2",
+      "-o",
+      "defaults",
+      "/src/defaults.c",
+      "/src/defaults_main.c"
+    ],
+    [
+      "./defaults"
+    ],
+    [
+      "readelf",
+      "-hW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-lW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-dW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-SW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-p",
+      ".comment",
+      "defaults"
+    ]
+  ],
+  "controls": [
+    "stack_protector",
+    "fortify",
+    "stack_probing",
+    "entry_instruction",
+    "frame_pointer",
+    "common_symbols",
+    "unwind_tables",
+    "executable_stack",
+    "pie",
+    "relro",
+    "bind_now",
+    "build_id"
+  ],
+  "identity": {
+    "assembler": "GNU assembler (GNU Binutils for Debian) 2.44",
+    "configured_with": "/usr/src/gcc/configure --build=aarch64-linux-gnu --disable-multilib --enable-languages=c,c++,fortran,go",
+    "executables": {
+      "cc1": "411312232f2f81daaecd5aef62e3e0b800a236e7121cc92d2e49e94568454c8f",
+      "gcc": "eb04a734310e0e5b1186c6f25976bac91d67f0dffebfd26246c907288b818c37"
+    },
+    "libc": "ldd (Debian GLIBC 2.41-12+deb13u6) 2.41",
+    "linker": "GNU ld (GNU Binutils for Debian) 2.44",
+    "machine": "aarch64-linux-gnu",
+    "thread_model": "posix",
+    "version": "14.4.0",
+    "version_line": "gcc (GCC) 14.4.0"
+  },
+  "image": "docker.io/library/gcc@sha256:9d61ddf3e4e985d28eb4f903432bf1b34bed788e4a7b67667484f393082c7157",
+  "platform": "linux/arm64",
+  "probe_sources": {
+    "callconv.c": "4409188a41d3c817dd55b4a4a882a370ba36464934777dc7e864f38c2e1c2bdd",
+    "callconv_aarch64.S": "31d07e85c87c33de2814ef75eba8fe9439332f818a289cc03cf116479a6a1814",
+    "callconv_x86_64.S": "43278d6641eb1e6eded4e831dba34469844dc959b430de72c554bf3af8eeb6be",
+    "defaults.c": "efc9768840c956655d99fc0ae20c38307b91d47f37ae70ec515bfd7ebc482ebc",
+    "defaults_main.c": "bf3a4a44a9e7540e253e59a18efc4f1d53ff1e47df99849d611857a03a6a5aa3",
+    "layout.c": "ef069ce58c37ceb8ec9de64d647caccdc5216062e139dc6141e468fe2015ea4b",
+    "preserved.c": "a938dc015968471c1bcdb05d2ffce91dcaae64bb4c1b6c01d2562488b86f1ec3",
+    "preserved_aarch64.S": "ac45a24ac9db98de23ae0c59a98a5ba84f18da334f628db7e76206d3d86478eb",
+    "preserved_x86_64.S": "0f60f1739edeef53fddb58935af81d673e2a3bfd0964e188d4f7fe91ad2d5161",
+    "pressure.c": "7f63ed8de65888d3d75dca1fceee88e02a9f8f35d88d725b00742a08e9040b5c"
+  },
+  "schema": "fission-kb/compilerdb-observation/1",
+  "target_options": {
+    "mabi": "lp64"
+  },
+  "toolchain_id": "gcc-14.4.0"
+}

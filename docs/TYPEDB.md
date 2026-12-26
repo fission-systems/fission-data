@@ -5,9 +5,9 @@ common identity envelope from [`DATA_MODEL.md`](DATA_MODEL.md).
 
 ## Current corpus: zlib 1.3.1
 
-`tools/build_typedb.py` runs inside the pinned Linux x86_64 GCC 13.3.0
-container, extracts DWARF type and subprogram DIEs from the same library
-objects used for FunctionDB, and writes:
+`cargo xtask build-typedb` compiles the same library as for FunctionDB in the
+pinned Linux x86_64 GCC 13.3.0 container, reads the DWARF type and subprogram
+DIEs of its objects with that image's `readelf`, and writes:
 
 ```text
 databases/types/zlib/1.3.1/linux-x86_64-gcc-13.3.0/<opt>/
@@ -36,6 +36,21 @@ Each record carries:
   named aggregate references still use qualified names) and `layout_sha256`
   (ABI layout equality).
 
+## Limits of the DWARF reading
+
+The builder reads the dumps of `readelf`, and these follow from how it does so.
+None of them occurs in the zlib builds; changing one changes the data, so each
+waits for the change that generalizes the extraction.
+
+- Only DWARF 5 file tables are understood. With DWARF 4 the table has two more
+  columns, no file matches the library and the dataset is empty.
+- A `struct`, `union` or `enum` declared and then defined in one compilation
+  unit gives two records whose members differ, and the build stops with
+  `conflicting definitions`. Type units (`-fdebug-types-section`) end the same
+  way.
+- An entry whose tag is not lowercase (`DW_TAG_GNU_*`) is not read, and its
+  attributes are taken for the entry before it.
+
 ## Accuracy evaluation
 
 `benchmarks/typedb_accuracy.py` generates C `_Static_assert` checks from
@@ -55,10 +70,10 @@ even when the assertion step fails.
 ## Reproduce
 
 ```sh
-python3 tools/fetch_sources.py --dest upstream/inputs
-scripts/functiondb-build.sh
-scripts/typedb-build.sh
-python3 tools/generate_catalog.py
+cargo xtask fetch-sources --dest upstream/inputs
+cargo xtask build-functiondb --inputs upstream/inputs
+cargo xtask build-typedb --inputs upstream/inputs
+cargo xtask generate-catalog
 cargo xtask validate --release
 ```
 

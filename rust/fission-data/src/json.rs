@@ -398,6 +398,7 @@ pub(crate) fn quoted(text: &str) -> String {
 struct Writer {
     out: String,
     indent: Option<usize>,
+    sorted: bool,
 }
 
 impl Writer {
@@ -445,7 +446,9 @@ impl Writer {
 
     fn table(&mut self, map: &Map, depth: usize) -> Result<()> {
         let mut keys: Vec<&String> = map.keys().collect();
-        keys.sort_unstable();
+        if self.sorted {
+            keys.sort_unstable();
+        }
         self.out.push('{');
         for (index, key) in keys.iter().enumerate() {
             if index > 0 {
@@ -467,10 +470,11 @@ impl Writer {
     }
 }
 
-fn write(value: &Value, indent: Option<usize>) -> Result<String> {
+fn write(value: &Value, indent: Option<usize>, sorted: bool) -> Result<String> {
     let mut writer = Writer {
         out: String::new(),
         indent,
+        sorted,
     };
     writer.value(value, 0)?;
     Ok(writer.out)
@@ -478,12 +482,18 @@ fn write(value: &Value, indent: Option<usize>) -> Result<String> {
 
 /// The compact, key-sorted, ASCII-only form that records are stored in.
 pub fn canonical(value: &Value) -> Result<String> {
-    write(value, None)
+    write(value, None, true)
 }
 
 /// The key-sorted, two-space-indented form that statistics files are stored in.
 pub fn indented(value: &Value) -> Result<String> {
-    write(value, Some(2))
+    write(value, Some(2), true)
+}
+
+/// [`indented`] with the keys in the order of the tables, for reports that are
+/// read rather than compared.
+pub fn indented_in_order(value: &Value) -> Result<String> {
+    write(value, Some(2), false)
 }
 
 #[cfg(test)]

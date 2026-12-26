@@ -7,30 +7,31 @@ is rebuilt byte for byte:
 
 1. `catalog/sources.toml` pins the zlib 1.3.1 source archive (SHA-256 and byte
    length) and the digest-pinned `gcc:13.3.0` container image.
-2. `tools/fetch_sources.py` downloads the archive and verifies it.
+2. `cargo xtask fetch-sources` downloads the archive and verifies it.
 3. The FunctionDB, TypeDB and SemanticDB builders regenerate every JSONL, FPK
-   and stats file, and `tools/generate_catalog.py` regenerates the catalogs.
+   and stats file, and `cargo xtask generate-catalog` regenerates the catalogs.
 4. `cargo xtask validate --release --inputs upstream/inputs` validates schemas,
    hashes, FPK structure and digests, catalog consistency, SemanticDB citation
    hashes and the redistribution policy.
 
 `.github/workflows/reproducibility.yml` runs these steps on branch push, pull
 request, manual dispatch and a weekly schedule, and fails if `git diff` shows
-any change. It is also a reusable workflow: `release.yml` calls it as a
+any change. It removes the FunctionDB and TypeDB files before it rebuilds them,
+so a file that a builder no longer writes is such a change. It is also a
+reusable workflow: `release.yml` calls it as a
 dependency of the release job, so an archive can only be published after the
 same commit's rebuild succeeds. `validate --release` also requires the full
 text of every used license in `NOTICE`, the only license-bearing member of the
 runtime bundle.
 
-Local reproduction (requires Python 3.11+, the pinned Rust toolchain, Docker and
-network):
+Local reproduction (requires the pinned Rust toolchain, Docker and network):
 
 ```sh
-python3 tools/fetch_sources.py --dest upstream/inputs
-scripts/functiondb-build.sh
-scripts/typedb-build.sh
-python3 tools/build_semanticdb.py build
-python3 tools/generate_catalog.py
+cargo xtask fetch-sources --dest upstream/inputs
+cargo xtask build-functiondb --inputs upstream/inputs
+cargo xtask build-typedb --inputs upstream/inputs
+cargo xtask semantics build
+cargo xtask generate-catalog
 git diff --exit-code
 cargo xtask validate --release --inputs upstream/inputs
 ```
@@ -39,16 +40,40 @@ cargo xtask validate --release --inputs upstream/inputs
 
 FunctionDB starts from a pinned source archive, not a prebuilt database:
 `catalog/sources.toml` pins the zlib 1.3.1 tarball (SHA-256, bytes) and the
-`gcc:13.3.0` container image digest. `scripts/functiondb-build.sh` runs
-`tools/build_functiondb.py` inside that container, compiles the library at
-`O0`/`O2`/`Os`, extracts ELF symbols/code/relocations and DWARF source lines,
-and writes deterministic JSONL and FPK1 (kind `20`, zlib+row) outputs.
-`tools/generate_catalog.py` then regenerates `catalog/functions.toml`, and
-`cargo xtask validate` checks schema, hashes, record ordering and FPK/JSONL
-equivalence. `tools/build_typedb.py` extracts DWARF types/prototypes from the
-same pinned build into `databases/types` and `catalog/types.toml`; the
-reproducibility workflow rebuilds both databases and fails if `git diff` shows
-any change.
+`gcc:13.3.0` container image digest. `cargo xtask compile-native --inputs
+upstream/inputs --out <dir>` is the compile stage on its own. It verifies the
+pinned archive and rejects unsafe members, then runs the pinned image only to
+unpack, configure and build the library at `O0`/`O2`/`Os`; the image needs no
+Rust, and the containers have no network. Each build gets a directory named
+after its id with the built tree and `compile.json`, which records the
+toolchain, the flags and the size and SHA-256 of every object. The command
+prints those digests, and the reproducibility workflow compares two clean
+compiles.
+
+`cargo xtask build-functiondb --inputs upstream/inputs [--out-root <dir>]` runs
+that compile stage in a temporary directory, parses the ELF objects itself,
+runs `addr2line` from the pinned image on them and writes deterministic JSONL
+and FPK1 (kind `20`, zlib+row) outputs. `cargo xtask generate-catalog` then
+regenerates `catalog/functions.toml`, and `cargo xtask validate` checks schema,
+hashes, record ordering and FPK/JSONL equivalence.
+
+## Native TypeDB rebuild
+
+`cargo xtask build-typedb --inputs upstream/inputs [--out-root <dir>]` uses the
+same compile stage, runs `readelf` from the pinned image on every object and
+reads the dumps itself. It takes the FunctionDB ids from
+`<dir>/databases/functions`, so FunctionDB is built first. The reproducibility
+workflow rebuilds both databases and fails if `git diff` shows any change.
+
+## CompilerDB
+
+The CompilerDB dataset has two steps. `cargo xtask compilerdb probe` measures a
+pinned toolchain in its container and writes an observation; `cargo xtask
+compilerdb build` turns the committed observations into records and FPK2
+tables. The second step is byte-identical without Docker and is checked by
+`cargo xtask validate`. The first is checked only by running `cargo xtask
+compilerdb probe --check`, which no workflow does (see
+[`COMPILERDB.md`](COMPILERDB.md)).
 
 ## Boundary of the guarantee
 

@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fission-systems/fission-data/schemas/toolchains.schema.json",
+  "title": "fission-data toolchain pins (toolchains/toolchains.toml data model)",
+  "description": "Pinned compiler toolchains, held-out versions and toolchains that cannot be pinned. The canonical file is TOML; this schema describes its data model.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "held_out", "unpinnable", "toolchain"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "held_out": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/heldOut" }
+    },
+    "unpinnable": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/unpinnable" }
+    },
+    "toolchain": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/toolchain" }
+    }
+  },
+  "$defs": {
+    "heldOut": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["family", "version", "reason"],
+      "properties": {
+        "family": { "enum": ["gcc", "clang", "rustc", "go", "mingw-w64"] },
+        "version": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)*$" },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    },
+    "unpinnable": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["family", "reason"],
+      "properties": {
+        "family": { "enum": ["msvc"] },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    },
+    "toolchain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "family", "version", "license", "platform"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9.-]*$" },
+        "family": { "enum": ["gcc", "clang", "rustc", "go", "mingw-w64", "msvc"] },
+        "version": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)*$" },
+        "compiler_family": { "enum": ["gcc", "clang"] },
+        "compiler_version": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)*$" },
+        "license": { "type": "string", "minLength": 1 },
+        "image": { "type": "string", "minLength": 1 },
+        "environment": { "type": "string", "minLength": 1 },
+        "platform": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/platform" }
+        }
+      }
+    },
+    "platform": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platform", "target"],
+      "properties": {
+        "platform": { "enum": ["linux/amd64", "linux/arm64"] },
+        "target": { "type": "string", "pattern": "^[a-z0-9_]+(-[a-z0-9_]+)+$" },
+        "manifest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "archive": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/archive" }
+        }
+      }
+    },
+    "archive": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "sha256", "bytes", "checksum_origin"],
+      "properties": {
+        "url": { "type": "string", "pattern": "^https://" },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "checksum_origin": {
+          "enum": [
+            "publisher-manifest",
+            "publisher-attestation",
+            "github-asset-digest"
+          ]
+        }
+      }
+    }
+  }
+}

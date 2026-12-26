@@ -153,12 +153,13 @@ of masks is `M_n`, and the number of known functions of the size is `C_n`.
 
 ### Real libraries
 
-zlib is the only library in this repository, so `benchmarks/relocation_masks.py`
-reads static libraries directly. The corpus is every x86-64 `.a` file in the
-pinned `gcc:13.3.0` image: 159 archives, among them OpenSSL, ICU, glibc,
-libstdc++, SQLite, ImageMagick and libgo. Functions with equal code and masks
-count once. On eight of the libraries the script found every one of the 7,241
-functions that the FunctionDB extractor finds, with equal masks and digests.
+zlib is the only library in this repository, so
+`cargo xtask measure relocation-masks` reads static libraries directly. The
+corpus is every x86-64 `.a` file in the pinned `gcc:13.3.0` image: 159 archives,
+among them OpenSSL, ICU, glibc, libstdc++, SQLite, ImageMagick and libgo.
+Functions with equal code and masks count once. On eight of the libraries the
+measurement found every one of the 7,241 functions that the FunctionDB extractor
+finds, with equal masks and digests.
 
 | Archives | Functions | Mean `C_n` | Mean `M_n` | p50 | p90 | p99 | Max `M_n` |
 |---:|---:|---:|---:|---:|---:|---:|---:|
@@ -233,15 +234,15 @@ million-function image:
 (cd rust/fission-kb && cargo build --release --features writer --example scale_image)
 target/release/examples/scale_image --replicas 239 \
   --out 100k.fpk3 --probes 100k.json          # --relocations scattered
-(cd rust/fission-kb && cargo bench --bench read_path --no-run)  # prints its path
-python3 benchmarks/fpk3_scale.py --bench BENCH_BINARY \
-  --image 100k=100k.fpk3:100k.json --clone > scale.json
+cargo xtask bench --image 100k=100k.fpk3:100k.json --report scale.json
 ```
 
 - The images above use 24, 144, 239 and 2,387 replicas.
-- `--clone` makes the uncached copy of each cold run as an APFS clone. At 10k
-  and 100k this gave the same disk reads as a full copy, and times within the
-  noise. Leave it out on other file systems.
+- The figures above were taken with `benchmarks/fpk3_scale.py`, which
+  `cargo xtask bench` has replaced. `bench` always makes a full copy for a cold
+  run (the script could make an APFS clone), does not count page faults, and
+  measures query latencies in one process where the script took the median of
+  three.
 - One image and one cache size: `read_path image-queries IMAGE PROBES
   --page-cache-mib 512`.
 
@@ -251,5 +252,5 @@ For the masks of real libraries, copy the archives out of the image first:
 docker run --rm --platform linux/amd64 gcc:13.3.0 sh -c \
   'find /usr/lib /usr/local/lib /usr/local/lib64 -name "*.a" -type f -print0 |
    tar --null -T - -cf -' | tar -xf - -C ARCHIVES
-python3 benchmarks/relocation_masks.py --directory ARCHIVES
+cargo xtask measure relocation-masks --directory ARCHIVES
 ```

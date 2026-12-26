@@ -1,0 +1,571 @@
+# The compiler toolchains that knowledge may be built with, and the versions
+# that no dataset may be built with. See toolchains/README.md.
+#
+# Every entry is pinned by an immutable image digest or by the SHA-256 and byte
+# length of each archive. `cargo xtask validate` checks this file and rejects a
+# dataset that uses a toolchain that is not pinned here or a held-out version.
+schema_version = 1
+
+# Versions held out for cross-version evaluation (design section 11). They were
+# chosen before knowledge base development and are never pinned, so that no
+# released dataset is built with them. A version names a whole line: "12" is
+# every 12.x.y.
+[[held_out]]
+family = "gcc"
+version = "12"
+reason = "A GCC major between the pinned 11 and 13 lines."
+
+[[held_out]]
+family = "clang"
+version = "21"
+reason = "An LLVM major between the pinned 20 and 22 lines."
+
+[[held_out]]
+family = "rustc"
+version = "1.99"
+reason = "A Rust release between the pinned 1.98 and 1.100 lines."
+
+[[held_out]]
+family = "go"
+version = "1.24"
+reason = "A Go release between the pinned 1.23 and 1.25 lines."
+
+# Toolchains that cannot be pinned reproducibly. Nothing may claim to be built
+# with them.
+[[unpinnable]]
+family = "msvc"
+reason = "Distributed through the Visual Studio installer, whose bootstrapper resolves component versions from a mutable channel; there is no immutable, redistributable image or archive with a publisher checksum to pin."
+
+# GCC: Docker Official Images. `image` names the multi-platform index digest;
+# `manifest` is the digest of one platform in that index. Resolved from
+# registry-1.docker.io.
+# Clang: LLVM release archives from github.com/llvm/llvm-project.
+# rustc: static.rust-lang.org, from the signed channel manifest of each release.
+# Go: go.dev/dl.
+# mingw-w64: Debian trixie packages at one snapshot.debian.org timestamp, with
+# the checksums of its signed package index.
+#
+# `environment` is the container image toolchain that an archive or package
+# toolchain runs in; it supplies the C library, the linker and libgcc.
+
+[[toolchain]]
+id = "gcc-11.5.0"
+family = "gcc"
+version = "11.5.0"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1"
+image = "docker.io/library/gcc:11.5.0@sha256:63aaebc5db8930a70241051619cba77781a5466fb3e4dc99d2ff3b752cb715f2"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-linux-gnu"
+manifest = "sha256:b6a07ec057dd33f6fba572156e9d5d5876b9a79a344c427a6321496a70729c4e"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-linux-gnu"
+manifest = "sha256:2f468503fb1340afedbd40cc2b9b5bd268d843bfb5a814f94fa3fd0052966887"
+
+[[toolchain]]
+id = "gcc-13.3.0"
+family = "gcc"
+version = "13.3.0"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1"
+image = "docker.io/library/gcc:13.3.0@sha256:1d71f0f3450214bef38fe09e6f610fb6cca90cf97b43f4ce845bfc32a4168818"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-linux-gnu"
+manifest = "sha256:50e85821c43ea2fd683bf5ae41f5d6981c41bab0641e7640962759291ceb7f78"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-linux-gnu"
+manifest = "sha256:9b78318009f4b2c8ea27aaea79d710bccb28ae362c467f3a54d1c63d4a4f7a72"
+
+[[toolchain]]
+id = "gcc-14.4.0"
+family = "gcc"
+version = "14.4.0"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1"
+image = "docker.io/library/gcc:14.4.0@sha256:5a07fd96b737548c7e4a006560bbec0b7b9ee49903d23b25d0241def7d372567"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-linux-gnu"
+manifest = "sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-linux-gnu"
+manifest = "sha256:9d61ddf3e4e985d28eb4f903432bf1b34bed788e4a7b67667484f393082c7157"
+
+[[toolchain]]
+id = "gcc-15.3.0"
+family = "gcc"
+version = "15.3.0"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1"
+image = "docker.io/library/gcc:15.3.0@sha256:3a120d6c620cdd4d7d7a1e431383f78b33ceba3750b181343309219504f12bab"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-linux-gnu"
+manifest = "sha256:d7ba5f5bf309d1cc95c1b9513ed347af37cc999388ec0834e323a3390d27a356"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-linux-gnu"
+manifest = "sha256:b5459551600c726d70d234a53ad13bab2490b62479122e1401b370d5cb635b6a"
+
+[[toolchain]]
+id = "gcc-16.2.0"
+family = "gcc"
+version = "16.2.0"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1"
+image = "docker.io/library/gcc:16.2.0@sha256:e2338072078aed0635b9e06de17d9fe2692adbd6d86515523e9f7cb635dc2e34"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-linux-gnu"
+manifest = "sha256:c0be992d95b3f81a74ac8caea925f7b0e37ae02a28d269e3bf3acedc266e3d68"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-linux-gnu"
+manifest = "sha256:91c9fd03f0e88027def3aa144dcf56db83e2c41ca9e1698ced41661ce3337b31"
+
+[[toolchain]]
+id = "clang-19.1.7"
+family = "clang"
+version = "19.1.7"
+license = "Apache-2.0 WITH LLVM-exception"
+environment = "gcc-14.4.0"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-19.1.7/LLVM-19.1.7-Linux-X64.tar.xz"
+sha256 = "4a5ec53951a584ed36f80240f6fbf8fdd46b4cf6c7ee87cc2d5018dc37caf679"
+bytes = 1653440720
+checksum_origin = "publisher-attestation"
+
+[[toolchain]]
+id = "clang-20.1.8"
+family = "clang"
+version = "20.1.8"
+license = "Apache-2.0 WITH LLVM-exception"
+environment = "gcc-14.4.0"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-20.1.8/LLVM-20.1.8-Linux-X64.tar.xz"
+sha256 = "1ead36b3dfcb774b57be530df42bec70ab2d239fbce9889447c7a29a4ddc1ae6"
+bytes = 2021269412
+checksum_origin = "github-asset-digest"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-20.1.8/LLVM-20.1.8-Linux-ARM64.tar.xz"
+sha256 = "b855cc17d935fdd83da82206b7a7cfc680095efd1e9e8182c4a05e761958bef8"
+bytes = 1859437192
+checksum_origin = "github-asset-digest"
+
+[[toolchain]]
+id = "clang-22.1.8"
+family = "clang"
+version = "22.1.8"
+license = "Apache-2.0 WITH LLVM-exception"
+environment = "gcc-14.4.0"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-Linux-X64.tar.xz"
+sha256 = "df0e1ecf16caf3489a272a5eea4eec9b0d82878f6477fa309504f918a0006384"
+bytes = 1938859476
+checksum_origin = "github-asset-digest"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-Linux-ARM64.tar.xz"
+sha256 = "805efad2bb91cb4967fa569e0881d10c0f69c04461cf671cccbae19f547acc34"
+bytes = 1771004928
+checksum_origin = "github-asset-digest"
+
+[[toolchain]]
+id = "clang-23.1.8"
+family = "clang"
+version = "23.1.8"
+license = "Apache-2.0 WITH LLVM-exception"
+environment = "gcc-14.4.0"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/LLVM-23.1.8-Linux-X64.tar.xz"
+sha256 = "086f7f95f2273575072ad9adaabb5336eaa81ea3a9636543c08ef956de4e3d9e"
+bytes = 2015234364
+checksum_origin = "github-asset-digest"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.8/LLVM-23.1.8-Linux-ARM64.tar.xz"
+sha256 = "958455419baa6365f0cf410432cc909787a39a23ad36a94b1feef65fef7f5b2b"
+bytes = 1828407308
+checksum_origin = "github-asset-digest"
+
+[[toolchain]]
+id = "rustc-1.97.1"
+family = "rustc"
+version = "1.97.1"
+license = "MIT OR Apache-2.0"
+environment = "gcc-14.4.0"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-07-16/rustc-1.97.1-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "9819d0a32d56bd339585319c80260e332779f5541fd66838ab7e016d6c814819"
+bytes = 81050916
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-07-16/rust-std-1.97.1-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "1c1e704ae80126b7de34f72ea2825f7fd01736dec20732faed47374b95282fba"
+bytes = 30108400
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-07-16/rustc-1.97.1-aarch64-unknown-linux-gnu.tar.xz"
+sha256 = "b344b81f0cd4c2246c7da8b197fe7a339d7dd02bb15cb69b2524115d9c75224c"
+bytes = 62733360
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-07-16/rust-std-1.97.1-aarch64-unknown-linux-gnu.tar.xz"
+sha256 = "46aed8e63186350004d8ec6afca798811e6530b514352e5a8a26f3dc4939b3be"
+bytes = 30254096
+checksum_origin = "publisher-manifest"
+
+[[toolchain]]
+id = "rustc-1.98.1"
+family = "rustc"
+version = "1.98.1"
+license = "MIT OR Apache-2.0"
+environment = "gcc-14.4.0"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-09-03/rustc-1.98.1-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "e974f036b28565f37c0f3bd92ddefa809bee16c04f9dcf07b9ed96e05aaaf7c4"
+bytes = 79727616
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "fa3ff450172a16c026944030230c5069947af93c728d9179971d44e5e0cfb561"
+bytes = 30715684
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-09-03/rustc-1.98.1-aarch64-unknown-linux-gnu.tar.xz"
+sha256 = "89fb83041993b48816514815606f53a5264729b8b449671a6b291e6f0ae74f40"
+bytes = 66438268
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-09-03/rust-std-1.98.1-aarch64-unknown-linux-gnu.tar.xz"
+sha256 = "9bf796a6ec5b004813ebd0b650775a7c6a4f3aae97ad362ae294798dca4f3b23"
+bytes = 30815124
+checksum_origin = "publisher-manifest"
+
+[[toolchain]]
+id = "rustc-1.100.1"
+family = "rustc"
+version = "1.100.1"
+license = "MIT OR Apache-2.0"
+environment = "gcc-14.4.0"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-11-27/rustc-1.100.1-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e"
+bytes = 84930740
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1"
+bytes = 31378852
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-11-27/rustc-1.100.1-aarch64-unknown-linux-gnu.tar.xz"
+sha256 = "1c195c642704e29d908f784e4df6b3fd90bc792f8ac8a1b222b1dfa36c8f9e40"
+bytes = 69853288
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-11-27/rust-std-1.100.1-aarch64-unknown-linux-gnu.tar.xz"
+sha256 = "0d3133492cb063e54073458f05dc59d7ec05a944f6942f47854b6aef74b6ec26"
+bytes = 31528640
+checksum_origin = "publisher-manifest"
+
+[[toolchain]]
+id = "rustc-1.101.0"
+family = "rustc"
+version = "1.101.0"
+license = "MIT OR Apache-2.0"
+environment = "gcc-14.4.0"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-12-24/rustc-1.101.0-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "e4b015cbd2cc8abd44ab79e97f813e9f6053069ef1cb3093829d2f25e1a6baed"
+bytes = 84501412
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "6114df92459b012144a6cdefd7779549344a115cb145d55541a51cba7719b3b4"
+bytes = 31844388
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-12-24/rustc-1.101.0-aarch64-unknown-linux-gnu.tar.xz"
+sha256 = "accc191a7172350b5e14938f3469e56eabd61be07633546dbd7d8191d226a16a"
+bytes = 69702612
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-aarch64-unknown-linux-gnu.tar.xz"
+sha256 = "dab6c2ead08407a4c2ab2b28939811caa30d52d5119ef514f38cbef621748926"
+bytes = 32110944
+checksum_origin = "publisher-manifest"
+
+[[toolchain]]
+id = "go-1.23.12"
+family = "go"
+version = "1.23.12"
+license = "BSD-3-Clause"
+environment = "gcc-14.4.0"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-unknown-linux"
+
+[[toolchain.platform.archive]]
+url = "https://go.dev/dl/go1.23.12.linux-amd64.tar.gz"
+sha256 = "d3847fef834e9db11bf64e3fb34db9c04db14e068eeb064f49af747010454f90"
+bytes = 73666637
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-unknown-linux"
+
+[[toolchain.platform.archive]]
+url = "https://go.dev/dl/go1.23.12.linux-arm64.tar.gz"
+sha256 = "52ce172f96e21da53b1ae9079808560d49b02ac86cecfa457217597f9bc28ab3"
+bytes = 70302251
+checksum_origin = "publisher-manifest"
+
+[[toolchain]]
+id = "go-1.25.14"
+family = "go"
+version = "1.25.14"
+license = "BSD-3-Clause"
+environment = "gcc-14.4.0"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-unknown-linux"
+
+[[toolchain.platform.archive]]
+url = "https://go.dev/dl/go1.25.14.linux-amd64.tar.gz"
+sha256 = "a21ae5633a269bcd7e90cf767e48225633795e99d831742cbf3397064fee7712"
+bytes = 59909419
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-unknown-linux"
+
+[[toolchain.platform.archive]]
+url = "https://go.dev/dl/go1.25.14.linux-arm64.tar.gz"
+sha256 = "9bf234ea70ffec9347fdf6b22ce4add51717d3386a38a441e8c8743fceb5eaee"
+bytes = 57360344
+checksum_origin = "publisher-manifest"
+
+[[toolchain]]
+id = "go-1.26.12"
+family = "go"
+version = "1.26.12"
+license = "BSD-3-Clause"
+environment = "gcc-14.4.0"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-unknown-linux"
+
+[[toolchain.platform.archive]]
+url = "https://go.dev/dl/go1.26.12.linux-amd64.tar.gz"
+sha256 = "625e6b3f7170876645a980a9c5813c1bba8b3182ba2d06f002b8dcbb599b9f1f"
+bytes = 67114759
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-unknown-linux"
+
+[[toolchain.platform.archive]]
+url = "https://go.dev/dl/go1.26.12.linux-arm64.tar.gz"
+sha256 = "f9d17b1a3568a74cf5ff519f43de64dd6b90460fb0fc875324b3df8aba991428"
+bytes = 64002990
+checksum_origin = "publisher-manifest"
+
+[[toolchain]]
+id = "go-1.27.5"
+family = "go"
+version = "1.27.5"
+license = "BSD-3-Clause"
+environment = "gcc-14.4.0"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-unknown-linux"
+
+[[toolchain.platform.archive]]
+url = "https://go.dev/dl/go1.27.5.linux-amd64.tar.gz"
+sha256 = "174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91"
+bytes = 70771336
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform]]
+platform = "linux/arm64"
+target = "aarch64-unknown-linux"
+
+[[toolchain.platform.archive]]
+url = "https://go.dev/dl/go1.27.5.linux-arm64.tar.gz"
+sha256 = "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"
+bytes = 67208130
+checksum_origin = "publisher-manifest"
+
+[[toolchain]]
+# The licences are the principal ones; the copyright file in each package lists
+# the rest.
+id = "mingw-w64-12.0.0-gcc-14.2.0"
+family = "mingw-w64"
+version = "12.0.0"
+compiler_family = "gcc"
+compiler_version = "14.2.0"
+license = "GPL-3.0-or-later WITH GCC-exception-3.1 AND ZPL-2.1"
+environment = "gcc-14.4.0"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-w64-mingw32"
+
+[[toolchain.platform.archive]]
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/b/binutils-mingw-w64/binutils-mingw-w64-x86-64_2.44-3+12+b1_amd64.deb"
+sha256 = "b53f4a091b16a0d0952b8e3bd6027931641386258f96b37db1f0c62c787221d3"
+bytes = 3473344
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/gcc-mingw-w64-base_14.2.0-19+27+b1_amd64.deb"
+sha256 = "8d2c64b886ab4a435a78ddc4cd3b510f149b65fbd6be8472e8f460627562718a"
+bytes = 194268
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/gcc-mingw-w64-x86-64-posix_14.2.0-19+27+b1_amd64.deb"
+sha256 = "e32d24cfd1482394f16d9a84c1d0a9f5aa08ee826a79acc383c70cc8c23c4fe5"
+bytes = 37567656
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/gcc-mingw-w64-x86-64-posix-runtime_14.2.0-19+27+b1_amd64.deb"
+sha256 = "c898d96177574a8a7238564a1e799d8ddfed5a3d2ea005510305f9ad466a6f59"
+bytes = 13037152
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/gcc-mingw-w64-x86-64-win32_14.2.0-19+27+b1_amd64.deb"
+sha256 = "a4d7abc5c9c97380eeac348d3b94d522a04e80028bb825cd44df09d9ba90092f"
+bytes = 37555380
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/gcc-mingw-w64-x86-64-win32-runtime_14.2.0-19+27+b1_amd64.deb"
+sha256 = "73a27ee935bec4c81331c3e92c2399e11f161e75fe27898524dcf2bae77f97cb"
+bytes = 13174644
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/g++-mingw-w64-x86-64-posix_14.2.0-19+27+b1_amd64.deb"
+sha256 = "cfa1773c2d0184819050138e587a81606d04a5f92e278b521b72b776d2c256c1"
+bytes = 15261820
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/g/gcc-mingw-w64/g++-mingw-w64-x86-64-win32_14.2.0-19+27+b1_amd64.deb"
+sha256 = "9d84ad232f7e63ac297287b273653b443a3cd7a0613c43a30b3de9f9e20b6425"
+bytes = 15286384
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/m/mingw-w64/mingw-w64-common_12.0.0-5_all.deb"
+sha256 = "97dce5d0d8aff1cade4786ad4ef5078345477a598829afcac2e7f2fbc5399990"
+bytes = 5792084
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://snapshot.debian.org/archive/debian/20261220T000000Z/pool/main/m/mingw-w64/mingw-w64-x86-64-dev_12.0.0-5_all.deb"
+sha256 = "0bf89cf7454cccb49cd2a46a6f7b33896f6ae3a1a2fe33e02c40be6155bbb385"
+bytes = 4871860
+checksum_origin = "publisher-manifest"

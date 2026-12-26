@@ -1,0 +1,82 @@
+{
+  "schema": "fission-kb/release-manifest/1",
+  "version": "1.0.0",
+  "tag": "fkb-1.0.0",
+  "target": "linux-x86_64",
+  "source_commit": "0123456789abcdef0123456789abcdef01234567",
+  "consumer_baseline": "89abcdef0123456789abcdef0123456789abcdef",
+  "registry_version": "1.0.0",
+  "rulesets": {
+    "identity_ruleset_version": "1.1.0",
+    "layout_ruleset_version": "1.0.0",
+    "schema_version": "2.0.0",
+    "trust_policy_version": "1.0.0"
+  },
+  "generation": {
+    "id": "phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0",
+    "manifest_sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "image": {
+    "path": "signatures/generation.fpk3",
+    "bytes": 118784,
+    "file_sha256": "796ec3527ed55be9b989c1702b5ccf3b70aabbbdc7498a44db6c6c2d878d0255",
+    "root_sha256": "41affbc44f63eda5bee6c1e1dae4be65f4f0f1dba2f2e02b0ec76be57e22097b",
+    "format_version": 1
+  },
+  "artifacts": [
+    {
+      "path": "NOTICE",
+      "media_type": "text/plain; charset=utf-8",
+      "bytes": 20,
+      "sha256": "bc721a73a7c8671349e249337f1bdb13aa43e6737ec7526f74c3eef6bb6052bb"
+    },
+    {
+      "path": "SHA256SUMS",
+      "media_type": "text/plain; charset=utf-8",
+      "bytes": 166,
+      "sha256": "04066e871efd90321acbbaaf540210425ff41da63524eeabd54d1ed5d863e72a"
+    }
+  ],
+  "domains": {
+    "compiler": { "record_count": 7 },
+    "function": { "record_count": 731 },
+    "library": { "record_count": 1 },
+    "pattern": { "record_count": 2 },
+    "provenance": { "record_count": 1422 },
+    "runtime": { "record_count": 6 },
+    "semantic": { "record_count": 94 },
+    "symbol": { "record_count": 156 },
+    "type": { "record_count": 767 }
+  },
+  "packs": { "c": "1.0.0" },
+  "build_inputs": [
+    {
+      "kind": "source",
+      "name": "zlib-1.3.1.tar.gz",
+      "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    {
+      "kind": "toolchain",
+      "name": "gcc-13.3.0",
+      "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+    }
+  ],
+  "licenses": ["Zlib"],
+  "provenance_refs": ["evidence:golden"],
+  "compatibility_aliases": {
+    "record_count": 984,
+    "sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+  },
+  "knowledge_breaking_changes": [],
+  "coverage": {
+    "compiler": { "c": "in_progress", "cpp": "not_supported", "rust": "not_supported", "go": "not_supported" },
+    "function": { "c": "supported", "cpp": "not_supported", "rust": "not_supported", "go": "not_supported" },
+    "library": { "c": "in_progress", "cpp": "not_supported", "rust": "not_supported", "go": "not_supported" },
+    "pattern": { "c": "in_progress", "cpp": "not_supported", "rust": "not_supported", "go": "not_supported" },
+    "provenance": { "c": "in_progress", "cpp": "not_supported", "rust": "not_supported", "go": "not_supported" },
+    "runtime": { "c": "in_progress", "cpp": "not_supported", "rust": "not_supported", "go": "not_supported" },
+    "semantic": { "c": "not_supported", "cpp": "not_supported", "rust": "not_supported", "go": "not_supported" },
+    "symbol": { "c": "in_progress", "cpp": "not_supported", "rust": "not_supported", "go": "not_supported" },
+    "type": { "c": "in_progress", "cpp": "not_supported", "rust": "not_supported", "go": "not_supported" }
+  }
+}

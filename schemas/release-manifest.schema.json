@@ -1,0 +1,378 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fission-systems/fission-data/schemas/release-manifest.schema.json",
+  "title": "fission-data knowledge base release manifest",
+  "description": "fission-kb.json inside a runtime archive. fission_kb::release::ReleaseManifest is the normative parser; it also checks what this schema cannot, such as that the tag is fkb-<version>.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "version",
+    "tag",
+    "target",
+    "source_commit",
+    "consumer_baseline",
+    "registry_version",
+    "rulesets",
+    "generation",
+    "image",
+    "artifacts",
+    "domains",
+    "packs",
+    "build_inputs",
+    "licenses",
+    "provenance_refs",
+    "compatibility_aliases",
+    "knowledge_breaking_changes",
+    "coverage"
+  ],
+  "properties": {
+    "schema": {
+      "const": "fission-kb/release-manifest/1"
+    },
+    "version": {
+      "$ref": "#/$defs/version"
+    },
+    "tag": {
+      "type": "string",
+      "pattern": "^fkb-[0-9]+[.][0-9]+[.][0-9]+$"
+    },
+    "target": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+-[a-z0-9_]+$"
+    },
+    "source_commit": {
+      "$ref": "#/$defs/commit"
+    },
+    "consumer_baseline": {
+      "$ref": "#/$defs/commit"
+    },
+    "registry_version": {
+      "type": "string",
+      "minLength": 1
+    },
+    "rulesets": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "generation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "manifest_sha256"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "manifest_sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "bytes",
+        "file_sha256",
+        "root_sha256",
+        "format_version"
+      ],
+      "properties": {
+        "path": {
+          "const": "signatures/generation.fpk3"
+        },
+        "bytes": {
+          "$ref": "#/$defs/size"
+        },
+        "file_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "root_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "format_version": {
+          "const": 1
+        }
+      }
+    },
+    "artifacts": {
+      "type": "array",
+      "minItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "path",
+          "media_type",
+          "bytes",
+          "sha256"
+        ],
+        "properties": {
+          "path": {
+            "enum": [
+              "NOTICE",
+              "SHA256SUMS"
+            ]
+          },
+          "media_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "bytes": {
+            "$ref": "#/$defs/size"
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256"
+          }
+        }
+      }
+    },
+    "domains": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "compiler",
+        "function",
+        "library",
+        "pattern",
+        "provenance",
+        "runtime",
+        "semantic",
+        "symbol",
+        "type"
+      ],
+      "properties": {
+        "compiler": {
+          "$ref": "#/$defs/domain"
+        },
+        "function": {
+          "$ref": "#/$defs/domain"
+        },
+        "library": {
+          "$ref": "#/$defs/domain"
+        },
+        "pattern": {
+          "$ref": "#/$defs/domain"
+        },
+        "provenance": {
+          "$ref": "#/$defs/domain"
+        },
+        "runtime": {
+          "$ref": "#/$defs/domain"
+        },
+        "semantic": {
+          "$ref": "#/$defs/domain"
+        },
+        "symbol": {
+          "$ref": "#/$defs/domain"
+        },
+        "type": {
+          "$ref": "#/$defs/domain"
+        }
+      }
+    },
+    "packs": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "c": {
+          "type": "string",
+          "minLength": 1
+        },
+        "cpp": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rust": {
+          "type": "string",
+          "minLength": 1
+        },
+        "go": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "build_inputs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "name",
+          "sha256"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "source",
+              "fixture",
+              "toolchain"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sha256": {
+            "$ref": "#/$defs/sha256"
+          }
+        }
+      }
+    },
+    "licenses": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "provenance_refs": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "compatibility_aliases": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record_count",
+        "sha256"
+      ],
+      "properties": {
+        "record_count": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sha256": {
+          "$ref": "#/$defs/sha256"
+        }
+      }
+    },
+    "knowledge_breaking_changes": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "compiler",
+        "function",
+        "library",
+        "pattern",
+        "provenance",
+        "runtime",
+        "semantic",
+        "symbol",
+        "type"
+      ],
+      "properties": {
+        "compiler": {
+          "$ref": "#/$defs/coverage"
+        },
+        "function": {
+          "$ref": "#/$defs/coverage"
+        },
+        "library": {
+          "$ref": "#/$defs/coverage"
+        },
+        "pattern": {
+          "$ref": "#/$defs/coverage"
+        },
+        "provenance": {
+          "$ref": "#/$defs/coverage"
+        },
+        "runtime": {
+          "$ref": "#/$defs/coverage"
+        },
+        "semantic": {
+          "$ref": "#/$defs/coverage"
+        },
+        "symbol": {
+          "$ref": "#/$defs/coverage"
+        },
+        "type": {
+          "$ref": "#/$defs/coverage"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "version": {
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)[.](0|[1-9][0-9]*)[.](0|[1-9][0-9]*)$"
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "size": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "domain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "record_count"
+      ],
+      "properties": {
+        "record_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "c",
+        "cpp",
+        "rust",
+        "go"
+      ],
+      "properties": {
+        "c": {
+          "$ref": "#/$defs/claim"
+        },
+        "cpp": {
+          "$ref": "#/$defs/claim"
+        },
+        "rust": {
+          "$ref": "#/$defs/claim"
+        },
+        "go": {
+          "$ref": "#/$defs/claim"
+        }
+      }
+    },
+    "claim": {
+      "enum": [
+        "supported",
+        "in_progress",
+        "not_supported"
+      ]
+    }
+  }
+}

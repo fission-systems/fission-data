@@ -32,3 +32,25 @@ jobs:
         with:
           name: fpk3-deep-artifacts
           path: rust/fission-kb/fuzz/artifacts/
+
+  go-metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install nightly toolchain and cargo-fuzz
+        run: |
+          rustup toolchain install nightly --profile minimal
+          cargo +nightly install cargo-fuzz --version 0.13.2 --locked
+      - name: Fuzz go_metadata for 15 minutes
+        working-directory: rust/fission-data/fuzz
+        run: |
+          mkdir -p corpus/go_metadata
+          cargo +nightly fuzz run go_metadata corpus/go_metadata seeds/go_metadata -- \
+            -max_len=262144 -max_total_time=900 -rss_limit_mb=2048
+      - name: Upload crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: go-metadata-artifacts
+          path: rust/fission-data/fuzz/artifacts/

@@ -95,15 +95,17 @@ pub fn run(root: &Path, options: &Options) -> Result<()> {
     Ok(())
 }
 
+/// `part` of `whole` in percent, or `-` of nothing.
+pub fn percent(part: u64, whole: u64) -> String {
+    if whole == 0 {
+        "-".to_owned()
+    } else {
+        format!("{:.1}%", part as f64 * 100.0 / whole as f64)
+    }
+}
+
 fn summary(program: &Value) -> String {
     let count = |group: &str, key: &str| program[group][key].as_u64().unwrap_or(0);
-    let percent = |part: u64, whole: u64| {
-        if whole == 0 {
-            "-".to_owned()
-        } else {
-            format!("{:.1}%", part as f64 * 100.0 / whole as f64)
-        }
-    };
     let groups = ["libc", "relax", "other"];
     let correct: u64 = groups.iter().map(|group| count(group, "correct")).sum();
     let wrong: u64 = groups.iter().map(|group| count(group, "wrong")).sum();
@@ -582,8 +584,9 @@ fn functions(
         .collect()
 }
 
+/// What a lookup of one function of a program gave.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Outcome {
+pub enum Outcome {
     /// One name, and the program has it at this address.
     Correct,
     /// A name that the program does not have at this address.
@@ -595,7 +598,8 @@ enum Outcome {
     Unmatched,
 }
 
-fn classify(usable: &BTreeSet<&str>, matched: bool, truth: &BTreeSet<String>) -> Outcome {
+/// How the usable names of a lookup compare with those of the function.
+pub fn classify(usable: &BTreeSet<&str>, matched: bool, truth: &BTreeSet<String>) -> Outcome {
     if usable.iter().any(|name| !truth.contains(*name)) {
         return Outcome::Wrong;
     }

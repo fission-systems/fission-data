@@ -15,10 +15,12 @@ fission-data = { path = "../rust/fission-data" }
 # stored as they are sent. 3.6 moves `rustls` to the AWS-LC provider, which is a
 # much larger C build, so stay on 3.5 and its `ring` provider.
 ureq = { version = "~3.5", default-features = false, features = ["rustls"] }
-# `names-eval` writes names-only FPK3 images; `bench` reads FPK3 segments.
+# The names-only images that `names-eval` and `names-eval-pe` measure; `bench`
+# reads FPK3 segments.
 fission-kb = { path = "../rust/fission-kb", features = ["writer"] }
-# The symbol tables of the programs that `names-eval` measures.
-object = { version = "0.37", default-features = false, features = ["read_core", "elf", "std"] }
+# The programs that are measured: the symbol tables of the ELF ones, the
+# sections and exception directory of the PE ones.
+object = { version = "0.37", default-features = false, features = ["read_core", "elf", "pe", "std"] }
 flate2.workspace = true
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

@@ -131,7 +131,10 @@ is rejected even when all its digests are consistent (see
 the release policy of the knowledge base datasets (see
 [`docs/DATA_POLICY.md`](docs/DATA_POLICY.md)). `cargo xtask names-eval` (needs
 Docker) measures what a names-only image of musl names in stripped static
-programs ([`docs/FKB_NAMES_ELF.md`](docs/FKB_NAMES_ELF.md)). The Rust reader is
+programs ([`docs/FKB_NAMES_ELF.md`](docs/FKB_NAMES_ELF.md)). `cargo xtask
+names-eval-pe` measures what an image of the Microsoft runtime names in Windows
+programs, from your own image, programs and linker maps
+([`docs/FKB_NAMES_PE.md`](docs/FKB_NAMES_PE.md)). The Rust reader is
 checked against the same committed tables:
 
 ```sh

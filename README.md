@@ -113,15 +113,21 @@ Validation and the builders need the Rust toolchain pinned in
 measurements under `benchmarks/` are still Python scripts.
 
 ```sh
-cargo xtask validate                   # catalogs, native datasets, FPK digests, schemas, toolchain pins, CompilerDB
-cargo xtask validate --release         # also enforces policy and license texts in NOTICE
+cargo xtask validate                   # catalogs, native datasets, FPK digests, schemas, toolchain pins, FKB datasets
+cargo xtask validate --release         # also enforces the release policy (licences, provenance, NOTICE)
 cargo xtask validate --inputs upstream/inputs        # also checks SemanticDB citations
 cargo test --locked --all-features     # reader, data tooling and their tests
 ```
 
-The Rust tests also cover the FKB v2 datasets under `datasets/fkb/`, which
-`cargo xtask build-zlib` and `cargo xtask build-generation` rebuild (see
-[`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)). The Rust reader is checked
+`cargo xtask validate` also checks every FKB v2 dataset and generation under
+`datasets/fkb/`: digests, FPK2 tables against the JSONL files, the record
+envelope, references and recomputed trust. The directory must be exactly what
+the builders (`cargo xtask build-zlib`, `build-generation` and
+`compilerdb build`) write from the committed inputs, so a record edited by hand
+is rejected even when all its digests are consistent (see
+[`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)). With `--release` it also applies
+the release policy of the knowledge base datasets (see
+[`docs/DATA_POLICY.md`](docs/DATA_POLICY.md)). The Rust reader is checked
 against the same committed tables:
 
 ```sh

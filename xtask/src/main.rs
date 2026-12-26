@@ -201,7 +201,8 @@ struct ValidateArgs {
     #[arg(long, value_name = "DIR")]
     root: Option<PathBuf>,
     /// Enforce the redistribution policy for release artifacts: verified
-    /// provenance, resolved licenses and their full text in NOTICE.
+    /// provenance, resolved licenses and their full text in NOTICE, pinned
+    /// sources only and nothing of FreshBench.
     #[arg(long)]
     release: bool,
     /// Pinned upstream inputs (cargo xtask fetch-sources --dest); enables the
@@ -313,7 +314,7 @@ struct BuildGenerationArgs {
     #[arg(long, value_name = "DIR")]
     version_root: Option<PathBuf>,
     /// Id of the generation.
-    #[arg(long, default_value = "phase1/zlib/1.3.1/linux-x86_64-gcc-13.3.0")]
+    #[arg(long, default_value = zlib::GENERATION_ID)]
     generation_id: String,
 }
 

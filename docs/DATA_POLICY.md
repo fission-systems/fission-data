@@ -35,6 +35,34 @@ flags and outputs recorded in `catalog/sources.toml`, `catalog/functions.toml`
 and `catalog/types.toml`.
 `NOASSERTION` remains defined for future unresolved datasets.
 
+### Knowledge base datasets
+
+`cargo xtask validate --release` also checks the FKB datasets under
+`datasets/fkb/`:
+
+- every library record binds a licence that is an SPDX expression, is verified
+  in `catalog/licenses.toml`, has its text there and in `NOTICE` (an empty text
+  is none), and is one the dataset holds evidence of; `dataset.json` names a
+  library that is bound;
+- a library of another project comes from a source that
+  `catalog/provenance.toml` records as verified under the same licence; what
+  this repository holds itself is under its own licence;
+- every claim has the origin `source_verified`, and every evidence record is of
+  a pinned source: a `[[source]]` of `catalog/sources.toml`, a file under
+  `fixtures/`, a licence text, or a toolchain of `toolchains/toolchains.toml`;
+- the licences of the toolchain pins are SPDX expressions;
+- the `FKB libraries` section of `NOTICE` lists exactly the libraries that the
+  datasets hold;
+- nothing of FreshBench is in the data of the repository or in the files that a
+  release is made of: neither the name of the project nor the corpus directory
+  and the revisions and digests that Fission pins. Documentation may name the
+  project, but not its data;
+- none of those directories and files is a symbolic link or holds one.
+
+Dangling references are rejected by every run of `cargo xtask validate`. The
+identifiers of an SPDX expression are not checked against the SPDX license
+list; only the form of the expression is.
+
 ## Maintenance status
 
 Provenance records carry `maintenance = "active"` (keeps growing) or

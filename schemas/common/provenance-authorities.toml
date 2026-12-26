@@ -31,3 +31,11 @@ name = "fkb-names-builder"
 kind = "tool"
 roles = ["test"]
 scope = { languages = ["c", "cpp"] }
+
+# Measurements of pinned toolchains (`cargo xtask compilerdb probe`).
+[[authorities]]
+id = "fkb-compilerdb-probe"
+name = "fkb-compilerdb-probe"
+kind = "tool"
+roles = ["test"]
+scope = { languages = ["c"] }

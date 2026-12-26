@@ -8,6 +8,7 @@ use std::process::ExitCode;
 
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
+use fission_data::compilerdb::{dataset, probe};
 use fission_data::container::Docker;
 use fission_data::error::Result;
 use fission_data::kb::{generation, scale, zlib};
@@ -46,6 +47,49 @@ enum Command {
     /// Build the FunctionDB datasets: compile in the toolchain container and
     /// extract from the objects.
     BuildFunctiondb(BuildFunctiondbArgs),
+    /// Probe the pinned toolchains and build the CompilerDB dataset.
+    #[command(subcommand)]
+    Compilerdb(CompilerdbCommand),
+}
+
+#[derive(Subcommand)]
+enum CompilerdbCommand {
+    /// Measure pinned toolchains in their containers (needs Docker and, for
+    /// Clang, a download) and rebuild the dataset.
+    Probe(ProbeArgs),
+    /// Rebuild the dataset from the committed observations.
+    Build(CompilerdbBuildArgs),
+}
+
+#[derive(clap::Args)]
+struct ProbeArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Id of a pinned toolchain; may be repeated [default with --check: every
+    /// committed observation].
+    #[arg(long, value_name = "ID")]
+    toolchain: Vec<String>,
+    /// Container platform to probe.
+    #[arg(
+        long,
+        default_value = "linux/amd64",
+        value_parser = PossibleValuesParser::new(["linux/amd64", "linux/arm64"]),
+    )]
+    platform: String,
+    /// Compare with the committed observations without writing anything.
+    #[arg(long)]
+    check: bool,
+}
+
+#[derive(clap::Args)]
+struct CompilerdbBuildArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Output directory [default: the committed dataset].
+    #[arg(long, value_name = "DIR")]
+    out_root: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -392,6 +436,29 @@ fn run_bench(args: &bench::BenchArgs) -> ExitCode {
     }
 }
 
+fn run_compilerdb(command: CompilerdbCommand) -> Result<()> {
+    match command {
+        CompilerdbCommand::Probe(args) => {
+            let request = probe::Request {
+                toolchains: args.toolchain,
+                platform: args.platform,
+                check: args.check,
+            };
+            probe::run(&repository(args.root), &request, &mut |line| {
+                println!("{line}");
+            })
+        }
+        CompilerdbCommand::Build(args) => {
+            let root = repository(args.root);
+            let out_root = args
+                .out_root
+                .unwrap_or_else(|| root.join(dataset::DATASET_ROOT));
+            println!("{}", dataset::write(&root, &out_root)?);
+            Ok(())
+        }
+    }
+}
+
 /// Reports the failure of a builder.
 fn exit(result: Result<()>) -> ExitCode {
     match result {
@@ -451,5 +518,6 @@ fn main() -> ExitCode {
         Command::Bench(args) => run_bench(&args),
         Command::CompileNative(args) => exit(run_compile_native(args)),
         Command::BuildFunctiondb(args) => exit(run_build_functiondb(args)),
+        Command::Compilerdb(command) => exit(run_compilerdb(command)),
     }
 }

@@ -1,0 +1,729 @@
+{
+  "abi": {
+    "calling_convention": {
+      "arguments": {
+        "doubles": [
+          "xmm0",
+          "xmm1",
+          "xmm2",
+          "xmm3",
+          "xmm4",
+          "xmm5",
+          "xmm6",
+          "xmm7",
+          "stack+0",
+          "stack+8"
+        ],
+        "integers": [
+          "rdi",
+          "rsi",
+          "rdx",
+          "rcx",
+          "r8",
+          "r9",
+          "stack+0",
+          "stack+8",
+          "stack+16",
+          "stack+24"
+        ],
+        "large_result_first_argument": [
+          "rsi"
+        ],
+        "long_int128": [
+          "rdi",
+          "rsi",
+          "rdx"
+        ],
+        "mixed": [
+          "rdi",
+          "xmm0",
+          "rsi",
+          "xmm1"
+        ],
+        "struct_24_bytes": [
+          "stack+0",
+          "stack+8",
+          "stack+16"
+        ],
+        "struct_double_double": [
+          "xmm0",
+          "xmm1"
+        ],
+        "struct_float_float": [
+          "xmm0",
+          "xmm0+4"
+        ],
+        "struct_int_int": [
+          "rdi"
+        ],
+        "struct_long_double": [
+          "rdi",
+          "xmm0"
+        ],
+        "struct_long_long": [
+          "rdi",
+          "rsi"
+        ],
+        "variadic": [
+          "rdi",
+          "xmm0",
+          "rsi",
+          "xmm1",
+          "xmm2"
+        ]
+      },
+      "facts": {
+        "entry_sp_mod_16": 8,
+        "variadic_al": 3
+      },
+      "returns": {
+        "double": [
+          "xmm0"
+        ],
+        "float": [
+          "xmm0"
+        ],
+        "int128": [
+          "rax",
+          "rdx"
+        ],
+        "long": [
+          "rax"
+        ],
+        "struct_32_bytes": [
+          "memory_address_in_rdi"
+        ],
+        "struct_double_double": [
+          "xmm0",
+          "xmm1"
+        ],
+        "struct_float_float": [
+          "xmm0",
+          "xmm0+4"
+        ],
+        "struct_long_double": [
+          "rax",
+          "xmm0"
+        ],
+        "struct_long_long": [
+          "rax",
+          "rdx"
+        ]
+      }
+    },
+    "properties": {
+      "char_signed": 1,
+      "enum_small_signed": 0,
+      "float_evaluation_method": 0,
+      "little_endian": 1,
+      "long_double_mantissa_digits": 64,
+      "wchar_t_signed": 1
+    },
+    "records": {
+      "bits_int": {
+        "alignment": 4,
+        "members": {
+          "third": 1
+        },
+        "size": 4
+      },
+      "bits_mixed": {
+        "alignment": 4,
+        "size": 4
+      },
+      "bits_zero": {
+        "alignment": 1,
+        "members": {
+          "second": 4
+        },
+        "size": 5
+      },
+      "char_double": {
+        "alignment": 8,
+        "members": {
+          "second": 8
+        },
+        "size": 16
+      },
+      "char_int": {
+        "alignment": 4,
+        "members": {
+          "second": 4
+        },
+        "size": 8
+      },
+      "char_llong": {
+        "alignment": 8,
+        "members": {
+          "second": 8
+        },
+        "size": 16
+      },
+      "char_long_double": {
+        "alignment": 16,
+        "members": {
+          "second": 16
+        },
+        "size": 32
+      },
+      "flexible": {
+        "alignment": 4,
+        "members": {
+          "data": 4
+        },
+        "size": 4
+      },
+      "int_char": {
+        "alignment": 4,
+        "members": {
+          "second": 4
+        },
+        "size": 8
+      },
+      "int_double": {
+        "alignment": 8,
+        "size": 8
+      },
+      "packed_char_int": {
+        "alignment": 1,
+        "members": {
+          "second": 1
+        },
+        "size": 5
+      }
+    },
+    "red_zone": true,
+    "registers": {
+      "clobbered": [
+        "rax",
+        "rcx",
+        "rdx",
+        "rsi",
+        "rdi",
+        "r8",
+        "r9",
+        "r10",
+        "r11"
+      ],
+      "preserved": [
+        "rbx",
+        "rbp",
+        "r12",
+        "r13",
+        "r14",
+        "r15"
+      ]
+    },
+    "types": {
+      "_Bool": {
+        "alignment": 1,
+        "size": 1
+      },
+      "_Float16": {
+        "alignment": 2,
+        "size": 2
+      },
+      "__float128": {
+        "alignment": 16,
+        "size": 16
+      },
+      "__int128": {
+        "alignment": 16,
+        "size": 16
+      },
+      "char": {
+        "alignment": 1,
+        "size": 1
+      },
+      "char16_t": {
+        "alignment": 2,
+        "size": 2
+      },
+      "char32_t": {
+        "alignment": 4,
+        "size": 4
+      },
+      "double": {
+        "alignment": 8,
+        "size": 8
+      },
+      "enum_negative": {
+        "alignment": 4,
+        "size": 4
+      },
+      "enum_small": {
+        "alignment": 4,
+        "size": 4
+      },
+      "float": {
+        "alignment": 4,
+        "size": 4
+      },
+      "function_pointer": {
+        "alignment": 8,
+        "size": 8
+      },
+      "int": {
+        "alignment": 4,
+        "size": 4
+      },
+      "intmax_t": {
+        "alignment": 8,
+        "size": 8
+      },
+      "jmp_buf": {
+        "alignment": 8,
+        "size": 200
+      },
+      "long": {
+        "alignment": 8,
+        "size": 8
+      },
+      "long_double": {
+        "alignment": 16,
+        "size": 16
+      },
+      "long_long": {
+        "alignment": 8,
+        "size": 8
+      },
+      "max_align_t": {
+        "alignment": 16,
+        "size": 32
+      },
+      "pointer": {
+        "alignment": 8,
+        "size": 8
+      },
+      "ptrdiff_t": {
+        "alignment": 8,
+        "size": 8
+      },
+      "short": {
+        "alignment": 2,
+        "size": 2
+      },
+      "size_t": {
+        "alignment": 8,
+        "size": 8
+      },
+      "va_list": {
+        "alignment": 8,
+        "size": 24
+      },
+      "wchar_t": {
+        "alignment": 4,
+        "size": 4
+      },
+      "wint_t": {
+        "alignment": 4,
+        "size": 4
+      }
+    }
+  },
+  "archives": [
+    "1ead36b3dfcb774b57be530df42bec70ab2d239fbce9889447c7a29a4ddc1ae6"
+  ],
+  "builds": {
+    "O0": {
+      "codegen": {
+        "common_symbols": false,
+        "entry_instruction": "none",
+        "fortified_calls": [],
+        "frame_pointer": true,
+        "stack_probing": false,
+        "stack_protected_functions": [],
+        "unwind_tables": true
+      },
+      "comments": [
+        "GCC: (Debian 14.2.0-19) 14.2.0",
+        "clang version 20.1.8 (https://github.com/llvm/llvm-project 87f0227cb60147a26a1eeb4fb06e3b505e9c7261)"
+      ],
+      "flags": [
+        "-O0"
+      ],
+      "link": {
+        "bind_now": false,
+        "build_id": false,
+        "gnu_stack": "RW",
+        "hash_sections": [
+          ".gnu.hash"
+        ],
+        "pie": true,
+        "relro": true
+      },
+      "macros": {
+        "count": 408,
+        "selected": {
+          "__BYTE_ORDER__": "__ORDER_LITTLE_ENDIAN__",
+          "__ELF__": "1",
+          "__GNUC_MINOR__": "2",
+          "__GNUC_PATCHLEVEL__": "1",
+          "__GNUC__": "4",
+          "__LP64__": "1",
+          "__PIC__": "2",
+          "__PIE__": "2",
+          "__SIZEOF_LONG_DOUBLE__": "16",
+          "__SIZEOF_LONG__": "8",
+          "__SIZEOF_POINTER__": "8",
+          "__SIZEOF_WCHAR_T__": "4",
+          "__SSE2__": "1",
+          "__STDC_VERSION__": "201710L",
+          "__VERSION__": "\"Clang 20.1.8 (https://github.com/llvm/llvm-project 87f0227cb60147a26a1eeb4fb06e3b505e9c7261)\"",
+          "__clang_major__": "20",
+          "__clang_minor__": "1",
+          "__clang_patchlevel__": "8",
+          "__pic__": "2",
+          "__pie__": "2"
+        },
+        "sha256": "c90d9008bb5102026d15efad36a7da230dea75d76e38b0f33a4913dfa30ab5c2"
+      }
+    },
+    "O2": {
+      "codegen": {
+        "common_symbols": false,
+        "entry_instruction": "none",
+        "fortified_calls": [],
+        "frame_pointer": false,
+        "stack_probing": false,
+        "stack_protected_functions": [],
+        "unwind_tables": true
+      },
+      "comments": [
+        "GCC: (Debian 14.2.0-19) 14.2.0",
+        "clang version 20.1.8 (https://github.com/llvm/llvm-project 87f0227cb60147a26a1eeb4fb06e3b505e9c7261)"
+      ],
+      "flags": [
+        "-O2"
+      ],
+      "link": {
+        "bind_now": false,
+        "build_id": false,
+        "gnu_stack": "RW",
+        "hash_sections": [
+          ".gnu.hash"
+        ],
+        "pie": true,
+        "relro": true
+      },
+      "macros": {
+        "count": 408,
+        "selected": {
+          "__BYTE_ORDER__": "__ORDER_LITTLE_ENDIAN__",
+          "__ELF__": "1",
+          "__GNUC_MINOR__": "2",
+          "__GNUC_PATCHLEVEL__": "1",
+          "__GNUC__": "4",
+          "__LP64__": "1",
+          "__OPTIMIZE__": "1",
+          "__PIC__": "2",
+          "__PIE__": "2",
+          "__SIZEOF_LONG_DOUBLE__": "16",
+          "__SIZEOF_LONG__": "8",
+          "__SIZEOF_POINTER__": "8",
+          "__SIZEOF_WCHAR_T__": "4",
+          "__SSE2__": "1",
+          "__STDC_VERSION__": "201710L",
+          "__VERSION__": "\"Clang 20.1.8 (https://github.com/llvm/llvm-project 87f0227cb60147a26a1eeb4fb06e3b505e9c7261)\"",
+          "__clang_major__": "20",
+          "__clang_minor__": "1",
+          "__clang_patchlevel__": "8",
+          "__pic__": "2",
+          "__pie__": "2"
+        },
+        "sha256": "42358effcdbc60b5f008ccbb5e5399a959941f6abf6a2cbd15ea45951727244f"
+      }
+    }
+  },
+  "commands": [
+    [
+      "/opt/llvm/bin/clang",
+      "-dumpversion"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "-dumpmachine"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "--version"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "-v"
+    ],
+    [
+      "readlink",
+      "-f",
+      "/opt/llvm/bin/clang"
+    ],
+    [
+      "sha256sum",
+      "/opt/llvm/bin/clang-20"
+    ],
+    [
+      "ld",
+      "--version"
+    ],
+    [
+      "ldd",
+      "--version"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "-###",
+      "-S",
+      "-x",
+      "c",
+      "/dev/null",
+      "-o",
+      "null.s"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "-O0",
+      "-o",
+      "layout",
+      "/src/layout.c"
+    ],
+    [
+      "./layout"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "-O0",
+      "-o",
+      "callconv",
+      "/src/callconv.c",
+      "/src/callconv_x86_64.S"
+    ],
+    [
+      "./callconv"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "-O2",
+      "-o",
+      "callconv",
+      "/src/callconv.c",
+      "/src/callconv_x86_64.S"
+    ],
+    [
+      "./callconv"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "-O2",
+      "-o",
+      "preserved",
+      "/src/preserved.c",
+      "/src/preserved_x86_64.S",
+      "/src/pressure.c"
+    ],
+    [
+      "./preserved"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "-O2",
+      "-c",
+      "-o",
+      "pressure.o",
+      "/src/pressure.c"
+    ],
+    [
+      "objdump",
+      "-dr",
+      "--no-show-raw-insn",
+      "pressure.o"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "-O0",
+      "-dM",
+      "-E",
+      "-x",
+      "c",
+      "/dev/null"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "-O0",
+      "-c",
+      "-o",
+      "defaults.o",
+      "/src/defaults.c"
+    ],
+    [
+      "objdump",
+      "-dr",
+      "--no-show-raw-insn",
+      "defaults.o"
+    ],
+    [
+      "readelf",
+      "-sW",
+      "defaults.o"
+    ],
+    [
+      "readelf",
+      "-SW",
+      "defaults.o"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "-O0",
+      "-o",
+      "defaults",
+      "/src/defaults.c",
+      "/src/defaults_main.c"
+    ],
+    [
+      "./defaults"
+    ],
+    [
+      "readelf",
+      "-hW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-lW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-dW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-SW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-p",
+      ".comment",
+      "defaults"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "-O2",
+      "-dM",
+      "-E",
+      "-x",
+      "c",
+      "/dev/null"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "-O2",
+      "-c",
+      "-o",
+      "defaults.o",
+      "/src/defaults.c"
+    ],
+    [
+      "objdump",
+      "-dr",
+      "--no-show-raw-insn",
+      "defaults.o"
+    ],
+    [
+      "readelf",
+      "-sW",
+      "defaults.o"
+    ],
+    [
+      "readelf",
+      "-SW",
+      "defaults.o"
+    ],
+    [
+      "/opt/llvm/bin/clang",
+      "-O2",
+      "-o",
+      "defaults",
+      "/src/defaults.c",
+      "/src/defaults_main.c"
+    ],
+    [
+      "./defaults"
+    ],
+    [
+      "readelf",
+      "-hW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-lW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-dW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-SW",
+      "defaults"
+    ],
+    [
+      "readelf",
+      "-p",
+      ".comment",
+      "defaults"
+    ]
+  ],
+  "controls": [
+    "stack_protector",
+    "fortify",
+    "stack_probing",
+    "entry_instruction",
+    "frame_pointer",
+    "common_symbols",
+    "unwind_tables",
+    "executable_stack",
+    "pie",
+    "relro",
+    "bind_now",
+    "build_id",
+    "red_zone"
+  ],
+  "identity": {
+    "assembler": "integrated",
+    "executables": {
+      "clang": "92a0ff2751ad344b94c7d30f53c56a71a5edfb6f867e7269a573e0e3f663786a"
+    },
+    "gcc_installation": "/usr/lib/gcc/x86_64-linux-gnu/14",
+    "libc": "ldd (Debian GLIBC 2.41-12+deb13u6) 2.41",
+    "linker": "GNU ld (GNU Binutils for Debian) 2.44",
+    "machine": "x86_64-unknown-linux-gnu",
+    "thread_model": "posix",
+    "version": "20.1.8",
+    "version_line": "clang version 20.1.8 (https://github.com/llvm/llvm-project 87f0227cb60147a26a1eeb4fb06e3b505e9c7261)"
+  },
+  "image": "docker.io/library/gcc@sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b",
+  "platform": "linux/amd64",
+  "probe_sources": {
+    "callconv.c": "4409188a41d3c817dd55b4a4a882a370ba36464934777dc7e864f38c2e1c2bdd",
+    "callconv_aarch64.S": "31d07e85c87c33de2814ef75eba8fe9439332f818a289cc03cf116479a6a1814",
+    "callconv_x86_64.S": "43278d6641eb1e6eded4e831dba34469844dc959b430de72c554bf3af8eeb6be",
+    "defaults.c": "efc9768840c956655d99fc0ae20c38307b91d47f37ae70ec515bfd7ebc482ebc",
+    "defaults_main.c": "bf3a4a44a9e7540e253e59a18efc4f1d53ff1e47df99849d611857a03a6a5aa3",
+    "layout.c": "ef069ce58c37ceb8ec9de64d647caccdc5216062e139dc6141e468fe2015ea4b",
+    "preserved.c": "a938dc015968471c1bcdb05d2ffce91dcaae64bb4c1b6c01d2562488b86f1ec3",
+    "preserved_aarch64.S": "ac45a24ac9db98de23ae0c59a98a5ba84f18da334f628db7e76206d3d86478eb",
+    "preserved_x86_64.S": "0f60f1739edeef53fddb58935af81d673e2a3bfd0964e188d4f7fe91ad2d5161",
+    "pressure.c": "7f63ed8de65888d3d75dca1fceee88e02a9f8f35d88d725b00742a08e9040b5c"
+  },
+  "schema": "fission-kb/compilerdb-observation/1",
+  "target_options": {
+    "march": "x86-64",
+    "mtune": "generic"
+  },
+  "toolchain_id": "clang-20.1.8"
+}

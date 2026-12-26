@@ -68,6 +68,16 @@ image on them. Its output is byte-identical to the committed
 `databases/functions`; the reproducibility workflow builds with both and
 compares. The Python builder stays until a later change removes it.
 
+## CompilerDB
+
+The CompilerDB dataset has two steps. `cargo xtask compilerdb probe` measures a
+pinned toolchain in its container and writes an observation; `cargo xtask
+compilerdb build` turns the committed observations into records and FPK2
+tables. The second step is byte-identical without Docker and is checked by
+`cargo xtask validate`. The first is checked only by running `cargo xtask
+compilerdb probe --check`, which no workflow does (see
+[`COMPILERDB.md`](COMPILERDB.md)).
+
 ## Boundary of the guarantee
 
 Rebuilds are byte-identical for the pinned compiler, flags and container. They

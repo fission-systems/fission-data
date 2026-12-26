@@ -16,6 +16,7 @@ pub mod dataset;
 pub mod facts;
 pub mod fixtures;
 pub mod matrix;
+pub mod report;
 
 /// The hand-written rules.
 pub const RULES: &str = "catalog/detection-rules.json";

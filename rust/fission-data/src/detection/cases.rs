@@ -36,6 +36,13 @@ pub struct Limit {
     pub reason: String,
 }
 
+/// Something detection does that no fixture measures.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotCovered {
+    pub what: String,
+    pub why: String,
+}
+
 /// One build and what is true of the binaries it gives.
 #[derive(Debug, Clone)]
 pub struct Case {
@@ -53,7 +60,7 @@ pub struct Case {
     /// The families of the compilers that built the code.
     pub compilers: BTreeSet<String>,
     /// The libraries detection has to report, with the version the binary
-    /// states.
+    /// states, or an empty text if it states none.
     pub libraries: BTreeMap<String, String>,
     /// Whether the binaries state the version of their compiler.
     pub versions: bool,
@@ -194,4 +201,34 @@ pub fn load(root: &Path) -> Result<Vec<Case>> {
         }
     }
     Ok(cases)
+}
+
+/// What the case list says no fixture measures.
+pub fn not_covered(root: &Path) -> Result<Vec<NotCovered>> {
+    load_toml(&root.join(CASES))?
+        .entry("not_covered")?
+        .map(Value::items)
+        .transpose()?
+        .unwrap_or_default()
+        .iter()
+        .map(|entry| {
+            let refuse = |reason: String| invalid(format!("{CASES}: not_covered: {reason}"));
+            for (key, _) in entry.as_map()?.iter() {
+                if key != "what" && key != "why" {
+                    return Err(refuse(format!("unknown key {key}")));
+                }
+            }
+            let text = |key: &str| -> Result<String> {
+                let text = text_at(entry, key)?;
+                if text.trim().is_empty() {
+                    return Err(refuse(format!("{key} is empty")));
+                }
+                Ok(text.to_owned())
+            };
+            Ok(NotCovered {
+                what: text("what")?,
+                why: text("why")?,
+            })
+        })
+        .collect()
 }

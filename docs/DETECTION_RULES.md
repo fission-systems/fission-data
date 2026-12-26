@@ -19,41 +19,61 @@ let resolver = KnowledgeResolver::embedded_detection()?;
 let candidates = resolver.detect_binary(&facts)?;
 ```
 
-The rules are in `catalog/detection-rules.json`. All of them are for x86_64
-ELF.
+The rules are in `catalog/detection-rules.json`, for x86_64 ELF and PE.
 
-| Rule | Reports | Evidence | Version |
-|---|---|---|---|
-| `go-elf` | `go` | ` Go buildinf:` and `go1.` in `.go.buildinfo` | yes |
-| `rust-elf` | `rustc` | `rustc version ` in `.comment` | yes |
-| `clang-elf` | `clang` | `clang version ` in `.comment` | yes |
-| `gcc-elf` | `gcc` | `GCC: (` in `.comment` | yes |
+| Rule | Format | Reports | Evidence | Version |
+|---|---|---|---|---|
+| `go-elf` | ELF | `go` | ` Go buildinf:` and `go1.` in `.go.buildinfo` | yes |
+| `rust-elf` | ELF | `rustc` | `rustc version ` in `.comment` | yes |
+| `clang-elf` | ELF | `clang` | `clang version ` in `.comment` | yes |
+| `gcc-elf` | ELF | `gcc` | `GCC: (` in `.comment` | yes |
+| `glibc-elf` | ELF | the library `glibc` | a required `GLIBC_` symbol version | the newest one required |
+| `go-pe` | PE | `go` | ` Go buildinf:` and `go1.` in `.data` | yes |
+| `rust-pe` | PE | `rustc` | `/rustc/<40 hex digits>/` in `.rdata` | no |
+| `mingw-pe` | PE | `mingw-w64` | `Mingw-w64 runtime failure:` and `GCC: (` in `.rdata` | no |
 
-One toolchain is reported for a binary. A Clang, Rust or Go binary on Linux
-also carries the GCC string of the C startup files, so each rule excludes the
-markers of the rules above it. rustc writes its version into `.comment` from
-1.73 on only. What an older release leaves is the source paths of the Rust
-standard library, so the Clang and GCC rules also stop at `library/core/src/`
-in `.rodata`, and no toolchain is named. A GCC version is left out when the
-strings state different ones.
+One toolchain is reported for a binary. A Clang, Rust or Go binary also
+carries marks of the C runtime it is linked with, so each rule excludes the
+markers of the rules that take precedence: Go, then Rust, then Clang, then GCC
+for ELF; Go, then Rust, then MinGW for PE. rustc writes its version into
+`.comment` from 1.73 on only. What an older release leaves in an ELF file is
+the source paths of the Rust standard library, so the Clang and GCC rules also
+stop at `library/core/src/` in `.rodata`, and no toolchain is named. A GCC
+version is left out when the strings state different ones.
+
+`mingw-w64` names the environment a Windows program was built for, whichever
+compiler was used: a Clang build carries the GCC strings of the runtime
+objects, so no version is read from them. There is no MSVC rule.
+
+The library is independent of the toolchain. Its version is the newest
+`GLIBC_` symbol version the binary requires: the oldest glibc it can run with,
+not the one it was built against.
 
 ### Where the answer is wrong or missing
 
-These configurations are built as fixtures, and the tests require exactly the
-answer given here (`limit` in `fixtures/detection/cases.toml`).
+[`DETECTION_REPORT.md`](DETECTION_REPORT.md) lists every false positive and
+false negative on the fixtures and what no fixture measures;
+`cargo xtask build-detection` writes it. The tests require exactly those
+answers (`limit` in `fixtures/detection/cases.toml`). In short:
 
 | Configuration | Answer |
 |---|---|
-| `.comment` removed (GCC, Clang, Rust) | nothing |
+| `.comment` removed (GCC, Clang, Rust on Linux) | no toolchain |
 | Clang with `-fno-ident` | `gcc`, wrongly: only the string of the startup files is left |
 | an object of GCC linked by Clang, or of Clang linked by GCC | `clang` only |
 | Rust built with rustc 1.72 or older | no toolchain |
 | a C program that holds a path with `library/core/src/` as data | no toolchain |
+| statically linked glibc | no `glibc` |
+| MinGW linked with `--gc-sections` | nothing: the linker drops the GCC identification strings |
+| a Windows C program that holds a Rust source path as data | `rustc`, wrongly |
+| a Windows C program that keeps Go's build information marks in writable data | `go`, wrongly |
+| MinGW without the runtime of mingw-w64 | nothing |
 
 A compiler that none of the rules knows, and that links the C startup files of
-GCC, would be reported as `gcc`, and as `clang` when the program also holds
-objects that Clang compiled. The release programs of LDC 1.41.0, a compiler for
-D, get both answers. LDC is not pinned, so no fixture measures that.
+GCC, would be reported as `gcc` or `mingw-w64`, and on Linux as `clang` when
+the program also holds objects that Clang compiled. The release programs of LDC
+1.41.0, a compiler for D, are reported as `gcc` or `clang`. LDC is not pinned,
+so no fixture measures that.
 
 ## Rule file
 
@@ -172,12 +192,14 @@ rules do. It writes:
 
 | File | Content |
 |---|---|
-| `datasets/fkb/detection/1.0.0/` | CompilerDB family records, PatternDB rule records and their provenance, as JSONL and FPK2 |
+| `datasets/fkb/detection/1.0.0/` | CompilerDB family records, the LibraryDB record of glibc, PatternDB rule records and their provenance, as JSONL and FPK2 |
+| `docs/DETECTION_REPORT.md` | the false positives and false negatives on the fixtures, and what no fixture measures |
 | `rust/fission-kb/data/detection.fpk3` | the image that `fission-kb` embeds |
 | `rust/fission-kb/data/detection.root` | its root digest, which `fission-kb` pins |
 
-A compiler family record names no version; the version of a binary belongs to
-the answer. The records are attested by the tool authority
+A compiler family record names no version, and the record of glibc has the
+fixed version `any`; the version of a binary belongs to the answer. The records
+are attested by the tool authority
 `fkb-detection-builder` with the role `test`: they are tested against the
 fixtures, and nobody has reviewed them. `cargo xtask validate` and the Rust
 tests rebuild the files and compare the bytes.

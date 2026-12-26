@@ -4,6 +4,8 @@
 # facts/; the binaries themselves are not kept.
 #
 # `compilers` and `libraries` say what is true, from how the binary is built.
+# A library version is what the binary states: the newest GLIBC_ version it
+# requires, or nothing for a statically linked one.
 # `limit` marks a configuration where detection is known to report something
 # else; `reports` is what it reports.
 schema = "fission-data/detection-cases/1"
@@ -20,6 +22,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["gcc"]
+libraries = { glibc = "2.2.5" }
 
 [[case]]
 name = "gcc-13.3.0-c"
@@ -31,6 +34,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["gcc"]
+libraries = { glibc = "2.34" }
 
 [[case]]
 name = "gcc-14.4.0-c"
@@ -42,6 +46,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["gcc"]
+libraries = { glibc = "2.34" }
 
 [[case]]
 name = "gcc-15.3.0-c"
@@ -53,6 +58,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["gcc"]
+libraries = { glibc = "2.34" }
 
 [[case]]
 name = "gcc-16.2.0-c"
@@ -64,6 +70,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["gcc"]
+libraries = { glibc = "2.34" }
 
 [[case]]
 name = "gcc-14.4.0-cpp"
@@ -75,6 +82,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["gcc"]
+libraries = { glibc = "2.34" }
 
 [[case]]
 name = "gcc-14.4.0-shared"
@@ -86,6 +94,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["gcc"]
+libraries = { glibc = "2.14" }
 
 [[case]]
 name = "gcc-14.4.0-static"
@@ -97,6 +106,8 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["gcc"]
+libraries = { glibc = "" }
+limit = { reports = ["gcc"], reason = "A statically linked glibc requires no symbol version, and no other mark of it is read." }
 
 [[case]]
 name = "gcc-14.4.0-decoy"
@@ -108,6 +119,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["gcc"]
+libraries = { glibc = "2.34" }
 
 # Clang
 
@@ -121,6 +133,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["clang"]
+libraries = { glibc = "2.34" }
 
 [[case]]
 name = "clang-23.1.8-c"
@@ -132,6 +145,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["clang"]
+libraries = { glibc = "2.34" }
 
 [[case]]
 name = "clang-20.1.8-cpp"
@@ -143,6 +157,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["clang"]
+libraries = { glibc = "2.34" }
 
 [[case]]
 name = "clang-20.1.8-decoy"
@@ -154,6 +169,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["clang"]
+libraries = { glibc = "2.34" }
 
 # Rust
 
@@ -167,6 +183,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["rustc"]
+libraries = { glibc = "2.34" }
 
 [[case]]
 name = "rustc-1.101.0"
@@ -178,6 +195,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["rustc"]
+libraries = { glibc = "2.34" }
 
 [[case]]
 name = "rustc-1.72.1"
@@ -189,7 +207,8 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["rustc"]
-limit = { reports = [], reason = "rustc 1.72 and older write no version into .comment. The source paths of the Rust standard library stop the rules for C compilers, so no toolchain is named." }
+libraries = { glibc = "2.34" }
+limit = { reports = ["glibc"], reason = "rustc 1.72 and older write no version into .comment. The source paths of the Rust standard library stop the rules for C compilers, so no toolchain is named." }
 
 # Go
 
@@ -251,6 +270,7 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["go"]
+libraries = { glibc = "2.34" }
 
 # Configurations in which the answer is known to be wrong or missing.
 
@@ -264,7 +284,8 @@ build = [
 ]
 binaries = ["nocomment"]
 compilers = ["gcc"]
-limit = { reports = [], reason = "The .comment section was removed, and no other mark of GCC is read." }
+libraries = { glibc = "2.34" }
+limit = { reports = ["glibc"], reason = "The .comment section was removed, and no other mark of GCC is read." }
 
 [[case]]
 name = "clang-20.1.8-nocomment"
@@ -276,7 +297,8 @@ build = [
 ]
 binaries = ["nocomment"]
 compilers = ["clang"]
-limit = { reports = [], reason = "The .comment section was removed, and no other mark of Clang is read." }
+libraries = { glibc = "2.34" }
+limit = { reports = ["glibc"], reason = "The .comment section was removed, and no other mark of Clang is read." }
 
 [[case]]
 name = "rustc-1.101.0-nocomment"
@@ -288,7 +310,8 @@ build = [
 ]
 binaries = ["nocomment"]
 compilers = ["rustc"]
-limit = { reports = [], reason = "The .comment section was removed, and no other mark of rustc is read." }
+libraries = { glibc = "2.34" }
+limit = { reports = ["glibc"], reason = "The .comment section was removed, and no other mark of rustc is read." }
 
 [[case]]
 name = "clang-20.1.8-fno-ident"
@@ -300,7 +323,8 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["clang"]
-limit = { reports = ["gcc"], reason = "Built with -fno-ident, so that only the mark of the GCC that built the C runtime start files is left." }
+libraries = { glibc = "2.34" }
+limit = { reports = ["gcc", "glibc"], reason = "Built with -fno-ident, so that only the mark of the GCC that built the C runtime start files is left." }
 
 [[case]]
 name = "clang-20.1.8-gcc-object"
@@ -313,7 +337,8 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["clang", "gcc"]
-limit = { reports = ["clang"], reason = "An object of GCC linked by Clang: the mark of the GCC code cannot be told from that of the start files." }
+libraries = { glibc = "2.34" }
+limit = { reports = ["clang", "glibc"], reason = "An object of GCC linked by Clang: the mark of the GCC code cannot be told from that of the start files." }
 
 [[case]]
 name = "gcc-14.4.0-rust-path-data"
@@ -325,7 +350,8 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["gcc"]
-limit = { reports = [], reason = "The program holds a path below the source tree of the Rust standard library as data: the GCC rule cannot tell it from a path of Rust code, and stops at it." }
+libraries = { glibc = "2.34" }
+limit = { reports = ["glibc"], reason = "The program holds a path below the source tree of the Rust standard library as data: the GCC rule cannot tell it from a path of Rust code, and stops at it." }
 
 [[case]]
 name = "gcc-14.4.0-clang-object"
@@ -338,4 +364,315 @@ build = [
 ]
 binaries = ["unstripped", "stripped"]
 compilers = ["clang", "gcc"]
-limit = { reports = ["clang"], reason = "An object of Clang linked by GCC: the mark of Clang takes precedence, and the GCC code is not told from that of the start files." }
+libraries = { glibc = "2.34" }
+limit = { reports = ["clang", "glibc"], reason = "An object of Clang linked by GCC: the mark of Clang takes precedence, and the GCC code is not told from that of the start files." }
+
+# A C program with no C library, so GCC without glibc.
+
+[[case]]
+name = "gcc-14.4.0-freestanding"
+toolchain = "gcc-14.4.0"
+sources = ["freestanding.c"]
+build = [
+  ["gcc", "-O2", "-nostdlib", "-static", "-o", "unstripped", "freestanding.c"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["gcc"]
+
+# A C program that links a Rust or a Go static library.
+
+[[case]]
+name = "rustc-1.101.0-staticlib-in-c"
+toolchain = "rustc-1.101.0"
+sources = ["main_with_part.c", "part.rs"]
+build = [
+  ["rustc", "--crate-type", "staticlib", "-C", "opt-level=2", "-C", "panic=abort", "-o", "libpart.a", "part.rs"],
+  ["gcc", "-O2", "-o", "unstripped", "main_with_part.c", "libpart.a", "-lpthread", "-ldl", "-lm"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["gcc", "rustc"]
+libraries = { glibc = "2.34" }
+limit = { reports = ["glibc", "rustc"], reason = "A C program that links a Rust static library: the marks of the Rust code decide." }
+
+[[case]]
+name = "go-1.27.5-c-archive-in-c"
+toolchain = "go-1.27.5"
+sources = ["main_with_part.c", "part.go"]
+build = [
+  ["env", "CGO_ENABLED=1", "go", "build", "-buildmode=c-archive", "-o", "libpart.a", "part.go"],
+  ["gcc", "-O2", "-o", "unstripped", "main_with_part.c", "libpart.a", "-lpthread"],
+  ["strip", "--strip-all", "-o", "stripped", "unstripped"],
+]
+binaries = ["unstripped", "stripped"]
+compilers = ["gcc", "go"]
+libraries = { glibc = "2.34" }
+limit = { reports = ["glibc", "go"], reason = "A C program that links a Go archive: the marks of the Go code decide." }
+
+# MinGW: the mingw-w64 environment, whichever compiler was used. The GNU linker
+# and strip write the time into a PE header, so every case that runs them sets
+# it.
+
+[[case]]
+name = "mingw-12.0.0-gcc-c"
+toolchain = "mingw-w64-12.0.0-gcc-14.2.0"
+sources = ["hello.c"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-gcc-win32", "-O2", "-o", "unstripped.exe", "hello.c"],
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-strip", "--strip-all", "-o", "stripped.exe", "unstripped.exe"],
+]
+binaries = ["unstripped.exe", "stripped.exe"]
+compilers = ["mingw-w64"]
+versions = false
+
+[[case]]
+name = "mingw-12.0.0-gcc-posix-c"
+toolchain = "mingw-w64-12.0.0-gcc-14.2.0"
+sources = ["hello.c"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-gcc-posix", "-O2", "-o", "unstripped.exe", "hello.c"],
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-strip", "--strip-all", "-o", "stripped.exe", "unstripped.exe"],
+]
+binaries = ["unstripped.exe", "stripped.exe"]
+compilers = ["mingw-w64"]
+versions = false
+
+[[case]]
+name = "mingw-12.0.0-gcc-cpp"
+toolchain = "mingw-w64-12.0.0-gcc-14.2.0"
+sources = ["hello.cpp"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-g++-win32", "-O2", "-o", "unstripped.exe", "hello.cpp"],
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-strip", "--strip-all", "-o", "stripped.exe", "unstripped.exe"],
+]
+binaries = ["unstripped.exe", "stripped.exe"]
+compilers = ["mingw-w64"]
+versions = false
+
+[[case]]
+name = "mingw-12.0.0-gcc-shared"
+toolchain = "mingw-w64-12.0.0-gcc-14.2.0"
+sources = ["library.c"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-gcc-win32", "-O2", "-shared", "-o", "unstripped.dll", "library.c"],
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-strip", "--strip-all", "-o", "stripped.dll", "unstripped.dll"],
+]
+binaries = ["unstripped.dll", "stripped.dll"]
+compilers = ["mingw-w64"]
+versions = false
+
+[[case]]
+name = "mingw-12.0.0-gcc-gc-sections"
+toolchain = "mingw-w64-12.0.0-gcc-14.2.0"
+sources = ["hello.c"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-gcc-win32", "-O2", "-ffunction-sections", "-fdata-sections", "-Wl,--gc-sections", "-s", "-o", "stripped.exe", "hello.c"],
+]
+binaries = ["stripped.exe"]
+compilers = ["mingw-w64"]
+versions = false
+limit = { reports = [], reason = "Built with -ffunction-sections, -fdata-sections, --gc-sections and -s: the result keeps the runtime message of mingw-w64 but no GCC identification string, one of the two marks of the rule." }
+
+[[case]]
+name = "mingw-12.0.0-gcc-gc-sections-only"
+toolchain = "mingw-w64-12.0.0-gcc-14.2.0"
+sources = ["hello.c"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-gcc-win32", "-O2", "-Wl,--gc-sections", "-o", "unstripped.exe", "hello.c"],
+]
+binaries = ["unstripped.exe"]
+compilers = ["mingw-w64"]
+versions = false
+limit = { reports = [], reason = "Linked with --gc-sections alone: the linker drops the GCC identification strings, one of the two marks of the rule." }
+
+[[case]]
+name = "mingw-12.0.0-clang-20.1.8-c"
+toolchain = "clang-20.1.8"
+with = ["mingw-w64-12.0.0-gcc-14.2.0"]
+sources = ["hello.c"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "clang", "--target=x86_64-w64-mingw32", "-O2", "-o", "unstripped.exe", "hello.c"],
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-strip", "--strip-all", "-o", "stripped.exe", "unstripped.exe"],
+]
+binaries = ["unstripped.exe", "stripped.exe"]
+compilers = ["mingw-w64"]
+versions = false
+
+# Go for Windows.
+
+[[case]]
+name = "go-1.23.12-windows"
+toolchain = "go-1.23.12"
+sources = ["hello.go"]
+build = [
+  ["env", "CGO_ENABLED=0", "GOOS=windows", "GOARCH=amd64", "go", "build", "-o", "unstripped.exe", "hello.go"],
+  ["env", "CGO_ENABLED=0", "GOOS=windows", "GOARCH=amd64", "go", "build", "-ldflags=-s -w", "-o", "stripped.exe", "hello.go"],
+]
+binaries = ["unstripped.exe", "stripped.exe"]
+compilers = ["go"]
+
+[[case]]
+name = "go-1.25.14-windows"
+toolchain = "go-1.25.14"
+sources = ["hello.go"]
+build = [
+  ["env", "CGO_ENABLED=0", "GOOS=windows", "GOARCH=amd64", "go", "build", "-o", "unstripped.exe", "hello.go"],
+  ["env", "CGO_ENABLED=0", "GOOS=windows", "GOARCH=amd64", "go", "build", "-ldflags=-s -w", "-o", "stripped.exe", "hello.go"],
+]
+binaries = ["unstripped.exe", "stripped.exe"]
+compilers = ["go"]
+
+[[case]]
+name = "go-1.26.12-windows"
+toolchain = "go-1.26.12"
+sources = ["hello.go"]
+build = [
+  ["env", "CGO_ENABLED=0", "GOOS=windows", "GOARCH=amd64", "go", "build", "-o", "unstripped.exe", "hello.go"],
+  ["env", "CGO_ENABLED=0", "GOOS=windows", "GOARCH=amd64", "go", "build", "-ldflags=-s -w", "-o", "stripped.exe", "hello.go"],
+]
+binaries = ["unstripped.exe", "stripped.exe"]
+compilers = ["go"]
+
+[[case]]
+name = "go-1.27.5-windows"
+toolchain = "go-1.27.5"
+sources = ["hello.go"]
+build = [
+  ["env", "CGO_ENABLED=0", "GOOS=windows", "GOARCH=amd64", "go", "build", "-o", "unstripped.exe", "hello.go"],
+  ["env", "CGO_ENABLED=0", "GOOS=windows", "GOARCH=amd64", "go", "build", "-ldflags=-s -w", "-o", "stripped.exe", "hello.go"],
+]
+binaries = ["unstripped.exe", "stripped.exe"]
+compilers = ["go"]
+
+[[case]]
+name = "go-1.27.5-windows-cgo"
+toolchain = "go-1.27.5"
+with = ["mingw-w64-12.0.0-gcc-14.2.0"]
+sources = ["cgo.go"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "CGO_ENABLED=1", "CC=x86_64-w64-mingw32-gcc-win32", "GOOS=windows", "GOARCH=amd64", "go", "build", "-o", "unstripped.exe", "cgo.go"],
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-strip", "--strip-all", "-o", "stripped.exe", "unstripped.exe"],
+]
+binaries = ["unstripped.exe", "stripped.exe"]
+compilers = ["go"]
+
+# Rust for the windows-gnu target.
+
+[[case]]
+name = "rustc-1.97.1-windows"
+toolchain = "rustc-1.97.1"
+with = ["mingw-w64-12.0.0-gcc-14.2.0"]
+sources = ["hello.rs"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "rustc", "-C", "opt-level=2", "--target", "x86_64-pc-windows-gnu", "-C", "linker=x86_64-w64-mingw32-gcc-win32", "-o", "unstripped.exe", "hello.rs"],
+  ["env", "SOURCE_DATE_EPOCH=0", "rustc", "-C", "opt-level=2", "-C", "strip=symbols", "--target", "x86_64-pc-windows-gnu", "-C", "linker=x86_64-w64-mingw32-gcc-win32", "-o", "stripped.exe", "hello.rs"],
+]
+binaries = ["unstripped.exe", "stripped.exe"]
+compilers = ["rustc"]
+versions = false
+
+[[case]]
+name = "rustc-1.101.0-windows"
+toolchain = "rustc-1.101.0"
+with = ["mingw-w64-12.0.0-gcc-14.2.0"]
+sources = ["hello.rs"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "rustc", "-C", "opt-level=2", "--target", "x86_64-pc-windows-gnu", "-C", "linker=x86_64-w64-mingw32-gcc-win32", "-o", "unstripped.exe", "hello.rs"],
+  ["env", "SOURCE_DATE_EPOCH=0", "rustc", "-C", "opt-level=2", "-C", "strip=symbols", "--target", "x86_64-pc-windows-gnu", "-C", "linker=x86_64-w64-mingw32-gcc-win32", "-o", "stripped.exe", "hello.rs"],
+]
+binaries = ["unstripped.exe", "stripped.exe"]
+compilers = ["rustc"]
+versions = false
+
+[[case]]
+name = "rustc-1.101.0-windows-small"
+toolchain = "rustc-1.101.0"
+with = ["mingw-w64-12.0.0-gcc-14.2.0"]
+sources = ["hello.rs"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "rustc", "-C", "opt-level=z", "-C", "panic=abort", "-C", "lto=fat", "-C", "codegen-units=1", "-C", "strip=symbols", "--target", "x86_64-pc-windows-gnu", "-C", "linker=x86_64-w64-mingw32-gcc-win32", "-o", "stripped.exe", "hello.rs"],
+]
+binaries = ["stripped.exe"]
+compilers = ["rustc"]
+versions = false
+
+# Windows programs that the rules get wrong or miss.
+
+[[case]]
+name = "mingw-12.0.0-gcc-decoy"
+toolchain = "mingw-w64-12.0.0-gcc-14.2.0"
+sources = ["decoy.c"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-gcc-win32", "-O2", "-o", "unstripped.exe", "decoy.c"],
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-strip", "--strip-all", "-o", "stripped.exe", "unstripped.exe"],
+]
+binaries = ["unstripped.exe", "stripped.exe"]
+compilers = ["mingw-w64"]
+versions = false
+limit = { reports = ["rustc"], reason = "The program holds the text of a Rust source path as data: the Rust rule cannot tell it from a path of its own, and the MinGW rule stops at it." }
+
+[[case]]
+name = "mingw-12.0.0-gcc-go-data"
+toolchain = "mingw-w64-12.0.0-gcc-14.2.0"
+sources = ["go_data.c"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-gcc-win32", "-O2", "-o", "unstripped.exe", "go_data.c"],
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-strip", "--strip-all", "-o", "stripped.exe", "unstripped.exe"],
+]
+binaries = ["unstripped.exe", "stripped.exe"]
+compilers = ["mingw-w64"]
+versions = false
+limit = { reports = ["go"], reason = "The program keeps the marks of Go build information in writable data: the Go rule reads them there, and the MinGW rule stops at them." }
+
+[[case]]
+name = "mingw-12.0.0-gcc-freestanding"
+toolchain = "mingw-w64-12.0.0-gcc-14.2.0"
+sources = ["freestanding_pe.c"]
+build = [
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-gcc-win32", "-O2", "-nostdlib", "-Wl,--entry=entry", "-o", "unstripped.exe", "freestanding_pe.c"],
+  ["env", "SOURCE_DATE_EPOCH=0", "x86_64-w64-mingw32-strip", "--strip-all", "-o", "stripped.exe", "unstripped.exe"],
+]
+binaries = ["unstripped.exe", "stripped.exe"]
+compilers = ["mingw-w64"]
+versions = false
+limit = { reports = [], reason = "Linked without the runtime of mingw-w64, whose message is one of the two marks of the rule." }
+
+# What no fixture measures. The report lists these, so that an empty table of
+# wrong answers is not read as covering them.
+
+[[not_covered]]
+what = "Programs that MSVC compiles."
+why = "No rule reads a Rich header or a linker version yet, so such a program is expected to get no toolchain candidate."
+
+[[not_covered]]
+what = "Rust for Windows linked by the MSVC linker."
+why = "The Rust rule for PE files is expected to hold for its source paths; no fixture builds one."
+
+[[not_covered]]
+what = "Other architectures and formats."
+why = "32-bit x86, Arm, AArch64 and Mach-O binaries get no candidate at all."
+
+[[not_covered]]
+what = "Compilers that are not pinned."
+why = "A program of another compiler that is linked with the start files of GCC is expected to be reported as GCC, or as MinGW, and as Clang when it also holds objects that Clang compiled: release programs of LDC 1.41.0 are reported as GCC or Clang."
+
+[[not_covered]]
+what = "Distribution builds of GCC and Clang."
+why = "Only the pinned toolchains and the start files of their image state versions here; the version strings of other distributions were not measured."
+
+[[not_covered]]
+what = "Other C libraries."
+why = "No fixture links musl, uClibc or bionic. The glibc rule needs a required version that starts with GLIBC_."
+
+[[not_covered]]
+what = "A Rust or Go library linked into a Windows C program."
+why = "Its marks are expected to decide, as they do on Linux. A Rust part that holds no /rustc/ path leaves none, and the program is then expected to be reported as MinGW."
+
+[[not_covered]]
+what = "Rust for Windows without the standard library of a release."
+why = "A program without std, with remapped paths or with a std built locally may hold no /rustc/ path, and then may be reported as MinGW or not at all."
+
+[[not_covered]]
+what = "Packed, obfuscated or edited binaries."
+why = "No fixture changes a binary after it is linked, except by stripping it or removing .comment."

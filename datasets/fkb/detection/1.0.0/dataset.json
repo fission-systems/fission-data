@@ -5,31 +5,41 @@
       "container": "compilers",
       "format": "fpk2",
       "fpk": "compilers.fpk",
-      "fpk_sha256": "ee685855f5a54f981d78ce26bbec2ba00f9dc02510ab6f90698c6d7f379a9f3c",
+      "fpk_sha256": "8b63cec2952ba494da7ba7ac66e12def53bb004d16ce3610d0f1fd14243f2025",
       "jsonl": "compilers.jsonl",
-      "jsonl_sha256": "588cbdd123122ede9934aa8b9031b750580a3268234a53c4dc152e10e5c2aa55",
+      "jsonl_sha256": "eb0e6f8a407fb05e67995195c0d8a3148a867004ca0eb00e3ca1912e2928b26a",
       "kind": 25,
-      "record_count": 4
+      "record_count": 5
+    },
+    "library": {
+      "container": "libraries",
+      "format": "fpk2",
+      "fpk": "libraries.fpk",
+      "fpk_sha256": "86ae907ba49e5cf98f825d8beafe3032fb68de7642849a5c148e7a5797176038",
+      "jsonl": "libraries.jsonl",
+      "jsonl_sha256": "9d049f1cbf378bc9709c6142ed56e7c59e01f50aea2dfa57d9892f6caaac378d",
+      "kind": 24,
+      "record_count": 1
     },
     "pattern": {
       "container": "patterns",
       "format": "fpk2",
       "fpk": "patterns.fpk",
-      "fpk_sha256": "ab2f2da348b5efefd0de8857dd1258332f922b9e26353c958d10c9842ec546fd",
+      "fpk_sha256": "5dad3d33db373fe07cecaa9c9cb740632af33b0393bbd5c33d0a3df337069989",
       "jsonl": "patterns.jsonl",
-      "jsonl_sha256": "fa9eed6ea42c91f4e65296d3b40a13834ac931f9df69b9a878ca2885144756c2",
+      "jsonl_sha256": "b9faad879c7f0b940d9e1904c5a4e071bd93171849c435598f3799832458cfe8",
       "kind": 28,
-      "record_count": 4
+      "record_count": 8
     },
     "provenance": {
       "container": "provenance",
       "format": "fpk2",
       "fpk": "provenance.fpk",
-      "fpk_sha256": "331ed1d6671f964c1405234ddad854f1b1e173483a651208f1ce1050555c6dee",
+      "fpk_sha256": "7a0d646e990ae497c28d7e598c50eb89d306c49546bd91a3f57c706091f9d16c",
       "jsonl": "provenance.jsonl",
-      "jsonl_sha256": "b6a2f12627a603bd78f08cf274a2fcecd09210e0f1f0e4d3bbb85c918da2f98a",
+      "jsonl_sha256": "c64d1849f80d20d72461c1584a8de8cb963141a9fb49b180379a0f58d4318fbe",
       "kind": 26,
-      "record_count": 29
+      "record_count": 40
     }
   },
   "rulesets": {
@@ -51,6 +61,7 @@
     "go-1.25.14",
     "go-1.26.12",
     "go-1.27.5",
+    "mingw-w64-12.0.0-gcc-14.2.0",
     "rustc-1.101.0",
     "rustc-1.72.1",
     "rustc-1.97.1"

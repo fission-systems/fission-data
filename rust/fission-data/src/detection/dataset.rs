@@ -18,7 +18,7 @@ use crate::detection::cases::{self, Case};
 use crate::detection::facts::Needles;
 use crate::detection::fixtures::{self, Fixture};
 use crate::detection::matrix::{self, target_name, Matrix, RuleCount};
-use crate::detection::{rules, CASES, FIXTURES, RULES, SOURCES};
+use crate::detection::{report, rules, CASES, FIXTURES, RULES, SOURCES};
 use crate::error::{Error, Result};
 use crate::json::indented;
 use crate::kb::common::{from_json, invalid, sha256_hex, strings, text_at};
@@ -36,6 +36,8 @@ pub const DATASET_ID: &str = "detection/1.0.0";
 /// The image that fission-kb embeds, and its root digest.
 pub const IMAGE: &str = "rust/fission-kb/data/detection.fpk3";
 pub const IMAGE_ROOT: &str = "rust/fission-kb/data/detection.root";
+/// What the rules get wrong on the fixtures and what no fixture measures.
+pub const REPORT: &str = "docs/DETECTION_REPORT.md";
 const LICENSE: &str = "Apache-2.0";
 /// The registered tool authority that attests the rules.
 const AUTHORITY: &str = "fkb-detection-builder";
@@ -43,7 +45,8 @@ const AUTHORITY: &str = "fkb-detection-builder";
 /// is small and ships inside the library.
 const PAGE_SIZE: u32 = 4096;
 /// The tables of the dataset: domain, FPK2 kind and file name.
-const TABLES: [(&str, u16, &str); 3] = [
+const TABLES: [(&str, u16, &str); 4] = [
+    ("library", 24, "libraries"),
     ("compiler", 25, "compilers"),
     ("provenance", 26, "provenance"),
     ("pattern", 28, "patterns"),
@@ -65,6 +68,8 @@ fn languages(name: &str) -> Result<&'static [&'static str]> {
         "clang" | "gcc" => Ok(&["c", "cpp"]),
         "go" => Ok(&["go"]),
         "rustc" => Ok(&["rust"]),
+        "mingw-w64" => Ok(&["c", "cpp"]),
+        "glibc" => Ok(&["c", "cpp", "go", "rust"]),
         _ => Err(invalid(format!("no language is known for {name}"))),
     }
 }
@@ -255,27 +260,14 @@ fn add_compilers(
             families.entry(family).or_default().push(rule);
         }
     }
-    let mut ids = BTreeMap::new();
+    let mut entity_ids = BTreeMap::new();
     for (family, of_family) in families {
         let descriptor = Value::table([("scope", Value::str("family"))]);
         let id = compiler_id(family, &descriptor)?;
-        let rule_ids: BTreeSet<&str> = of_family.iter().map(|rule| rule.id()).collect();
+        let positives = positives(matrix, &of_family);
         let mut evidence = shared.to_vec();
-        let positives: Vec<String> = matrix
-            .rules
-            .iter()
-            .filter(|count| rule_ids.contains(count.id.as_str()))
-            .flat_map(|count| count.positives.clone())
-            .collect();
         for (toolchain, platform) in toolchains_of(fixtures, &positives, Some(family)) {
             evidence.push(records.pin(pins, toolchain, platform)?);
-        }
-        let mut targets = Vec::new();
-        for rule in of_family {
-            let target = target(rule.binary_format())?;
-            if !targets.contains(&target) {
-                targets.push(target);
-            }
         }
         let payload = Value::table([("family", Value::str(family)), ("descriptor", descriptor)]);
         let record = envelope(
@@ -283,13 +275,81 @@ fn add_compilers(
             "compiler",
             &id,
             languages(family)?,
-            targets,
+            targets(&of_family)?,
             payload,
         )?;
         records.pending.push((record, evidence));
-        ids.insert(family.to_owned(), id);
+        entity_ids.insert(family.to_owned(), id);
     }
-    Ok(ids)
+    Ok(entity_ids)
+}
+
+/// The LibraryDB package records, one for each library that a rule names, by
+/// the name. Their version is `any`: the one a binary states belongs to the
+/// answer, not to the record.
+fn add_libraries(
+    records: &mut Records,
+    pins: &Pins,
+    rules: &RuleSet,
+    matrix: &Matrix,
+    fixtures: &[Fixture<'_>],
+    shared: &[String],
+) -> Result<BTreeMap<String, String>> {
+    let mut libraries = BTreeMap::<&str, Vec<&Rule>>::new();
+    for rule in rules.rules() {
+        if let RuleTarget::Library(name) = rule.target() {
+            libraries.entry(name).or_default().push(rule);
+        }
+    }
+    let mut entity_ids = BTreeMap::new();
+    for (name, of_library) in libraries {
+        let id = format!("library:native:{name}:any");
+        let positives = positives(matrix, &of_library);
+        let mut evidence = shared.to_vec();
+        for (toolchain, platform) in toolchains_of(fixtures, &positives, None) {
+            evidence.push(records.pin(pins, toolchain, platform)?);
+        }
+        let payload = Value::table([("name", Value::str(name)), ("version", Value::str("any"))]);
+        let record = envelope(
+            "library",
+            "package",
+            &id,
+            languages(name)?,
+            targets(&of_library)?,
+            payload,
+        )?;
+        records.pending.push((record, evidence));
+        entity_ids.insert(name.to_owned(), id);
+    }
+    Ok(entity_ids)
+}
+
+/// The fixtures that the given rules have as positives.
+fn positives(matrix: &Matrix, of_rules: &[&Rule]) -> Vec<String> {
+    matrix
+        .rules
+        .iter()
+        .filter(|count| of_rules.iter().any(|rule| rule.id() == count.id))
+        .flat_map(|count| count.positives.clone())
+        .collect()
+}
+
+/// The targets of the formats of the given rules.
+fn targets(of_rules: &[&Rule]) -> Result<Vec<Value>> {
+    let mut targets = Vec::new();
+    for rule in of_rules {
+        let target = target(rule.binary_format())?;
+        if !targets.contains(&target) {
+            targets.push(target);
+        }
+    }
+    Ok(targets)
+}
+
+/// The entity ids of the records that rules point at, by family or library.
+struct Pointed {
+    compilers: BTreeMap<String, String>,
+    libraries: BTreeMap<String, String>,
 }
 
 /// The PatternDB record of every rule.
@@ -299,14 +359,14 @@ fn add_patterns(
     rules: &RuleSet,
     matrix: &Matrix,
     fixtures: &[Fixture<'_>],
-    compilers: &BTreeMap<String, String>,
+    pointed: &Pointed,
     shared: &[String],
 ) -> Result<()> {
     for rule in rules.rules() {
         let name = target_name(rule.target());
         let target_ref = match rule.target() {
-            RuleTarget::Compiler(family) => compilers.get(family),
-            RuleTarget::Library(_) => None,
+            RuleTarget::Compiler(family) => pointed.compilers.get(family),
+            RuleTarget::Library(library) => pointed.libraries.get(library),
         }
         .ok_or_else(|| invalid(format!("rule {}: no record of {name}", rule.id())))?;
         let count: &RuleCount = matrix
@@ -317,7 +377,7 @@ fn add_patterns(
         let measured = Value::table([
             ("rule", Value::str(rule.id())),
             ("positives", strings(&count.positives)),
-            ("negatives", Value::Int(count.negatives as i128)),
+            ("negatives", Value::Int(count.negatives.len() as i128)),
             ("false_positives", strings(&count.false_positives)),
             ("misses", strings(&count.misses)),
         ]);
@@ -501,14 +561,17 @@ pub fn build(root: &Path) -> Result<Built> {
 
     let mut records = Records::default();
     let shared = shared_evidence(&mut records, root, &cases, &fixtures)?;
-    let compilers = add_compilers(&mut records, &pins, &rules, &matrix, &fixtures, &shared)?;
+    let pointed = Pointed {
+        compilers: add_compilers(&mut records, &pins, &rules, &matrix, &fixtures, &shared)?,
+        libraries: add_libraries(&mut records, &pins, &rules, &matrix, &fixtures, &shared)?,
+    };
     add_patterns(
         &mut records,
         &pins,
         &rules,
         &matrix,
         &fixtures,
-        &compilers,
+        &pointed,
         &shared,
     )?;
     let toolchains = fixtures
@@ -529,6 +592,11 @@ pub fn build(root: &Path) -> Result<Built> {
         .collect();
     files.insert(IMAGE.to_owned(), image);
     files.insert(IMAGE_ROOT.to_owned(), format!("{hex}\n").into_bytes());
+    let not_covered = cases::not_covered(root)?;
+    files.insert(
+        REPORT.to_owned(),
+        report::render(&matrix, &fixtures, &not_covered).into_bytes(),
+    );
     Ok(Built {
         files,
         rules: matrix.rules,

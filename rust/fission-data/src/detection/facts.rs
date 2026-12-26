@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use fission_kb::detection::{BinaryFacts, BinaryFormat, LinkerVersion, RuleSet};
 use object::read::elf::{ElfFile64, FileHeader};
+use object::read::pe::{ImageNtHeaders, ImageOptionalHeader, PeFile64};
 use object::read::{Object, ObjectSection};
 use object::{elf, Architecture, Endianness};
 
@@ -47,6 +48,34 @@ struct Needle {
     text: String,
     /// The whole string has to be the text.
     equals: bool,
+    /// Exactly this many lowercase hex digits follow the text, then the other
+    /// text.
+    followed_by: Option<(usize, String)>,
+}
+
+impl Needle {
+    /// Where the condition holds in `run`, as the matcher decides it.
+    fn starts(&self, run: &str) -> Vec<usize> {
+        if self.equals {
+            return (run == self.text).then_some(0).into_iter().collect();
+        }
+        match &self.followed_by {
+            None => run.match_indices(&self.text).map(|(at, _)| at).collect(),
+            // Every position: the matcher also reads overlapping ones.
+            Some((digits, then)) => (0..run.len())
+                .filter(|at| {
+                    run[*at..].strip_prefix(&self.text).is_some_and(|rest| {
+                        let found = rest
+                            .bytes()
+                            .take_while(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                            .take(digits + 1)
+                            .count();
+                        found == *digits && rest[found..].starts_with(then.as_str())
+                    })
+                })
+                .collect(),
+        }
+    }
 }
 
 /// The texts that the conditions of a rule file look for, by format and
@@ -80,12 +109,31 @@ impl Needles {
                             rule.id()
                         )));
                     };
+                    let followed_by = wanted
+                        .get("followed_by")
+                        .map(|run| {
+                            run["hex_digits"]
+                                .as_u64()
+                                .and_then(|digits| usize::try_from(digits).ok())
+                                .map(|digits| {
+                                    let then = run["then"].as_str().unwrap_or_default();
+                                    (digits, then.to_owned())
+                                })
+                                .ok_or_else(|| {
+                                    invalid(format!(
+                                        "rule {}: followed_by names no count",
+                                        rule.id()
+                                    ))
+                                })
+                        })
+                        .transpose()?;
                     needles
                         .entry((format, section.to_owned()))
                         .or_default()
                         .insert(Needle {
                             text: text.to_owned(),
                             equals,
+                            followed_by,
                         });
                 }
             }
@@ -105,7 +153,11 @@ impl Needles {
             }
             for needle in needles {
                 let kind = if needle.equals { "equals" } else { "contains" };
-                listed.push_str(&format!("{format}\t{section}\t{kind}\t{:?}\n", needle.text));
+                listed.push_str(&format!("{format}\t{section}\t{kind}\t{:?}", needle.text));
+                if let Some((digits, then)) = &needle.followed_by {
+                    listed.push_str(&format!("\tfollowed_by\t{digits}\t{then:?}"));
+                }
+                listed.push('\n');
             }
         }
         sha256_hex(listed.as_bytes())
@@ -131,12 +183,7 @@ fn matching_strings<'a>(bytes: &'a [u8], needles: &BTreeSet<Needle>) -> Vec<&'a 
     let mut counts = BTreeMap::<&Needle, usize>::new();
     for run in printable_strings(bytes) {
         for needle in needles {
-            let starts: Vec<usize> = if needle.equals {
-                (run == needle.text).then_some(0).into_iter().collect()
-            } else {
-                run.match_indices(&needle.text).map(|(at, _)| at).collect()
-            };
-            for at in starts {
+            for at in needle.starts(run) {
                 let count = counts.entry(needle).or_default();
                 if *count == PER_NEEDLE {
                     break;
@@ -208,14 +255,40 @@ fn sections<'data>(file: &impl Object<'data>) -> object::read::Result<Vec<Sectio
         .collect()
 }
 
+/// Why a file cannot be read.
+fn unreadable(error: object::read::Error) -> Error {
+    invalid(format!("unreadable binary: {error}"))
+}
+
 impl Binary {
-    /// Reads a 64-bit ELF file.
+    /// Reads a 64-bit ELF or PE file.
     pub fn parse(data: &[u8]) -> Result<Self> {
-        let unreadable =
-            |error: object::read::Error| invalid(format!("unreadable binary: {error}"));
-        if !data.starts_with(&elf::ELFMAG) {
-            return Err(invalid("not an ELF file"));
+        if data.starts_with(&elf::ELFMAG) {
+            Self::parse_elf(data)
+        } else if data.starts_with(b"MZ") {
+            Self::parse_pe(data)
+        } else {
+            Err(invalid("not an ELF or PE file"))
         }
+    }
+
+    fn parse_pe(data: &[u8]) -> Result<Self> {
+        let file = PeFile64::parse(data).map_err(unreadable)?;
+        let header = file.nt_headers().optional_header();
+        Ok(Self {
+            format: BinaryFormat::Pe,
+            architecture: architecture_name(file.architecture()),
+            sections: sections(&file).map_err(unreadable)?,
+            required_versions: Vec::new(),
+            rich_header: Some(file.rich_header_info().is_some()),
+            linker_version: Some(LinkerVersion {
+                major: header.major_linker_version(),
+                minor: header.minor_linker_version(),
+            }),
+        })
+    }
+
+    fn parse_elf(data: &[u8]) -> Result<Self> {
         let file = ElfFile64::<Endianness>::parse(data).map_err(unreadable)?;
         Ok(Self {
             format: BinaryFormat::Elf,

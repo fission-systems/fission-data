@@ -180,7 +180,9 @@ with `cargo xtask compilerdb probe --check` (see
 The detection rules that `fission-kb` embeds are rebuilt from committed fixtures
 with `cargo xtask build-detection`, and the fixtures are captured again in the
 pinned containers with `cargo xtask capture-detection --check` (see
-[`docs/DETECTION_RULES.md`](docs/DETECTION_RULES.md)).
+[`docs/DETECTION_RULES.md`](docs/DETECTION_RULES.md)). What the rules get wrong
+or miss on the fixtures is listed in
+[`docs/DETECTION_REPORT.md`](docs/DETECTION_REPORT.md).
 
 See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md),
 [`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) and

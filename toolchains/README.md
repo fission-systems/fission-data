@@ -25,10 +25,11 @@ Debian base.
 records it in CompilerDB ([`docs/COMPILERDB.md`](../docs/COMPILERDB.md)).
 
 `cargo xtask capture-detection` builds the fixture programs of the detection
-rules with the pinned GCC, Clang, rustc and Go toolchains
-([`docs/DETECTION_RULES.md`](../docs/DETECTION_RULES.md)). rustc 1.72.1 is
-pinned for them alone: it is the last release that writes no version into
-`.comment`.
+rules with the pinned GCC, Clang, rustc, Go and MinGW toolchains
+([`docs/DETECTION_RULES.md`](../docs/DETECTION_RULES.md)). The rustc pins that
+build Windows fixtures also carry the standard library of
+`x86_64-pc-windows-gnu`, which needs a MinGW toolchain beside it to link. rustc 1.72.1 is pinned for them alone: it is
+the last release that writes no version into `.comment`.
 
 `checksum_origin` says who states the SHA-256:
 

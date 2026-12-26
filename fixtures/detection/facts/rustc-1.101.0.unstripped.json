@@ -79,7 +79,8 @@
     {
       "archives": [
         "e4b015cbd2cc8abd44ab79e97f813e9f6053069ef1cb3093829d2f25e1a6baed",
-        "6114df92459b012144a6cdefd7779549344a115cb145d55541a51cba7719b3b4"
+        "6114df92459b012144a6cdefd7779549344a115cb145d55541a51cba7719b3b4",
+        "5ea6ae34ad54afa4a0c1a754777b1158672b4dba4e6f903f50c8e4d4616b306d"
       ],
       "family": "rustc",
       "id": "rustc-1.101.0",

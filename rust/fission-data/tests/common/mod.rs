@@ -83,7 +83,7 @@ impl Repo {
         ] {
             copy_tree(&source.join(directory), &repo.path(directory));
         }
-        for file in ["LICENSE", "NOTICE"] {
+        for file in ["LICENSE", "NOTICE", "docs/DETECTION_REPORT.md"] {
             fs::copy(source.join(file), repo.path(file)).unwrap();
         }
         copy_tree(&source.join("toolchains"), &repo.path("toolchains"));

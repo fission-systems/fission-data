@@ -1,0 +1,71 @@
+{
+  "binary": "unstripped.exe",
+  "bytes": 2326528,
+  "case": "go-1.25.14-windows",
+  "commands": [
+    [
+      "env",
+      "CGO_ENABLED=0",
+      "GOOS=windows",
+      "GOARCH=amd64",
+      "go",
+      "build",
+      "-o",
+      "unstripped.exe",
+      "hello.go"
+    ],
+    [
+      "env",
+      "CGO_ENABLED=0",
+      "GOOS=windows",
+      "GOARCH=amd64",
+      "go",
+      "build",
+      "-ldflags=-s -w",
+      "-o",
+      "stripped.exe",
+      "hello.go"
+    ]
+  ],
+  "facts": {
+    "architecture": "x86_64",
+    "format": "pe",
+    "linker_version": {
+      "major": 3,
+      "minor": 0
+    },
+    "required_versions": [],
+    "rich_header": false,
+    "sections": [
+      {
+        "name": ".rdata",
+        "strings": []
+      },
+      {
+        "name": ".data",
+        "strings": [
+          " Go buildinf:",
+          "\tgo1.25.14"
+        ]
+      }
+    ]
+  },
+  "image": "docker.io/library/gcc@sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b",
+  "needles_sha256": "fd9ab7270b0fa3e45755eba9fda7a2c4f532b7c66a95abeaf024ba070b0f0484",
+  "platform": "linux/amd64",
+  "schema": "fission-data/detection-fixture/1",
+  "sha256": "c2dd30721f5cf578d606164abd71b4358ea2a8b18692bedf6cc15dd392788dc9",
+  "sources": {
+    "hello.go": "b78fe934aa1cd881fa3032ae34a3c93bdae9ff18b2b551b01f0ea0fc3c958472"
+  },
+  "toolchains": [
+    {
+      "archives": [
+        "a21ae5633a269bcd7e90cf767e48225633795e99d831742cbf3397064fee7712"
+      ],
+      "family": "go",
+      "id": "go-1.25.14",
+      "version": "1.25.14"
+    }
+  ]
+}

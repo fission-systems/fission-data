@@ -96,13 +96,15 @@ The detection dataset also has two steps. `cargo xtask capture-detection` builds
 the small programs under `fixtures/detection/sources/` in the pinned
 toolchains, with no network, and keeps of each binary only the strings that a
 rule condition can match. `cargo xtask build-detection` turns
-`catalog/detection-rules.json` and those fixtures into the records, the FKB image
-and its root digest, and the second step is byte-identical without Docker: it is
+`catalog/detection-rules.json` and those fixtures into the records, the FKB image,
+its root digest and `docs/DETECTION_REPORT.md`, and the second step is
+byte-identical without Docker: it is
 checked by `cargo xtask validate` and by the tests. The first is checked only by
 running `cargo xtask capture-detection --check`, which no workflow does. A
 fixture records the SHA-256 of the binary it was taken from, so that command also
-tells whether the binaries are still the same (see
-[`DETECTION_RULES.md`](DETECTION_RULES.md)).
+tells whether the binaries are still the same. The GNU linker and `strip` write
+the time of the build into a PE header, so the cases that run them set
+`SOURCE_DATE_EPOCH` (see [`DETECTION_RULES.md`](DETECTION_RULES.md)).
 
 ## Boundary of the guarantee
 

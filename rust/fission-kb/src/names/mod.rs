@@ -42,6 +42,9 @@ const IDENTITY_RULESET: &str = "1.1.0";
 /// Registered in `schemas/common/provenance-authorities.toml`.
 const AUTHORITY: &str = "fkb-names-builder";
 const ORIGIN: &str = "identified";
+/// The languages of the programs that may hold the code, whatever language it
+/// was written in: a C function is as good in a C++ program.
+const LANGUAGES: [&str; 3] = ["c", "cpp", "rust"];
 
 /// One library file.
 pub struct Input {
@@ -158,26 +161,13 @@ impl Platform {
         }
     }
 
-    /// The languages of the programs that may hold the code, whatever
-    /// language it was written in: a C function is as good in a C++ program.
-    fn languages(self) -> &'static [&'static str] {
-        match self {
-            Self::WindowsX64 => &["c", "cpp"],
-            Self::LinuxX64 | Self::LinuxAarch64 => &["c", "cpp", "rust"],
-        }
-    }
-
     /// Language and mangling scheme of a symbol of this platform's libraries.
     fn mangling(self, name: &str) -> (&'static str, &'static str) {
-        if self == Self::WindowsX64 {
-            // MSVC decorates C++ names with a leading question mark.
-            return if name.starts_with('?') {
-                ("cpp", "msvc")
-            } else {
-                ("c", "c-plain")
-            };
-        }
-        if is_rust_v0(name) {
+        // MSVC decorates C++ names with a leading question mark. MinGW and Rust
+        // libraries for Windows mangle as those for Linux do.
+        if self == Self::WindowsX64 && name.starts_with('?') {
+            ("cpp", "msvc")
+        } else if is_rust_v0(name) {
             ("rust", "rust-v0")
         } else if is_rust_legacy(name) {
             ("rust", "rust-legacy")
@@ -760,7 +750,7 @@ fn assemble(
             .collect();
         evidence_refs.sort_unstable();
         evidence_refs.dedup();
-        let mut applicability = json!({"languages": platform.languages(), "targets": [target]});
+        let mut applicability = json!({"languages": LANGUAGES, "targets": [target]});
         if let Some(build_ref) = &draft.build_ref {
             applicability["build_refs"] = json!([build_ref]);
         }

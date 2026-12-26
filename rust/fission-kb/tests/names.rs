@@ -250,6 +250,51 @@ fn a_c_plus_plus_consumer_is_served_too() {
     assert!(found[0].is_analysis_usable());
 }
 
+/// MinGW C++ libraries and Rust standard libraries go into Windows images too:
+/// their names are tagged as what they are, and Rust programs are served.
+#[test]
+fn tags_the_names_of_mingw_and_rust_libraries() {
+    let symbols = [
+        ("copy_bytes", "c", "c-plain"),
+        ("?f@@YAXXZ", "cpp", "msvc"),
+        ("_ZN3foo3barEv", "cpp", "itanium"),
+        (
+            "_ZN3std2io5stdio6_print17h0123456789abcdefE",
+            "rust",
+            "rust-legacy",
+        ),
+        ("_RNvC7mycrate4main", "rust", "rust-v0"),
+    ];
+    let functions: Vec<Function> = symbols
+        .iter()
+        .enumerate()
+        .map(|(index, (name, ..))| function(name, code(index as u8 * 9 + 1, 40)))
+        .collect();
+    let built = built(&functions);
+    let resolver = resolver(&built);
+
+    for (name, language, scheme) in symbols {
+        let symbol = built
+            .records
+            .iter()
+            .find(|record| record["payload"]["canonical_name"] == name)
+            .unwrap_or_else(|| panic!("no symbol {name}"));
+        assert_eq!(symbol["language"], language, "{name}");
+        assert_eq!(symbol["payload"]["scheme"], scheme, "{name}");
+    }
+    // Whatever the program is written in, its libraries are linked into it.
+    for language in ["c", "cpp", "rust"] {
+        let context = ConsumerContext::new(language, windows_x64_target());
+        let found = resolver
+            .identify_function_bytes(&code(1, 40), &context)
+            .unwrap();
+        assert!(
+            found.iter().any(FunctionMatch::is_analysis_usable),
+            "{language}"
+        );
+    }
+}
+
 #[test]
 fn identical_code_under_two_names_is_not_usable() {
     let built = built(&[

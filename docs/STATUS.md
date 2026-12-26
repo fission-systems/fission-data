@@ -33,7 +33,8 @@ milestones; nothing from FKB v2 is released before `fkb-1.0.0`.
 | Area | Implemented | Merged to main | Released | Installed by default |
 |---|---|---|---|---|
 | Phase 0 core contracts: envelope v2, canonical JSON, identity, trust, FPK2 format and kind registry | yes (`schemas/common/`, `schemas/fpk-kinds.toml`, `docs/FPK2_SPEC.md`) | yes | no | no |
-| Phase 0 remainder: distribution manifest and coverage ledger schemas; Fission FPK kind namespace audit (kinds 23–29 are provisional until then) | no | no | no | no |
+| Phase 0 remainder: distribution manifest and coverage ledger schemas | no | no | no | no |
+| Fission FPK kind namespace audit ([`FPK_KINDS.md`](FPK_KINDS.md): kinds 23–29 reserved for FKB; the registry still says `proposed`) | yes | yes | n/a | n/a |
 | Phase 1 zlib slices: nine domains plus compatibility table for `O0`/`O2`/`Os` | yes (`datasets/fkb/`, `docs/PHASE1_ZLIB.md`) | yes | no | no |
 | Generation assembler and composite alias index | yes (`cargo xtask build-generation`, `generation.json`) | yes | no | no |
 | Rust reference reader and `KnowledgeResolver` (function, type and prototype queries; semantic, toolchain, library-membership and runtime queries) | yes (`rust/fission-kb`) | yes | no (consumed as a git dependency) | n/a |

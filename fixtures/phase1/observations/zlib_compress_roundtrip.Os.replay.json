@@ -1,0 +1,25 @@
+{
+  "command": [
+    "/tmp/functiondb-build/zlib_fixture-Os"
+  ],
+  "environment": {
+    "abi": "sysv",
+    "architecture": "x86_64",
+    "libc": "glibc 2.36",
+    "os": "linux",
+    "pointer_bits": 64
+  },
+  "executable_sha256": "cb4299623535c92307c584d3b67ef7c1cdee6c70ef30ca4089fd09b1209539d9",
+  "exit_code": 0,
+  "image": "docker.io/library/gcc:13.3.0@sha256:1d71f0f3450214bef38fe09e6f610fb6cca90cf97b43f4ce845bfc32a4168818",
+  "observation": "fixtures/phase1/observations/zlib_compress_roundtrip.Os.raw.json",
+  "platform": "linux/amd64",
+  "sha256": "9111ec859ee5507b51fc41f4d4b4ff1a00cc79802988d2f768e8a442d3d30160",
+  "stderr": "",
+  "stdout": "crc32=a4ec469b compressed=35 output=27\n",
+  "toolchain": {
+    "family": "gcc",
+    "target": "x86_64-linux-gnu",
+    "version": "gcc (GCC) 13.3.0"
+  }
+}

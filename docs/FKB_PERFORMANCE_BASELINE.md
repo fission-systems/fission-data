@@ -54,7 +54,9 @@ Synthetic generations come from `cargo xtask build-scale-generation`
 - Every replicated record is re-sealed with the producer code path
   (`kb::zlib::Sealer::seal`: reference normalization, provenance
   derivation, a new test attestation, trust materialization, claim/record
-  hashes); semantic fact claim hashes and fact trust are recomputed as in
+  hashes; function implementations now get no attestation, since no check runs
+  on synthetic ones, but the numbers below were taken when they did); semantic
+  fact claim hashes and fact trust are recomputed as in
   the zlib builder. Each replica is assembled with
   `assemble_generation`; sorted per-replica outputs are merged
   into the shard JSONL/FPK2 tables (packed with `pack_fpk2`, the producer

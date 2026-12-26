@@ -8,9 +8,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use crate::compilerdb::image_reference;
 use crate::error::{Error, Result};
 use crate::kb::artifacts::require_files;
-use crate::kb::capture::{observation_path, COMMENT_PATH, PATTERN_PATH};
+use crate::kb::capture::{
+    observation_path, replay_path, COMMENT_PATH, OTHER_TOOLCHAIN, PATTERN_PATH,
+};
+use crate::kb::checks::{self, Check, Executed};
 use crate::kb::common::{
     canonical_json, invalid, jcs_sha256, sha256_hex, strings, subscript, text_at,
 };
@@ -27,11 +31,14 @@ use crate::kb::references::{
     normalize_references, validate_legacy_aliases, validate_reference_closure, KnownIds,
 };
 use crate::kb::registry::{index_row, validate_fpk2_semantics};
+use crate::kb::self_identification;
 use crate::kb::semantic::fact_claim_sha256;
 use crate::kb::trust::materialize_trust;
 use crate::repr::repr_str;
 use crate::text::{is_space, load_toml, read_bytes, read_text, split_lines};
+use crate::toolchains::Pins;
 use crate::value::{repr_tuple, Map, Value};
+use fission_kb::resolver::toolchain_rule_matches;
 
 pub const VARIANTS: [&str; 3] = ["O0", "O2", "Os"];
 pub const DEFAULT_VARIANT: &str = "O2";
@@ -211,14 +218,30 @@ impl Sealer {
         )
     }
 
-    /// Completes a record: references, evidence, a fresh test attestation
-    /// (semantic records get none), trust and hashes.
+    /// Completes a record: references, evidence, a fresh test attestation,
+    /// trust and hashes. Semantic records, and records of a kind that needs a
+    /// check (see [`Check::of`]), get no attestation here.
     pub fn seal(
+        &mut self,
+        validators: &Validators,
+        record: Value,
+        extra_evidence: &[String],
+        derivation: Option<&str>,
+    ) -> Result<Value> {
+        self.seal_checked(validators, record, extra_evidence, derivation, |_| Ok(None))
+    }
+
+    /// [`Self::seal`] for a record whose kind needs a check. `run` gets the
+    /// claim of the record and returns what the check showed, or nothing if it
+    /// was not run. A result becomes evidence, and only a passing one is
+    /// attested.
+    pub fn seal_checked(
         &mut self,
         validators: &Validators,
         mut record: Value,
         extra_evidence: &[String],
         derivation: Option<&str>,
+        run: impl FnOnce(&str) -> Result<Option<Executed>>,
     ) -> Result<Value> {
         normalize_references(&mut record)?;
         let refs: BTreeSet<&String> = self
@@ -254,7 +277,21 @@ impl Sealer {
         let applicability = subscript(&record, "applicability")?.clone();
         let domain = text_at(&record, "domain")?;
         let mut active = Vec::new();
-        if domain != "semantic" {
+        let mut attested_refs = refs.clone();
+        let attest = match Check::of(domain, text_at(&record, "record_kind")?) {
+            None => domain != "semantic",
+            Some(check) => match run(&claim_sha)? {
+                None => false,
+                Some(executed) => {
+                    let subject = text_at(&record, "entity_id")?;
+                    let payload = executed.payload(check, &claim_sha, subject);
+                    attested_refs.push(self.add_evidence(checks::EVIDENCE_KIND, &payload)?);
+                    attested_refs.sort();
+                    executed.passed
+                }
+            },
+        };
+        if attest {
             let authority = match &self.authority {
                 Some(authority) => authority.as_str(),
                 None if domain == "runtime" => "fkb-zlib-runtime-fixture",
@@ -271,7 +308,7 @@ impl Sealer {
                 &claim_sha,
                 &rulesets,
                 &applicability,
-                &Approval::new(&author, &refs),
+                &Approval::new(&author, &attested_refs),
             )?;
             self.attestations
                 .insert(text_at(&attestation, "id")?.to_owned(), attestation.clone());
@@ -468,6 +505,9 @@ struct Builder<'a> {
     compiler_id: String,
     build_id: String,
     flags: Value,
+    /// The results of the function self-identification check, with the digest
+    /// of their file; none leaves every implementation unverified.
+    identifications: Option<(Value, String)>,
     sealer: Sealer,
     records: BTreeMap<&'static str, Vec<Value>>,
     legacy_aliases: BTreeMap<String, String>,
@@ -572,6 +612,45 @@ fn shared_prototypes(sources: &Sources) -> Result<BTreeMap<String, Prototype>> {
         }
     }
     Ok(result)
+}
+
+/// The names of the functions of a captured program whose code starts with
+/// `prefix` (hexadecimal).
+fn functions_starting_with(program: &Value, prefix: &str) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for function in program.items_of("function_starts")? {
+        if text_at(&function, "bytes_hex")?.starts_with(prefix) {
+            names.push(text_at(&function, "name")?.to_owned());
+        }
+    }
+    Ok(names)
+}
+
+fn satisfies_contract(exit_code: &Value, stdout: &Value) -> Result<bool> {
+    Ok(*exit_code == Value::Int(0) && stdout.as_str()?.trim_matches(is_space) == RUNTIME_STDOUT)
+}
+
+/// The self-identification result of the implementation `id`, if the results
+/// hold one of the claim it has now.
+fn identified(
+    identifications: Option<&(Value, String)>,
+    id: &str,
+    claim_sha256: &str,
+) -> Result<Option<Executed>> {
+    let Some((results, sha256)) = identifications else {
+        return Ok(None);
+    };
+    let Some(entry) = subscript(results, "implementations")?.entry(id)? else {
+        return Ok(None);
+    };
+    if text_at(entry, "claim_sha256")? != claim_sha256 {
+        return Ok(None);
+    }
+    Ok(Some(Executed {
+        passed: text_at(entry, "result")? == "pass",
+        inputs: vec![(self_identification::PATH.to_owned(), sha256.clone())],
+        detail: Value::table([("found", subscript(entry, "found")?.clone())]),
+    }))
 }
 
 fn hex_bytes(text: &str) -> Result<Vec<u8>> {
@@ -721,6 +800,7 @@ impl<'a> Builder<'a> {
             compiler_id,
             build_id,
             flags,
+            identifications: None,
             sealer: Sealer::default(),
             records: DOMAIN_TABLES
                 .iter()
@@ -820,6 +900,38 @@ impl<'a> Builder<'a> {
         record
     }
 
+    /// Reads the committed results of the self-identification check, if there
+    /// are any. The lookups run against every build, so results that do not
+    /// cover the FunctionDB dataset of each are refused.
+    fn load_identifications(&mut self) -> Result<()> {
+        if !self.sources.root.join(self_identification::PATH).exists() {
+            return Ok(());
+        }
+        let (bytes, results) = self.sources.json(self_identification::PATH)?;
+        require_files(&self.sources.root, &results)?;
+        let check =
+            *subscript(&results, "check")? == Value::str(Check::FunctionSelfIdentification.name());
+        let inputs = results.items_of("inputs")?;
+        for variant in VARIANTS {
+            let mut keys = BUILD_KEYS.to_vec();
+            keys.push(("optimization", variant));
+            let build = self.sources.only("function_build", &keys)?;
+            let dataset = subscript(&build, "jsonl")?;
+            let covered = inputs
+                .iter()
+                .any(|input| input.entry("path").ok().flatten() == Some(dataset));
+            if !check || !covered {
+                return Err(invalid(format!(
+                    "{} does not hold the self-identification results of {}",
+                    self_identification::PATH,
+                    dataset.as_str()?
+                )));
+            }
+        }
+        self.identifications = Some((results, sha256_hex(&bytes)));
+        Ok(())
+    }
+
     /// Seals a record and adds it to its domain.
     #[allow(clippy::too_many_arguments)]
     fn add(
@@ -836,6 +948,31 @@ impl<'a> Builder<'a> {
         let record = self
             .sealer
             .seal(self.validators, record, extra_evidence, derivation)?;
+        self.records.entry(domain).or_default().push(record);
+        Ok(())
+    }
+
+    /// [`Self::add`] for a record whose check ran on the captures of `inputs`.
+    #[allow(clippy::too_many_arguments)]
+    fn add_checked(
+        &mut self,
+        domain: &'static str,
+        record_kind: &str,
+        entity_id: &str,
+        refs: Refs<'_>,
+        payload: Value,
+        extra_evidence: &[String],
+        derivation: Option<&str>,
+        executed: Option<Executed>,
+    ) -> Result<()> {
+        let record = self.envelope(domain, record_kind, entity_id, refs, payload);
+        let record = self.sealer.seal_checked(
+            self.validators,
+            record,
+            extra_evidence,
+            derivation,
+            |_| Ok(executed),
+        )?;
         self.records.entry(domain).or_default().push(record);
         Ok(())
     }
@@ -994,7 +1131,14 @@ impl<'a> Builder<'a> {
                 },
                 payload,
             );
-            implementations.push(self.sealer.seal(self.validators, record, &[], None)?);
+            let identifications = self.identifications.as_ref();
+            implementations.push(self.sealer.seal_checked(
+                self.validators,
+                record,
+                &[],
+                None,
+                |claim| identified(identifications, &implementation, claim),
+            )?);
         }
         self.function_rows = rows;
 
@@ -1477,13 +1621,22 @@ impl<'a> Builder<'a> {
                 Value::str(environment_digest.as_str()),
             ),
         ]);
-        self.add("runtime", "plan", &plan_id, refs, plan, &evidence, None)?;
-        if *exit_code != Value::Int(0) || stdout.as_str()?.trim_matches(is_space) != RUNTIME_STDOUT
-        {
+        if !satisfies_contract(exit_code, stdout)? {
             return Err(invalid(
                 "captured runtime observation does not satisfy its contract",
             ));
         }
+        let replayed = self.replay(&path, &raw, &raw_sha)?;
+        self.add_checked(
+            "runtime",
+            "plan",
+            &plan_id,
+            refs,
+            plan,
+            &evidence,
+            None,
+            replayed.clone(),
+        )?;
         let observation = Value::table([
             ("scenario_id", scenario.clone()),
             ("contract_id", Value::str(RUNTIME_CONTRACT)),
@@ -1496,7 +1649,7 @@ impl<'a> Builder<'a> {
             ("stderr", stderr.clone()),
             ("contract_result", Value::str("pass")),
         ]);
-        self.add(
+        self.add_checked(
             "runtime",
             "observation",
             &observation_id,
@@ -1504,7 +1657,73 @@ impl<'a> Builder<'a> {
             observation,
             &evidence,
             Some("measured"),
+            replayed,
         )
+    }
+
+    /// Refuses a pattern capture unless `pinned`, which a rule must match, was
+    /// built by the pinned image, and `other`, which it must not, by the image
+    /// of [`OTHER_TOOLCHAIN`].
+    fn check_pattern_capture(&self, path: &str, pinned: &Value, other: &Value) -> Result<()> {
+        let pins = Pins::load(&self.sources.root)?;
+        let toolchain = subscript(&self.sources.catalog, "toolchain")?;
+        let platform = text_at(toolchain, "function_toolchain_platform")?;
+        let other_image = image_reference(&pins, pins.toolchain(OTHER_TOOLCHAIN)?, platform)?;
+        for (program, wanted) in [
+            (pinned, subscript(&self.function_build, "toolchain_image")?),
+            (other, &Value::Str(other_image)),
+        ] {
+            let found = subscript(program, "image")?;
+            if found != wanted {
+                return Err(invalid(format!(
+                    "{path} is not a capture of the pinned and the other toolchain: an image is \
+                     {}, not {}",
+                    found.repr(),
+                    wanted.repr()
+                )));
+            }
+        }
+        Ok(())
+    }
+
+    /// Compares the second run of the fixture with the observation at `path`;
+    /// nothing if there is no second run.
+    fn replay(&self, path: &str, raw: &Value, raw_sha: &str) -> Result<Option<Executed>> {
+        let replay_path = replay_path(&self.variant);
+        if !self.sources.root.join(&replay_path).exists() {
+            return Ok(None);
+        }
+        let (bytes, replay) = self.sources.json(&replay_path)?;
+        require_files(&self.sources.root, &replay)?;
+        let mut passed = *subscript(&replay, "observation")? == Value::str(path)
+            && satisfies_contract(
+                subscript(&replay, "exit_code")?,
+                subscript(&replay, "stdout")?,
+            )?;
+        for key in [
+            "environment",
+            "executable_sha256",
+            "exit_code",
+            "image",
+            "platform",
+            "stderr",
+            "stdout",
+            "toolchain",
+        ] {
+            passed &= subscript(&replay, key)? == subscript(raw, key)?;
+        }
+        Ok(Some(Executed {
+            passed,
+            inputs: vec![
+                (path.to_owned(), raw_sha.to_owned()),
+                (replay_path, sha256_hex(&bytes)),
+            ],
+            detail: Value::table([
+                ("contract_id", Value::str(RUNTIME_CONTRACT)),
+                ("exit_code", subscript(&replay, "exit_code")?.clone()),
+                ("stdout", subscript(&replay, "stdout")?.clone()),
+            ]),
+        }))
     }
 
     fn build_pattern(&mut self) -> Result<()> {
@@ -1523,11 +1742,32 @@ impl<'a> Builder<'a> {
             .take(4)
             .map(|byte| format!("{byte:02x}"))
             .collect();
-        if !positive_hex.starts_with(&prefix) || negative_hex.contains(&prefix) {
-            return Err(invalid(
-                "pattern fixture evidence does not support positive/negative validation",
-            ));
-        }
+        // The rule is taken from the object; it is checked on programs that
+        // were linked or built apart from it.
+        let program = subscript(&raw, "linked")?;
+        let other = subscript(&raw, "other_toolchain")?;
+        self.check_pattern_capture(path, program, other)?;
+        let linked = functions_starting_with(program, &prefix)?;
+        let foreign = functions_starting_with(other, &prefix)?;
+        let positive_match = linked.iter().any(|name| name == "phase1_pattern_target");
+        let negative_match = negative_hex.contains(&prefix)
+            || linked.iter().any(|name| name == "phase1_pattern_negative");
+        let matched = Executed {
+            passed: linked == ["phase1_pattern_target"]
+                && !negative_match
+                && foreign.is_empty()
+                && !other.items_of("function_starts")?.is_empty(),
+            inputs: vec![(path.to_owned(), sha256_hex(&bytes))],
+            detail: Value::table([
+                ("linked_artifact", subscript(program, "artifact")?.clone()),
+                ("linked_matches", strings(&linked)),
+                (
+                    "other_toolchain_artifact",
+                    subscript(other, "artifact")?.clone(),
+                ),
+                ("other_toolchain_matches", strings(&foreign)),
+            ]),
+        };
         let positive_sha = subscript(positive, "sha256")?;
         let negative_sha = subscript(negative, "sha256")?;
         let evidence = self.sealer.add_evidence(
@@ -1550,11 +1790,11 @@ impl<'a> Builder<'a> {
             ("negative_function", Value::str("phase1_pattern_negative")),
             ("positive_bytes_sha256", positive_sha.clone()),
             ("negative_bytes_sha256", negative_sha.clone()),
-            ("positive_match", Value::Bool(true)),
-            ("negative_match", Value::Bool(false)),
+            ("positive_match", Value::Bool(positive_match)),
+            ("negative_match", Value::Bool(negative_match)),
             ("targets", Value::List(Vec::new())),
         ]);
-        self.add(
+        self.add_checked(
             "pattern",
             "rule",
             "pattern:c:function-start:phase1-pattern-target",
@@ -1562,6 +1802,7 @@ impl<'a> Builder<'a> {
             payload,
             &[evidence],
             None,
+            Some(matched),
         )?;
         self.build_toolchain_pattern()
     }
@@ -1580,23 +1821,18 @@ impl<'a> Builder<'a> {
         }
         let mut digests = BTreeSet::new();
         let mut artifacts = Vec::new();
-        for variant in positives.values() {
-            let comment = hex_bytes(text_at(variant, "comment_hex")?)?;
-            let first = comment.split(|byte| *byte == 0).next().unwrap_or_default();
-            if first != COMMENT_NEEDLE.as_bytes()
-                || !subscript(variant, "comment_strings")?.contains(&Value::str(COMMENT_NEEDLE))?
-            {
-                return Err(invalid(
-                    "toolchain fixture does not carry the pinned .comment string",
-                ));
-            }
-        }
+        // Every build of the pinned toolchain matches, and a program that
+        // another toolchain linked, which has its own `.comment`, does not.
+        let matches = |comment: &[u8]| toolchain_rule_matches("substring", COMMENT_NEEDLE, comment);
         let negative = subscript(&raw, "negative")?;
-        if *subscript(negative, "comment_present")? != Value::Bool(false) {
-            return Err(invalid(
-                "toolchain fixture negative must lack a .comment section",
-            ));
+        // The capture states the image that linked its positives.
+        self.check_pattern_capture(path, &raw, negative)?;
+        let mut positive_match = true;
+        for variant in positives.values() {
+            positive_match &= matches(&hex_bytes(text_at(variant, "comment_hex")?)?);
         }
+        let foreign = hex_bytes(text_at(negative, "comment_hex")?)?;
+        let negative_match = matches(&foreign);
         for variant in positives.values() {
             digests.insert(text_at(variant, "comment_sha256")?.to_owned());
             artifacts.push(text_at(variant, "artifact")?.to_owned());
@@ -1614,6 +1850,18 @@ impl<'a> Builder<'a> {
                 ("compiler", subscript(&raw, "compiler")?.clone()),
             ]),
         )?;
+        let matched = Executed {
+            passed: positive_match && !foreign.is_empty() && !negative_match,
+            inputs: vec![(path.to_owned(), sha256_hex(&bytes))],
+            detail: Value::table([
+                ("matched_artifacts", strings(&artifacts)),
+                ("unmatched_artifact", negative_artifact.clone()),
+                (
+                    "unmatched_comment_strings",
+                    subscript(negative, "comment_strings")?.clone(),
+                ),
+            ]),
+        };
         let payload = Value::table([
             ("pattern_kind", Value::str("toolchain-metadata")),
             ("pattern_name", Value::str("gcc-13.3.0-elf-comment")),
@@ -1629,11 +1877,11 @@ impl<'a> Builder<'a> {
             ),
             ("positive_artifacts", strings(&artifacts)),
             ("negative_artifact", negative_artifact.clone()),
-            ("positive_match", Value::Bool(true)),
-            ("negative_match", Value::Bool(false)),
+            ("positive_match", Value::Bool(positive_match)),
+            ("negative_match", Value::Bool(negative_match)),
             ("targets", strings([&self.compiler_id])),
         ]);
-        self.add(
+        self.add_checked(
             "pattern",
             "rule",
             "pattern:c:toolchain-metadata:gcc-13.3.0-elf-comment",
@@ -1641,6 +1889,7 @@ impl<'a> Builder<'a> {
             payload,
             &[evidence],
             None,
+            Some(matched),
         )
     }
 
@@ -1835,6 +2084,19 @@ pub fn write_manifest(path: &Path, manifest: &Value) -> Result<Vec<u8>> {
 /// Builds one optimization variant from the repository at `root` into
 /// `out_root` and returns its manifest.
 pub fn build_zlib(root: &Path, out_root: &Path, variant: &str) -> Result<Value> {
+    let validators = Validators::load(root)?;
+    let mut builder = Builder::new(&validators, root, variant)?;
+    builder.load_identifications()?;
+    builder.build(out_root)
+}
+
+/// [`build_zlib`] without the results of the self-identification check, which
+/// leaves every implementation unverified. The check runs on such a build.
+pub(crate) fn build_zlib_without_results(
+    root: &Path,
+    out_root: &Path,
+    variant: &str,
+) -> Result<Value> {
     let validators = Validators::load(root)?;
     Builder::new(&validators, root, variant)?.build(out_root)
 }

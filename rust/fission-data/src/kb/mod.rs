@@ -10,6 +10,7 @@
 pub mod artifacts;
 pub mod authority;
 pub mod capture;
+pub mod checks;
 pub mod committed;
 pub mod common;
 pub mod envelope;
@@ -22,6 +23,7 @@ pub mod references;
 pub mod registry;
 pub(crate) mod release;
 pub mod scale;
+pub mod self_identification;
 pub mod semantic;
 pub mod trust;
 pub mod zlib;

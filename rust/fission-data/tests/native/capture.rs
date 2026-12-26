@@ -1,5 +1,5 @@
-//! The capture of the Phase 1 fixtures, with the toolchain faked. The fake
-//! answers with what the committed captures say the pinned image showed, so
+//! The capture of the Phase 1 fixtures, with the toolchains faked. The fakes
+//! answer with what the committed captures say the pinned images showed, so
 //! the captured files must be the committed ones.
 
 use std::cell::RefCell;
@@ -10,18 +10,25 @@ use fission_data::container::{Invocation, Toolchain};
 use fission_data::error::Result;
 use fission_data::fpk::sha256_hex;
 use fission_data::json::parse;
-use fission_data::kb::capture::{capture, keep};
+use fission_data::kb::capture::{capture, keep, Capture};
+use fission_data::toolchains::PINS;
 use fission_data::value::Value;
 
 use crate::support::{self, Elf, Entry};
 
-const FILES: [&str; 5] = [
+/// Every file of a capture, sorted.
+const FILES: [&str; 8] = [
     "fixtures/phase1/observations/zlib_compress_roundtrip.O0.raw.json",
+    "fixtures/phase1/observations/zlib_compress_roundtrip.O0.replay.json",
     "fixtures/phase1/observations/zlib_compress_roundtrip.O2.raw.json",
+    "fixtures/phase1/observations/zlib_compress_roundtrip.O2.replay.json",
     "fixtures/phase1/observations/zlib_compress_roundtrip.Os.raw.json",
-    "fixtures/phase1/pattern/pattern_fixture.raw.json",
-    "fixtures/phase1/pattern/toolchain_comment.raw.json",
+    "fixtures/phase1/observations/zlib_compress_roundtrip.Os.replay.json",
+    PATTERN,
+    COMMENTS,
 ];
+const PATTERN: &str = "fixtures/phase1/pattern/pattern_fixture.raw.json";
+const COMMENTS: &str = "fixtures/phase1/pattern/toolchain_comment.raw.json";
 
 const COMMENT: &[u8] = b"GCC: (GNU) 13.3.0\0";
 
@@ -34,48 +41,37 @@ fn committed(path: &str) -> Value {
     parse(&fs::read_to_string(repository().join(path)).unwrap()).unwrap()
 }
 
+fn at(value: &Value, keys: &[&str]) -> Value {
+    keys.iter()
+        .fold(value.clone(), |value, key| value.at(key).unwrap().clone())
+}
+
 fn text(value: &Value, keys: &[&str]) -> String {
-    let mut value = value;
-    for key in keys {
-        value = value.at(key).unwrap();
-    }
-    value.as_str().unwrap().to_owned()
+    at(value, keys).as_str().unwrap().to_owned()
 }
 
+fn unhex(digits: &str) -> Vec<u8> {
+    (0..digits.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&digits[at..at + 2], 16).unwrap())
+        .collect()
+}
+
+/// The committed observation of the run of `variant`.
 fn observation(variant: &str) -> Value {
-    committed(FILES.iter().find(|path| path.contains(variant)).unwrap())
+    committed(&format!(
+        "fixtures/phase1/observations/zlib_compress_roundtrip.{variant}.raw.json"
+    ))
 }
 
-/// A program as the fake links it.
-fn program(comment: &[u8]) -> Vec<u8> {
-    Elf {
-        comment,
-        ..Elf::default()
-    }
-    .build()
-}
-
-/// An object with the pattern functions that the committed capture holds.
-fn pattern_object(comment: &[u8]) -> Vec<u8> {
-    let capture = committed(FILES[3]);
-    let Value::Dict(functions) = capture.at("functions").unwrap() else {
-        panic!("functions");
-    };
+/// An object or program with these functions, one after the other in `.text`.
+fn elf(comment: &[u8], functions: &[(String, Vec<u8>)]) -> Vec<u8> {
     let mut code = Vec::new();
-    let mut placed = Vec::new();
-    for (name, function) in functions {
-        let digits = text(function, &["bytes_hex"]);
-        let bytes: Vec<u8> = (0..digits.len())
-            .step_by(2)
-            .map(|at| u8::from_str_radix(&digits[at..at + 2], 16).unwrap())
-            .collect();
-        placed.push((name.as_str(), code.len() as u64, bytes.len() as u64));
+    let mut symbols: Vec<support::Sym<'_>> = Vec::new();
+    for (name, bytes) in functions {
+        symbols.push((name, 2, 1, 1, code.len() as u64, bytes.len() as u64));
         code.extend(bytes);
     }
-    let symbols: Vec<support::Sym<'_>> = placed
-        .into_iter()
-        .map(|(name, value, size)| (name, 2, 1, 1, value, size))
-        .collect();
     Elf {
         text: &code,
         symbols: &symbols,
@@ -85,17 +81,62 @@ fn pattern_object(comment: &[u8]) -> Vec<u8> {
     .build()
 }
 
+/// An object with the pattern functions that the committed capture holds.
+fn pattern_object(comment: &[u8]) -> Vec<u8> {
+    let Value::Dict(functions) = at(&committed(PATTERN), &["functions"]) else {
+        panic!("functions");
+    };
+    let functions: Vec<_> = functions
+        .iter()
+        .map(|(name, function)| (name.clone(), unhex(&text(function, &["bytes_hex"]))))
+        .collect();
+    elf(comment, &functions)
+}
+
+/// A linked program whose functions start as the committed capture of `key`
+/// says.
+fn linked_program(comment: &[u8], key: &str) -> Vec<u8> {
+    let Value::List(starts) = at(&committed(PATTERN), &[key, "function_starts"]) else {
+        panic!("function starts");
+    };
+    let functions: Vec<_> = starts
+        .iter()
+        .map(|start| (text(start, &["name"]), unhex(&text(start, &["bytes_hex"]))))
+        .collect();
+    elf(comment, &functions)
+}
+
 /// A toolchain whose programs print and write what the case says.
 struct Fake {
+    image: String,
+    version: String,
+    /// Whether this is the toolchain that no rule may match.
+    other: bool,
     /// The linked programs and objects that have a `.comment` section.
     with_comment: Vec<&'static str>,
     calls: RefCell<Vec<Vec<String>>>,
 }
 
 impl Fake {
-    fn new() -> Self {
+    /// The toolchain of the datasets.
+    fn pinned() -> Self {
+        let observed = observation("O2");
         Self {
+            image: text(&observed, &["image"]),
+            version: text(&observed, &["toolchain", "version"]),
+            other: false,
             with_comment: vec!["zlib_fixture-O0", "zlib_fixture-O2", "zlib_fixture-Os"],
+            calls: RefCell::default(),
+        }
+    }
+
+    fn other() -> Self {
+        let negative = at(&committed(COMMENTS), &["negative"]);
+        Self {
+            image: text(&negative, &["image"]),
+            version: text(&negative, &["compiler"]),
+            other: true,
+            with_comment: Vec::new(),
             calls: RefCell::default(),
         }
     }
@@ -116,7 +157,7 @@ impl Fake {
 
 impl Toolchain for Fake {
     fn image(&self) -> &str {
-        "docker.io/library/gcc:13.3.0@sha256:1d71f0f3450214bef38fe09e6f610fb6cca90cf97b43f4ce845bfc32a4168818"
+        &self.image
     }
 
     fn platform(&self) -> &str {
@@ -137,20 +178,30 @@ impl Toolchain for Fake {
             let below = path.strip_prefix("/tmp/functiondb-build/").unwrap();
             build.host.join(below)
         };
-        let version = text(&observation(".O2."), &["toolchain", "version"]);
         Ok(match command.as_slice() {
             ["tar", ..] => {
                 fs::create_dir_all(build.host.join("zlib-1.3.1")).unwrap();
                 String::new()
             }
-            ["gcc", "--version"] => format!("{version}\nCopyright (C) 2023\n"),
+            ["gcc", "--version"] => format!("{}\nCopyright (C) 2023\n", self.version),
             ["gcc", "-dumpmachine"] => "x86_64-linux-gnu\n".to_owned(),
             ["gcc", .., "-c", _, "-o", object] => {
                 fs::write(host(object), pattern_object(self.comment(object))).unwrap();
                 String::new()
             }
             ["gcc", .., "libz.a", "-o", linked] => {
-                fs::write(host(linked), program(self.comment(linked))).unwrap();
+                let program = if self.other {
+                    let negative = at(&committed(COMMENTS), &["negative"]);
+                    let comment = unhex(&text(&negative, &["comment_hex"]));
+                    linked_program(&comment, "other_toolchain")
+                } else {
+                    elf(self.comment(linked), &[])
+                };
+                fs::write(host(linked), program).unwrap();
+                String::new()
+            }
+            ["gcc", .., "-o", linked] => {
+                fs::write(host(linked), linked_program(b"", "linked")).unwrap();
                 String::new()
             }
             ["./configure", ..] | ["make", ..] | ["ar", ..] => String::new(),
@@ -158,17 +209,15 @@ impl Toolchain for Fake {
             ["uname", "-m"] => "x86_64\n".to_owned(),
             ["getconf", "LONG_BIT"] => "64\n".to_owned(),
             ["getconf", "GNU_LIBC_VERSION"] => {
-                text(&observation(".O2."), &["environment", "libc"]) + "\n"
+                text(&observation("O2"), &["environment", "libc"]) + "\n"
             }
             // The fixture, whose two streams and exit status go to files.
             ["sh", .., linked] => {
-                let variant = format!(".{}.", linked.rsplit('-').next().unwrap());
-                let observed = observation(&variant);
-                let exit_code = observed.at("exit_code").unwrap().to_string();
+                let observed = observation(linked.rsplit('-').next().unwrap());
                 for (name, content) in [
                     ("stdout", text(&observed, &["stdout"])),
                     ("stderr", text(&observed, &["stderr"])),
-                    ("status", exit_code),
+                    ("status", at(&observed, &["exit_code"]).to_string()),
                 ] {
                     fs::write(build.host.join(name), content).unwrap();
                 }
@@ -179,16 +228,17 @@ impl Toolchain for Fake {
     }
 }
 
-/// A repository with the pinned catalog of this one, its fixture sources and
-/// an archive in place of zlib, and its inputs.
+/// A repository with the pinned catalog of this one, its fixture sources, a
+/// FunctionDB without functions and an archive in place of zlib, and its
+/// inputs.
 fn case() -> (tempfile::TempDir, tempfile::TempDir) {
     let data = support::archive(&[Entry::Directory("zlib-1.3.1/")]);
     let inputs = tempfile::tempdir().unwrap();
     fs::write(inputs.path().join("zlib-1.3.1.tar.gz"), &data).unwrap();
     let root = tempfile::tempdir().unwrap();
     fs::create_dir(root.path().join("catalog")).unwrap();
-    let catalog: String = fs::read_to_string(repository().join("catalog/sources.toml"))
-        .unwrap()
+    let sources = fs::read_to_string(repository().join("catalog/sources.toml")).unwrap();
+    let pinned: String = sources
         .lines()
         .map(|line| {
             if line.starts_with("archive_sha256 = ") {
@@ -200,10 +250,19 @@ fn case() -> (tempfile::TempDir, tempfile::TempDir) {
             }
         })
         .collect();
-    fs::write(root.path().join("catalog/sources.toml"), catalog).unwrap();
+    fs::write(root.path().join("catalog/sources.toml"), pinned).unwrap();
+    fs::create_dir(root.path().join("toolchains")).unwrap();
+    fs::copy(repository().join(PINS), root.path().join(PINS)).unwrap();
+    for variant in ["O0", "O2", "Os"] {
+        let directory = root.path().join(format!(
+            "databases/functions/zlib/1.3.1/linux-x86_64-gcc-13.3.0/{variant}"
+        ));
+        fs::create_dir_all(&directory).unwrap();
+        fs::write(directory.join("functions.jsonl"), b"").unwrap();
+    }
     let fixtures = root.path().join("fixtures/phase1");
     fs::create_dir_all(&fixtures).unwrap();
-    for name in ["zlib_fixture.c", "pattern_fixture.c"] {
+    for name in ["zlib_fixture.c", "pattern_fixture.c", "pattern_main.c"] {
         fs::copy(
             repository().join("fixtures/phase1").join(name),
             fixtures.join(name),
@@ -213,21 +272,39 @@ fn case() -> (tempfile::TempDir, tempfile::TempDir) {
     (root, inputs)
 }
 
+fn captured(root: &Path, inputs: &Path, tools: &Fake) -> Result<Capture> {
+    capture(root, inputs, tools, &Fake::other())
+}
+
 #[test]
 fn the_captured_files_are_the_committed_ones() {
     let (root, inputs) = case();
 
-    let files = capture(root.path(), inputs.path(), &Fake::new()).unwrap();
+    let files = captured(root.path(), inputs.path(), &Fake::pinned())
+        .unwrap()
+        .files;
 
     assert_eq!(files.keys().collect::<Vec<_>>(), FILES);
-    let linked = sha256_hex(&program(COMMENT));
+    let linked = sha256_hex(&elf(COMMENT, &[]));
     for (path, content) in &files {
         let expected = fs::read_to_string(repository().join(path)).unwrap();
         // The measured executable cannot be reproduced here, so the digest of
-        // the linked one stands in for its digest.
+        // the linked one stands in for its digest, and a replay names the
+        // digest of the observation that holds it.
         let content = if path.contains("/observations/") {
             assert!(content.contains(&linked), "{path}");
-            content.replace(&linked, &text(&committed(path), &["executable_sha256"]))
+            let measured = text(&committed(path), &["executable_sha256"]);
+            let content = content.replace(&linked, &measured);
+            match path.strip_suffix(".replay.json") {
+                Some(run) => {
+                    let run = format!("{run}.raw.json");
+                    content.replace(
+                        &sha256_hex(files[&run].as_bytes()),
+                        &sha256_hex(&fs::read(repository().join(&run)).unwrap()),
+                    )
+                }
+                None => content,
+            }
         } else {
             content.clone()
         };
@@ -238,9 +315,10 @@ fn the_captured_files_are_the_committed_ones() {
 #[test]
 fn the_fixtures_are_built_as_the_function_builds_build_them() {
     let (root, inputs) = case();
-    let tools = Fake::new();
+    let tools = Fake::pinned();
+    let other = Fake::other();
 
-    capture(root.path(), inputs.path(), &tools).unwrap();
+    capture(root.path(), inputs.path(), &tools, &other).unwrap();
 
     assert!(tools.ran(&[
         "gcc",
@@ -250,6 +328,15 @@ fn the_fixtures_are_built_as_the_function_builds_build_them() {
         "/fixtures/pattern_fixture.c",
         "-o",
         "/tmp/functiondb-build/pattern_fixture.o",
+    ]));
+    assert!(tools.ran(&[
+        "gcc",
+        "-O2",
+        "-fno-ident",
+        "/fixtures/pattern_main.c",
+        "/fixtures/pattern_fixture.c",
+        "-o",
+        "/tmp/functiondb-build/pattern_program",
     ]));
     assert!(tools.ran(&["make", "-j1", "libz.a", "CFLAGS=-g -Os -fno-ident"]));
     assert!(tools.ran(&[
@@ -262,15 +349,26 @@ fn the_fixtures_are_built_as_the_function_builds_build_them() {
         "-o",
         "/tmp/functiondb-build/zlib_fixture-Os",
     ]));
+    assert!(other.ran(&["make", "-j1", "libz.a", "CFLAGS=-g -O2 -fno-ident"]));
+    assert!(other.ran(&[
+        "gcc",
+        "-O2",
+        "-fno-ident",
+        "-I.",
+        "/fixtures/zlib_fixture.c",
+        "libz.a",
+        "-o",
+        "/tmp/functiondb-build/zlib_fixture-O2-gcc-14.4.0",
+    ]));
 }
 
 #[test]
 fn a_program_without_a_comment_section_is_refused() {
     let (root, inputs) = case();
-    let mut tools = Fake::new();
+    let mut tools = Fake::pinned();
     tools.with_comment.retain(|name| *name != "zlib_fixture-O2");
 
-    let error = capture(root.path(), inputs.path(), &tools).unwrap_err();
+    let error = captured(root.path(), inputs.path(), &tools).unwrap_err();
 
     assert_eq!(error.to_string(), "zlib_fixture-O2 has no .comment section");
 }
@@ -278,10 +376,10 @@ fn a_program_without_a_comment_section_is_refused() {
 #[test]
 fn an_object_built_without_ident_must_have_no_comment_section() {
     let (root, inputs) = case();
-    let mut tools = Fake::new();
+    let mut tools = Fake::pinned();
     tools.with_comment.push("pattern_fixture.o");
 
-    let error = capture(root.path(), inputs.path(), &tools).unwrap_err();
+    let error = captured(root.path(), inputs.path(), &tools).unwrap_err();
 
     assert_eq!(
         error.to_string(),
@@ -293,9 +391,10 @@ fn an_object_built_without_ident_must_have_no_comment_section() {
 fn an_archive_that_is_not_the_pinned_one_runs_nothing() {
     let (root, inputs) = case();
     fs::write(inputs.path().join("zlib-1.3.1.tar.gz"), b"other").unwrap();
-    let tools = Fake::new();
+    let tools = Fake::pinned();
+    let other = Fake::other();
 
-    let error = capture(root.path(), inputs.path(), &tools).unwrap_err();
+    let error = capture(root.path(), inputs.path(), &tools, &other).unwrap_err();
 
     assert!(
         error
@@ -304,6 +403,7 @@ fn an_archive_that_is_not_the_pinned_one_runs_nothing() {
         "{error}"
     );
     assert!(tools.calls.borrow().is_empty());
+    assert!(other.calls.borrow().is_empty());
 }
 
 #[test]

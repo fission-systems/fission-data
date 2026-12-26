@@ -14,6 +14,7 @@ use fission_data::kb::references::{
     normalize_references, validate_legacy_aliases, validate_reference_closure, KnownIds,
 };
 use fission_data::kb::registry::validate_fpk2_semantics;
+use fission_data::kb::self_identification;
 use fission_data::kb::semantic::fact_claim_sha256;
 use fission_data::kb::zlib::{
     build_zlib, rulesets, COMPATIBILITY_FILE, COMPATIBILITY_KIND, DOMAIN_TABLES, VARIANTS,
@@ -32,6 +33,8 @@ struct Counts {
     types: (usize, usize, usize),
     symbols: usize,
     aliases: usize,
+    /// Implementations that their own bytes identify.
+    identified: usize,
 }
 
 const EXPECTED: [Counts; 3] = [
@@ -40,18 +43,21 @@ const EXPECTED: [Counts; 3] = [
         types: (404, 202, 202),
         symbols: 152,
         aliases: 354,
+        identified: 139,
     },
     Counts {
         functions: (390, 130, 130, 130),
         types: (356, 178, 178),
         symbols: 130,
         aliases: 308,
+        identified: 107,
     },
     Counts {
         functions: (411, 137, 137, 137),
         types: (370, 185, 185),
         symbols: 137,
         aliases: 322,
+        identified: 114,
     },
 ];
 
@@ -249,11 +255,31 @@ fn the_datasets_hold_the_zlib_data_and_its_provenance() {
         );
         assert_eq!(domain(shard, "symbol").len(), expected.symbols);
 
+        // An implementation is tested exactly if the committed check of it
+        // passed.
+        let checks = value(&fs::read_to_string(root.join(self_identification::PATH)).unwrap());
+        let mut identified = 0;
         for row in of_kind(shard, "function", "implementation") {
+            let id = text(row, &["entity_id"]);
+            let outcome = match text(&checks, &["implementations", id, "result"]) {
+                "pass" => {
+                    identified += 1;
+                    ("tested", "strong_hint")
+                }
+                "fail" => ("unverified", "blocked"),
+                other => panic!("{id}: {other}"),
+            };
             let scope = member(row, &["trust", "scopes", "0"]);
-            assert_eq!(text(scope, &["verification"]), "tested");
-            assert_eq!(text(scope, &["consumer_policy"]), "strong_hint");
+            assert_eq!(
+                (
+                    text(scope, &["verification"]),
+                    text(scope, &["consumer_policy"])
+                ),
+                outcome,
+                "{id}"
+            );
         }
+        assert_eq!(identified, expected.identified, "{variant}");
 
         let semantics = domain(shard, "semantic");
         assert_eq!(semantics.len(), 94);
@@ -631,10 +657,14 @@ fn the_toolchain_pattern_targets_the_compiler_descriptor() {
                 Some(needle.as_bytes())
             );
         }
-        assert_eq!(
-            *member(&raw, &["negative", "comment_present"]),
-            Value::Bool(false)
-        );
+        // The negative is a program that another toolchain linked: it has a
+        // `.comment` of its own, without the string.
+        assert_ne!(text(&raw, &["negative", "image"]), text(&raw, &["image"]));
+        let foreign = from_hex(text(&raw, &["negative", "comment_hex"]));
+        assert!(!foreign.is_empty());
+        assert!(!foreign
+            .windows(needle.len())
+            .any(|window| window == needle.as_bytes()));
 
         let cited = record.items_of("evidence_refs").unwrap();
         let digest = sha256_hex(&raw_bytes);

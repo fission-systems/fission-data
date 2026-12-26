@@ -13,6 +13,7 @@ use fission_kb::identity;
 
 use crate::error::{Error, Result};
 use crate::kb::authority::AuthorityRegistry;
+use crate::kb::checks;
 use crate::kb::common::{from_json, invalid, is_hex64, member, to_json};
 use crate::kb::trust::normalize_scope;
 use crate::policy::normalize_name;
@@ -307,10 +308,14 @@ pub fn verify_attestations(
         }
     }
     let mut evidence_ids = BTreeSet::new();
+    let mut check_results = BTreeMap::new();
     for record in against.evidence_records {
         let id = verify_evidence(record)?;
         if !evidence_ids.insert(id.clone()) {
             return Err(invalid(format!("duplicate evidence id {id}")));
+        }
+        if record.get("kind")?.as_str().ok() == Some(checks::EVIDENCE_KIND) {
+            check_results.insert(id, record.get("payload")?);
         }
     }
 
@@ -357,7 +362,7 @@ pub fn verify_attestations(
                 .ok_or_else(|| invalid(format!("unsupported attestation {key} {}", value.repr())))
         };
         let status = choice("status", ["valid", "stale"])?;
-        choice("result", ["approve", "reject"])?;
+        let result = choice("result", ["approve", "reject"])?;
         // The shape of the scope is checked before it can reach trust.
         let empty = Value::Dict(Map::new());
         let scope = attestation.entry("scope")?.unwrap_or(&empty);
@@ -393,6 +398,26 @@ pub fn verify_attestations(
                 "attestation references unknown evidence: {}",
                 repr_list(&missing)
             )));
+        }
+        // A test attestation says that the checks it cites passed on its claim.
+        if attestation.get("kind")?.as_str().ok() == Some("test") && result == "approve" {
+            for reference in refs.iter().filter_map(|r| r.as_str().ok()) {
+                let Some(cited) = check_results.get(reference) else {
+                    continue;
+                };
+                if cited.get("result")?.as_str().ok() != Some("pass") {
+                    return Err(invalid(format!(
+                        "attestation {expected_id} cites a test result that did not pass: \
+                         {reference}"
+                    )));
+                }
+                if cited.get("claim_sha256")?.as_str().ok() != Some(target) {
+                    return Err(invalid(format!(
+                        "attestation {expected_id} cites the test result of another claim: \
+                         {reference}"
+                    )));
+                }
+            }
         }
         let author = attestation.get("author")?;
         if !matches!(author, Value::Dict(_)) {

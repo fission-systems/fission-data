@@ -1,0 +1,2878 @@
+{
+  "check": "function-self-identification",
+  "implementations": {
+    "fnimpl:zlib:1.3.1:c:sha256:01de3b2613754adfe100e1f470b0ee7d954f093b7f567194c10cc1b94a282364": {
+      "claim_sha256": "d604cfca3338b6d84a1616429cbe432d2888419458cb50345abbe98a5681beba",
+      "found": [
+        "deflate_stored"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:0248ed57e0d18a3a648377d51c62177811107dd4ceebeb28d8628ff392e3d96c": {
+      "claim_sha256": "23a6dc24d42458e7b850fda388cade4d7b36dd3b390862f117334e6de3ac251c",
+      "found": [
+        "_tr_stored_block"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:02884fdb7e165c064efe75fbfc47c4f455c2ff62d756089f0412aa284a94e2e1": {
+      "claim_sha256": "24eabca72e501de24e7c1fae3c828b569eba415baf68a53b05ed7fe71260e2ed",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:03080fdbd8afb160cf609b81c82aa8799d572dd0ebdd08da2cb5a8afbe97c85a": {
+      "claim_sha256": "df84f069213f5909fbe8021a1a80abb4b3a87738807420d67cba46c4b393b197",
+      "found": [
+        "gz_fetch"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:03f776c7ca0cd0efe5c85fc87480af6989570b238f6e1f9fa7ebf7e80ea378c0": {
+      "claim_sha256": "dfdc8e4bd0659d1c5a52a9ad5f7b8a8ee080557cb549eef5983a84b54810c65b",
+      "found": [
+        "inflateReset"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:046f8ddbc392d5e2569b9bcf2ea78fd6d34a7df440c0227020f40fb31b04a33c": {
+      "claim_sha256": "522116c33c93040c91c197d4b3777a54e0fc27a89d5c9e08a77db576e43e0ff1",
+      "found": [
+        "build_tree"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:04b4bf30fd505f7fbfd55ac0ed97673eebcc4b2864f5bce73a1b0980db534891": {
+      "claim_sha256": "f10e907d05f6ee2e126bc58012d6c5a3f10e3d60221a5eee7fafd997ecd8824b",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:04e9aa3fd30b42e2be1ff415752a6f6bc22c2d4a4d0162bd106ba904ebb21456": {
+      "claim_sha256": "de71278abe21a1ab3775cabba271613a7869358ac5dd6e8b338f435e9e56cc00",
+      "found": [
+        "_tr_init"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:051ce46a3dac6b02b40a035433956f0ae4c2019fd3fef31d72d90be3714e7263": {
+      "claim_sha256": "5191b2d6c0f9dd34e6bf32dcbdee08b33590a8a7d69153f118152bb8c9db38b6",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:05490d774216f8d64ac25b1e719ed818fe5d0d074380f2ef96c27f9c102645de": {
+      "claim_sha256": "245544a0c5f4ab27f664a7b8d7d65b10aeda1d2099ded5fb346e706e53043c55",
+      "found": [
+        "_tr_tally"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:058df6edc6377ea268a46b9989a6f6b5b158eee08e944ddcb862ba805c25901a": {
+      "claim_sha256": "b662ff73e475faf69da1860db38815288a5a72a3857f27232e53f0b661b71f5e",
+      "found": [
+        "_tr_flush_block"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:05fec4d81e3947a54c09f138d299463fdab755e40d6baf061c101f2ca83541a3": {
+      "claim_sha256": "b02399369f8da4c0e63a95fcb5b22123044aca9ebf8658102b2e13fd86aa82e9",
+      "found": [
+        "gzflush"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:0634bbf2b2fa285b48e7f24339965907ef5e25e55fbc703e6019ecdac5cef98f": {
+      "claim_sha256": "ae0454944645dac2c87f0635eded98e4d6eae0b282191107b84a2511fa23a19b",
+      "found": [
+        "deflateBound"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:075e2f56f60361a812ed1aa28927f0ae71cc432397f86013a92b6e2e3e491734": {
+      "claim_sha256": "7db9c132fca4514d53c69a74ab2c2c85db21381f14ca52be4f9212903ff5096e",
+      "found": [
+        "crc32_combine_op"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:08852225d4cff3ef6fb6693698164a41b70ea352348f7bc0c783e1c25947bd41": {
+      "claim_sha256": "2da2d82c5067feef1697f572cf643e7178259ae48cf4c686985c45970ff76948",
+      "found": [
+        "deflateCopy"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:0889a55471a44ef70db121303e18a8e1d2029407c4c31ee3d82fcffff9bc5796": {
+      "claim_sha256": "0a7c3b993087f693e6a7e6b0b3d684fc176f01d1549cdca4e6a9330213df64b9",
+      "found": [
+        "x2nmodp"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:09422e90e4ee7a04c5a14c5cf1a3fee3b0aa49d39427e0a59535e7170634f6ff": {
+      "claim_sha256": "15f3c3f4fe4bd39166bb10d8e502b0a25c70b44e0ae9c7813866be208efdb4c5",
+      "found": [
+        "multmodp"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:09f293ce9f9a9ed60cd175d5415702f3e6f08c4061bcda115b902aa402b9a9f1": {
+      "claim_sha256": "4c24de3a12b554ec093d4922527ace7ed337112221d910c3c4c0dd21fd09b164",
+      "found": [
+        "inflateSyncPoint"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:0b8f3eab4837c44a5bbdc450f6a3f2794e8873d318648b487c52b30b253e56f0": {
+      "claim_sha256": "600571029fef120238cc6c812c1d5eece508f0b3dabc76d7ce1a498d913d3580",
+      "found": [
+        "crc32_z"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:0b9408fff39a8a1d83806e2f6bb224bace58ac045e841c3372b38d469f2c5d9b": {
+      "claim_sha256": "f630bef5bb956d0d43e210c1913a93592cf2aced09d9c0ef85c730adf7d50066",
+      "found": [
+        "deflate_fast"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:0bedf60c397d398ffe985a58b23f4d0aed6b4173031f9607ecd57308f630738c": {
+      "claim_sha256": "16b4a491f8f7262cbd47283380baaf67fbecbb640cc76af94077d3cdb3b05ff9",
+      "found": [
+        "slide_hash"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:0d19884ccf49887f3a29cbb44e0c2112dd93d883eec166786f279c298bb8e6b5": {
+      "claim_sha256": "05b4d6b0707c540150f2eca6ec29aceeb24c56e5e99b51f41d70958104d1d2f8",
+      "found": [
+        "inflate_fast"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:0ee52dfaa236f39086ee08fb56965d388b853bd9aa821eaa6fcea88ef4ef9417": {
+      "claim_sha256": "247939d874768c21dedffa38bd42a806d5751951793a943b38ae8b15eefd2ed8",
+      "found": [
+        "gz_skip.constprop.0"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:0f31152d26c3326e4dd344a1bed3032a52211263651f2ef10b871f692e7ff740": {
+      "claim_sha256": "b45b9da6714e5932f6d78d905974127a73b6f26064b6ae93b5e53e51f58f3ed2",
+      "found": [
+        "deflateInit_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:0fa10014b5e3f1f2d2c5caad7e425087fab8adc0577f0420d4bff1abe42f2c09": {
+      "claim_sha256": "8ba21a7921b8fe9b61c2a7ab2a28d5a1c40775c23c02d2aa49b19f1cb64e806c",
+      "found": [
+        "zlibCompileFlags"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:0fb2dfda7abf6a0843fd2d1676a56da244e4225d68c7c0dd2cfe9c637ba1b396": {
+      "claim_sha256": "9b2fd03d3b014d4cde3ea453f9172387f07e72780d4d3beb66cf8695134f60a5",
+      "found": [
+        "inflatePrime"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:0fce080ac8af0a523e9a1fc74dc27c2a545728089d8af035fadd95bb0b532b18": {
+      "claim_sha256": "a8ce6cbfd3b14787ffa36baaba57443c59d330e04ae9dbe0bb1bc546faae6a76",
+      "found": [
+        "gzread"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:10ab859d31eaa61c12104220e441fd4ec5c65e9dad002164b6248dbaf50a6aab": {
+      "claim_sha256": "e295ed4f69c0dda9fd446b79fa545c1fdc0e4ed5a0a583b52588fd4b24baf236",
+      "found": [
+        "uncompress"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:1107707c48b57bcf772469cc4e39355b47b434b9d4c8ab04bf0dec724e02ef2b": {
+      "claim_sha256": "8a5822cf5795c3daac712bbc2ef567e6e90dc25189a26b84d8eb76e2b0d0e0d1",
+      "found": [
+        "compress_block"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:11cbd93ed98a6ed5e607a4e8ee58d12cf726c8141b3977f2120d36ec80d36afa": {
+      "claim_sha256": "9f31927e0e649e06442eddd1c94ecac94b739b98b3685b761791749e96695936",
+      "found": [
+        "deflate_slow"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:11f66752333a0a5d71608136480378654797b0d31d5ca17a861744b91d39de05": {
+      "claim_sha256": "69230b08ff3eecd108a43824c92cddcc78fe4b6796b5ce76d94fed77870e3b51",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:120feedf323e44614998e671302e193b0085ab04c41a3e06995c0b4241d61296": {
+      "claim_sha256": "8cacebeb532992095c3be46df11037138a4be160ed900164013e4ffc0b7a9824",
+      "found": [
+        "gz_load"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:12b37b7ab9dac87da71d1f4b3417c894b13a81324ec1fc97b045941f5c33d993": {
+      "claim_sha256": "689bc5d420c26ed2f78e54ad080d2f06ac232786b020ec344fe9778c7b0fe36c",
+      "found": [
+        "deflateReset"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:1370e76fc709e150463e159da3959d9b4bf722a36367e6720bdd29bf8f73bd45": {
+      "claim_sha256": "7f42b09d1b3734f8408e62663ab70c92924bb109ab0726b0f12ca7414be67071",
+      "found": [
+        "inflateGetHeader"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:138d192351b8507c67fb301e30114b614fb8477a88f7319e4827f1458ff0773b": {
+      "claim_sha256": "2223f07450ac263d17d16e6a0bf793ddeafa25a7f3acd25c946b72ef80f8a86b",
+      "found": [
+        "fixedtables"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:14912434c1192d428735225bbc7232eaaaf11e0378ccb0cf49740522dd7f57c3": {
+      "claim_sha256": "051ab819b31960ad28cb5fd900c299285e7dbf33598d48df79abc5946650e561",
+      "found": [
+        "gz_comp"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:1552f2e1f077d0214d8f38c126b65f7058ee3c007c74923922f073efbe127819": {
+      "claim_sha256": "426f806a9decb3e2186a854089e7f9eac51160c0eba7ffd3464fd78b12e6e07e",
+      "found": [
+        "deflateStateCheck"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:15d87b3471e790ac35a878d2f571d8ab5e7dae20ca95935cc5b5299ce087840a": {
+      "claim_sha256": "4aedbedd309ffa76774955f4787ce8bb0fe594a844a923a9b0a2f23d157cb957",
+      "found": [
+        "deflateStateCheck"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:15e2ad09cdb6d418ebd2ec3b156214143c022250d62f65259f2c6ed6322c822f": {
+      "claim_sha256": "e9ff05ec2afe9883896fe2a697abf0c7b8f90933a31b8289e00d7180fb2cef99",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:15e93a3966a3a2ef597e727c1a6d75d26c9cf203ace71135f24231820f6d12e1": {
+      "claim_sha256": "926f744829a36d56ced24806cdad53766a478994c30e245941862fa6902b4670",
+      "found": [
+        "gz_open"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:1623aa9da2942b625107732b9b1e083c9a223366ecb0caf4d5cebd83b19a946f": {
+      "claim_sha256": "8d4912d8aa95d526b097f4d522afebedd092b8992572b053ec74c4fa569374da",
+      "found": [
+        "inflateCopy"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:16341e918acc48c05e3df8c18fdbe3730a65182561c72644adefc54946897f49": {
+      "claim_sha256": "cc5be5288110d6330fccff6ce8e4f2793803ff47114e9554a88f90efea2a6ca3",
+      "found": [
+        "gzfread"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:175e92519e9f6bbbeebf918ca6b159d1d33286e4ad63bd26453344217387700a": {
+      "claim_sha256": "750e8fd5e3689ace64ae82708f6ace036d550f070e1bad07b38980b19c5c1295",
+      "found": [
+        "deflateSetDictionary"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:18fa4de9c84292e8d857d2e952949435722f20972d431dd32593cbc2d5b456a3": {
+      "claim_sha256": "0296acf0c01fceb3387cd6ffff14649b3ab5c126cf9acaf4a8ed9fefbba520e6",
+      "found": [
+        "_tr_tally"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:1afb7d592818c706d4d160d232ac9f50dc2e155be9abade8eb3003a976c1bd1d": {
+      "claim_sha256": "471472d4ce7e305c33b43626985f792587d3ba66193df5135c749e0fc9b9888f",
+      "found": [
+        "_tr_align"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:1c6e50c48b7850ad3522f47c19ed14757a46afa302269da3ec3888567bb8950f": {
+      "claim_sha256": "00a469a9989b34d6514acbd3c9fd5e3ab4523b7700564230db6ec6ff342ca3ed",
+      "found": [
+        "deflateInit2_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:1ce1cdb1eb5ad6c621742e5f554382554d4155dc38e837d0aeb98a883574d9a2": {
+      "claim_sha256": "77ae9d8034cbfe31ae02f079d0ab7e94746fbd717bbdaa395154d150086a7e10",
+      "found": [
+        "gzungetc"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:1d3e2c638faff8fd8bd436531ed6f13c7e867a54af0c089b019af36862986eeb": {
+      "claim_sha256": "c60279b7746ed506c64d35894d1dbdf5880e18b30f1a7e0ecce4339a65b5ccb8",
+      "found": [
+        "inflateSyncPoint"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:1dd89df9a843e8ff152a5916c3e6034e798b644bdf3255fc3e8724523a4ac0a6": {
+      "claim_sha256": "3d8d4c8cde23eaa0cb4fd52c7fce67be58813d678da97183b61afef9ec59b8d1",
+      "found": [
+        "inflateReset2"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:1df1b487d7f81cfa8ca20c0195750832ab63e0dbb5031a68a79596c425a5ffae": {
+      "claim_sha256": "c99ecc71dfc2ebc599668c2a542a8f7e5c9508832b9691a6c4ff58b604b3fa0e",
+      "found": [
+        "_tr_tally"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:1e7a47b759ba78f41b30b365a1f0cb8ddde41c00a2293bc3b1fff923f5ce9c75": {
+      "claim_sha256": "dbff906024830c675450971552f810384d0c3ffb263efadf4b2a118eb087daf1",
+      "found": [
+        "putShortMSB"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:1f1f6bedefd897d398b5423d120f065e325b99b0ca6bc098939f6ff7e60d006c": {
+      "claim_sha256": "44d6a8934806f7dca4281b81b088152b4d66d63b69aea570a9900591d1760efa",
+      "found": [
+        "inflate_table"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:1f564fdbfcf536e87b2107999438c44136b457abc9eb45bd6ac280956c899318": {
+      "claim_sha256": "f43b9269d469637a9596b3645ba6c0d7f10e10d1802069679bff1b5c06b73f55",
+      "found": [
+        "compress2"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:20f76f5362200ec1b8ac31d997d162864829cab7272e0ed3921c494d3c437ead": {
+      "claim_sha256": "6e5b4c47ee1b167f5e3cca02c59804696a3b30f34cea34c62bdc53c48e31f140",
+      "found": [
+        "crc32_combine"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:2170e84f52454b62858a00ac21c48078b032945c1cf6b801e39e58f516d6b0be": {
+      "claim_sha256": "20d6529da95fbe78a7dc37986817d437369c5a0e237b8837309ef02da2260ef7",
+      "found": [
+        "inflateGetHeader"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:21bc55664baa258f32eb89f21cb5af6216772cf4019d7fd274022fec26105feb": {
+      "claim_sha256": "9a994915e070cd3f6fa2dd97066865b1cd34732f84a72faf9f77313296354569",
+      "found": [
+        "gz_skip.constprop.0"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:21d23a6453cfa54d5074e69c4cb1543d911af1b930cf1bc5cec9d5aa36dab73b": {
+      "claim_sha256": "6ab9fe38eff182913143dc66887399ed1cc3e8549659101b78f0ea71ea9f9ee3",
+      "found": [
+        "inflateCopy"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:21ecfaed3842f871ca4cb01a9eaecd519ec154079a5be780d94251bae0ee3c65": {
+      "claim_sha256": "b022478c3f8a938c162fe24d9d78738043c1dbddb720d56b1195a807c772db59",
+      "found": [
+        "gzopen64"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:236c8f4a9a684777e70dc55165d250cb5a82e881e02faefe9a7d7107ef549e91": {
+      "claim_sha256": "ddb57342500532e53640a50580656d014e12c2fa5143633e25f44c2066727823",
+      "found": [
+        "gzoffset",
+        "gzoffset64"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:23845ba6bf060f1143229cb616e5f858c63224e21118146f256ebcf6e2e36c21": {
+      "claim_sha256": "c08410471983b4da535f0618c0934fb8e5ac3ba6145960f43150825141b78de7",
+      "found": [
+        "gztell",
+        "gztell64"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:23d61fac2f57197c932c028656d1b4c07ca0427c2eecf1143aa8ee80644c6faa": {
+      "claim_sha256": "eda258fc9a5412ca9b5fc83729acd976c9aff596f482f94338b7f96835fffe27",
+      "found": [
+        "multmodp"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:2436a94e509f094837ab773c1982d17ea81e6f24e7fd9751656b9b57032c857a": {
+      "claim_sha256": "742d8e8840156eeef53d6b0c991f81fda760c8eaa1d5f62aa5ecf0778703f472",
+      "found": [
+        "gzprintf"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:24e832a01b4ad433749c46465b4a33987dd21f0b6ae2ec9f3418de1bc1e3d89d": {
+      "claim_sha256": "db7835f68cc1d177f45a2abee3e01497a403e481b61d1444175889a89a3f404b",
+      "found": [
+        "deflateParams"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:2500fab8a21713309a7db1507446cf2b8cf0a4df0daab663fd4e243dd16ba502": {
+      "claim_sha256": "2a7220dc28a6d0d96ed2f72d37f447bfafdd36dd8f3622ba7561dd8341084a3d",
+      "found": [
+        "deflateBound"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:2518baa23b0ffe7520a263a325485163b09421f99dfee461a17f03b3ee237d72": {
+      "claim_sha256": "becd16f4ad5d46b1263d1b4d56229c420693f2eaaffc868ecf1c313cec70869f",
+      "found": [
+        "gzwrite"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:25a20781d8e04546784ebd32866dc3776a12418f4068ce927ebbfc32d1667589": {
+      "claim_sha256": "7ae5b3be9cf6ce844ea54d02f9e11d45a17dd3912aa5b5ff3eecfb0cff7d883b",
+      "found": [
+        "inflateInit_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:262eaa8aaba0fc943002010be40307b69394d17b1cd5ca7beba4fec48c7b8fb1": {
+      "claim_sha256": "9444a7483a1005021c7cfede75d5705aafb9c8049a5185096b72e5c4a79e7c25",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:26d9e6da485405afab8bf02e5e7fa04cd949eefb4032f223904661e80c2b557d": {
+      "claim_sha256": "24db499c6b70f33685263503d6c372f4c096b31cea54c8106005113003c2b515",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:279f8259088d0b4507b9039eb117789ca33ee4fcacf640d3f89870b563c56f8b": {
+      "claim_sha256": "9e955ad257e63bebceab100588adf48a59bb99aa84628c529a259114622987c0",
+      "found": [
+        "gzwrite"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:2a45aefedce77eef8f467e63e5134726f60b351e27b5217e30913ea0c4e27691": {
+      "claim_sha256": "841f3162231c5407e1dfa8dc2f0e38433775f80e93534566e7ef27ae32305d92",
+      "found": [
+        "gzgetc"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:2a68a24efb561e8f8a7d84ce849a6beae714b136f5f26a2927cd5f8a5edac8be": {
+      "claim_sha256": "9111ec938b2a1a6999965725857f62f1e1cc843a4aca0ad3fa6271d7c7b5c70d",
+      "found": [
+        "inflateCodesUsed"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:2ad05cc524917ec37ef3db559c0544e6f2d722303bd73e840bb2bbeab81398c0": {
+      "claim_sha256": "49eecb948f4be76b3844bcdbad661f751afb5784c8dcd8fa17a09a324e0754c8",
+      "found": [
+        "_tr_align"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:2b6f5bde36b631852a97932d8d1003f8351cc64ad07eef35f50115e58bea7308": {
+      "claim_sha256": "5137dd9c785c3661797b9f13c79ae6e7c8eb7ee3a6ffa1125c47c3eef8ac863d",
+      "found": [
+        "deflateBound"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:2bb83467ba990488add093ee9b7199dec52f8ce09fd3f0477991f6aea2d234f8": {
+      "claim_sha256": "3f18aecc4063bab9d995b1974be52e10bc9fffb04b1ea5f60607a88817e36946",
+      "found": [
+        "gzprintf"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:2c72a34b9bb75aecb0d3239fe03b539ea024ce1eb43d7bafdac6085e350fefe5": {
+      "claim_sha256": "72d1653b48d1d0671ec5c6ee31144ea99d0e9791dbdd5406f3f03f725bd7da0c",
+      "found": [
+        "longest_match"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:2eb87fffb3bf9a9af9aaa3bdae160623193b05e2b2e01e3052aacbcaf329e61d": {
+      "claim_sha256": "74e5887a1ebf6df8cb0fba51fcba9a67624d145ee06a4fbecb97b502432e1b7b",
+      "found": [
+        "inflateReset2"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:2ec30311436b8f6cfabd42fe757735a2f73382fe10041f2935c57a4b5b87fed4": {
+      "claim_sha256": "d90f73eaf8c50b413d81957b69fd15c878255f61daf8ed39081f6d3f403880b0",
+      "found": [
+        "crc32_combine_gen",
+        "crc32_combine_gen64"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:300774b01d0453da22788597df4db581e07637c817b88cf8194a172ab58d3bd8": {
+      "claim_sha256": "a4273ac3d2284fca5ecd7ceb557e1eabf0450994e8b937da0b297f473828d438",
+      "found": [
+        "gzclose_w"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:301dd381da9477ec90e1f86f4e53eb0096ca9e53fadadba119c37411446bbf27": {
+      "claim_sha256": "8ceb0dfeda27254c312b17774a536d2b9d3e180da40bdea56be4c72326319695",
+      "found": [
+        "inflateBackInit_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:302d3f10e4abab7d176cdf2024be5093686074e5301a8d082a59c9e7d50fee59": {
+      "claim_sha256": "ce8c449518ae7b6de98c12e1a65001549734aedff14d6c97936112ae4decd925",
+      "found": [
+        "inflateInit_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:30831efa97f2a25d8ce0d228f3e3b9a40f27998254a0c8cb16d48a823446ad31": {
+      "claim_sha256": "64c3721ff4f1b387e03a5c92fca8a893ec50b47aad0ecf45ec9972af938d3947",
+      "found": [
+        "gzwrite"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:31a7e163c62b18845c259fd5fccbe1c7eae6a46eb6e5ccc74ecb07d3d2b51c88": {
+      "claim_sha256": "83b7e019d9738c9427edd7881d58b5eae2a16f452a5353a85feece89e6910a85",
+      "found": [
+        "flush_pending"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:31eb82ade48fd97e59abc15acdc7586b05b98bf20b725e095e3d176f07125054": {
+      "claim_sha256": "540c5f023e0a3ab11f38b9595f60f79179d077b9f992aa09e5c866a735bfe6f5",
+      "found": [
+        "deflateParams"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:334efb14d5761c9ba7b2018d9e4d3d877179eedd5d7feaab6c339734f0f36ece": {
+      "claim_sha256": "32c2cf887ff95275647314374099e33cbacc434de01cf35e38ca933cf02fe8b3",
+      "found": [
+        "flush_pending"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:33d059fef53d3cdd4685c2913cf2a9bbba1e5703c06a8e4e2ed35446caf03dba": {
+      "claim_sha256": "4ab01cf0f35eecb4573af3eaf6c802ed0b43eb98f9583f7cbec9dbe679284ba2",
+      "found": [
+        "inflateBackEnd"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:33d352c3006a793a69bc36e2614bb535e23d216d78178d0b82254c788b425999": {
+      "claim_sha256": "f6b14f9a11564a5e222cca03627a229dec0f9259bdd8bd65aae244f6acf20478",
+      "found": [
+        "deflate_huff"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:35bd86f2787869955c214ce6244a67e2873fa4dbe09000957adbbb33788b957e": {
+      "claim_sha256": "84f789b505ac1c607183d9ef45a49e764a61e7b2f6e6c12f2cb5a1eacf6048c7",
+      "found": [
+        "inflate"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:361ffb8e89c06ad0aed3f2c9980dd47fdb8bac9d43a923d3537531d9b8413661": {
+      "claim_sha256": "6dff8381256d0575ecb1eb9b91dc643f404af7901c5260af2af6cb68298a621a",
+      "found": [
+        "inflateSyncPoint"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:362cdbead3829a77620ddfbb4ed52fcf43a68ac4551747a1acf5191cdc79a4cb": {
+      "claim_sha256": "fcd36cb959b155b8be9d692ca81201499ef724301947fa33d02be0ad871ac000",
+      "found": [
+        "compress_block"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:372d74eed3704c7b0f77d01049f9c263c3afb477420da47233239116d576d45f": {
+      "claim_sha256": "6b0062530fb19323e3c0559deb51f8f25088fddf6daebb5363b28bb73fc3d149",
+      "found": [
+        "crc32_z"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:3756d31d6ea10134044b4c0c77ad5baf72b5b3d6429396e2de07f2f9d07ba6fe": {
+      "claim_sha256": "1a641160f94f17400ded061f15cfa377da3b36b608e2503ebba521531ad49bb2",
+      "found": [
+        "gz_look"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:37def968f1141bfce1af22ca6adfcb357c284a9a2a449ed517d2015096d6efc3": {
+      "claim_sha256": "c3baef3d6d821b4eac7367d40d826afae4dd46a977472a0bad2175a103159de0",
+      "found": [
+        "_tr_flush_bits"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:38391715cb8e9aaecac2ff0f6466e7a14f6a3a9d04364969d3c3e1182763907b": {
+      "claim_sha256": "72491910c3329c57a82e342bc2904ff808ea6712054a5b565e7ed670770496fa",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:395bad4dae2a19e636f8862a4ad6ec79b5637e2661e3a6bfa604637a1098e3a1": {
+      "claim_sha256": "6ab425c81bd8180f3e86d304709fceaf18aafee9594010ef32ff3782042abbcd",
+      "found": [
+        "gz_read"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:395ce0bb520e4244602c68c933363cb6468a41b961b68128007ac580db07f55f": {
+      "claim_sha256": "eaebcc10a62d04adb639c8047c5b46cdd885f33b234b61f6868ebe297f6a5a9c",
+      "found": [
+        "inflateCodesUsed"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:398cbd37d3797058ad8b00e9b0fe6aec398cb1957f929d87e3550c0deffc42df": {
+      "claim_sha256": "170fcab9754ea1301a0ebd1cb7a8989bb4ba456b7eca28a90f7728b692fb3c85",
+      "found": [
+        "gzfwrite"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:3c33bf17ebd355e937c0199a6b4b3e1c499fa8bfeae6f466b3aa743ff3caa141": {
+      "claim_sha256": "bbfa62804197197630b145c684a1b1bd8beb42360b2ebae87c4827c0a0caee12",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:3c43b9b9dc099b3062cf812104e0f75f5ace476ec26250d50b4c583075cc414f": {
+      "claim_sha256": "cb26fff98666a21dad349e343d21ec04640dd8f71a1a4199ce28ec25e4a84c74",
+      "found": [
+        "gzgetc"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:3cf086ce271dd49bb0b105b9be163be790da016779aea346fcd23bc542419f18": {
+      "claim_sha256": "8bce113f055550d16d33d1e520ab41d94300906c23de6941ae21da4806eb2ce1",
+      "found": [
+        "_tr_flush_bits"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:3de871143a9eb7eb50ab70789f0b74623b6306c3a8abd0e2f4f702041d5aa11f": {
+      "claim_sha256": "97ebcc076e97d0ecbd469efad4768a76f0dc88c36d11fc085cdf9032894ba4fa",
+      "found": [
+        "detect_data_type"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:3e1775898e3f071de05bae11ae4c459f6fdd6cd75e4ff123aaea68ee082df017": {
+      "claim_sha256": "901e2012bac4e11f56ce1fa76765ce47a84be578b0b36b60c552592bf51447b7",
+      "found": [
+        "compress"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:3e20d46223157ecaef97de2518366cf56f233403bc719045a1061e8e31d489b9": {
+      "claim_sha256": "34831eb009e3e98edfb169da98a5a52edfaab0dc033fb4f19bc6448d912fb90f",
+      "found": [
+        "inflateMark"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:3e4dc3524749ad77ef5299cc467599ff8a27a9a5766a8fe45bf6da537bd42c9c": {
+      "claim_sha256": "0c7928676d21810ffefae9dbedacc5cdad10562c8509000cd040135a73476251",
+      "found": [
+        "gz_look"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:3e5d1b2e49da91103b0892ea1d91b9bf659bac2b1ab2391aa0fbaaef0c7efc2b": {
+      "claim_sha256": "d889caedaa56f556963413ecb3d990d3ff36f3ae31fbb7168067dd50801e0c5b",
+      "found": [
+        "scan_tree"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:3f1f5867fd6bdc515a07ae736b4407058107fe8a1fec51c6b118eb5b774ea58b": {
+      "claim_sha256": "d972837264d7c7dccdf23cead54a3ad862e746535606b4a9b4295785b36d3543",
+      "found": [
+        "gzsetparams"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:409c528194fcf162b625764b136e3ababb449a141d738fe6adbce0b9040a081c": {
+      "claim_sha256": "4cad83bbe0061c6881fd96319113af1ec8590a338efdb26aabc5d39b46f0bb3b",
+      "found": [
+        "fill_window"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:428a9fba90c8e3c2d989cbff031fbda7a2b2a7a0bc8af36d8d9f608582f7433d": {
+      "claim_sha256": "fb764da23e011e1cbb80a917ff2368f53bc0c8e3221bd8ae5921a6815e2c7e37",
+      "found": [
+        "inflateSetDictionary"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:437e1f6ecf1c68c0e5daf6543f96efbac4903f1e0f41410fc9a16e600afd2c51": {
+      "claim_sha256": "cf0458e3b303ade764b8491313abe7fdbb245a9f8b459b1e4db2a12fc7d5b02b",
+      "found": [
+        "inflate_table"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:4516e972cdda3ce238231c2eb82c73365aef82e4dd2dffa65f8e43e9da765b64": {
+      "claim_sha256": "6d1697d8903f82de6c9ded8ab41560f8502d4609fd87a6ea5f1a0799c7d43ed0",
+      "found": [
+        "gzprintf"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:453f78a6d0c1f7ad2f3385eede4ab573a6400ed8de03a280c49050a789b18cef": {
+      "claim_sha256": "7dfc855d5be52536d636336011442a90206cbc305d690931106bb96c788242a9",
+      "found": [
+        "adler32_combine_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:46babec7eea8780b8e58f55d346cd9d0d9f8e446cc50713f54e52faee0f3c06d": {
+      "claim_sha256": "7ecd6ec42b2e1a09966d2bb0c6525249ebec9cfef68d1cd21763c021bc00441c",
+      "found": [
+        "gzputc"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:473bf16fc665b706313f963bdbd83a58c8d2d439c1267e3cc190d8aabdd5f30f": {
+      "claim_sha256": "2c25bfcd790db01a14f8110674fba0ee9b22a0489123b2d573795395e6e34747",
+      "found": [
+        "gzopen"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:483354f0c8292370965ebfb76abe61c1507b4c9ab62d6fdf2191ff26251359d3": {
+      "claim_sha256": "f37185be7e2b0c463afc1c19ff5511c83db0c2ca9e72bacb8c14bac3b69b8d9c",
+      "found": [
+        "read_buf"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:48a031a249032f335c2c1f8a4f3d16940f28cf62329499b3a44a7281a2a73553": {
+      "claim_sha256": "0377e860a98d7d06c968ca590480672392a8efcbe453e3d1967de821da532f1f",
+      "found": [
+        "gz_comp"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:48f3a73ec424c3e16f04ce2fd90042ffa2bed83947dfee11cf855b1b3c82f6d7": {
+      "claim_sha256": "ce7cf0d90aeef2da3bfb3d189600071512635c67b61d1128f269dfcf052e9ed3",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:4909cc9117bad1b295b5ab87ad27b046989f72c1d4532a214cb16ba6282fc1a5": {
+      "claim_sha256": "d660acfe16fe53e897689f50bcec4cee54d99c022b798555b3f0f5d14d3ee280",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:4a022226642adea17e4b91fb597608223286140410fd12a6d67e755d372262b2": {
+      "claim_sha256": "925ced153b9b6af7d36ba5f42b561050be8a04c4cb484be5c676b6e85a6de985",
+      "found": [
+        "deflatePending"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:4a58aea9d342b112b0cc9410f8176e2a203fd98b1a1f48d70cf98a5ebc76d771": {
+      "claim_sha256": "965b73987a964cfef5952af92ffcb75bc2c982bd4baac7fd314263a408ebd957",
+      "found": [
+        "compressBound"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:4a9651bf9dbff749350027339cbe4a141d4e45c887e00b6ba9ce37658209400a": {
+      "claim_sha256": "bc1172ac2c04e148da77da3adaf557cb0d126be45f0448120b7824ce7a218586",
+      "found": [
+        "compress2"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:4a99e49cb42ce0c3f4ec0dfb4d9957dfb34f368a432df8261236c49f514e82cd": {
+      "claim_sha256": "d1f2e6fbcabe5e9a26614533813c7306f2cea18e482c58142ecf8bae4b06bdd2",
+      "found": [
+        "inflateResetKeep"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:4ab7d2805a20bbcf6f426808b60e8d6abed7630dd26a117eca94c14082f46184": {
+      "claim_sha256": "6381b3e7fc4db51830a4659f5260b2f54f6b382c525da6bc43be4246ff6fa9cc",
+      "found": [
+        "pqdownheap"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:4c266d3f72780fff1949d87d6caedd0061db517f9f2b6a55df88712c87a572fc": {
+      "claim_sha256": "d9481daec7ba01ad81038ed45083aec273aee36541bc333ba07bb8f56e39c40b",
+      "found": [
+        "byte_swap"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:4c5944b7672df87094417cbced7fa57eebb19639ef7d5542ec8ab1650e184437": {
+      "claim_sha256": "eb27b097822e864cdc269189869ea7441e71b9b37f3a0ac2fbcc65eb39a548f0",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:4f2fc34f2a8168b870bcf4d18dd3dc619efe0d814e8313ca4d49155ce901592c": {
+      "claim_sha256": "4da20d23fdf68ed0b2784368c875713a32e36459ef6c7dfaa0f169b8d1f50018",
+      "found": [
+        "slide_hash"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:518d024be6200d0ff64d07054f478f69996a77627c5a05760ba39318850e86f3": {
+      "claim_sha256": "800e883355e6faf62b5240a75d62c83ba201c305041aff23228df0748b6e05aa",
+      "found": [
+        "inflate_fast"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:51cf0cc890f0d56a9effb6298e867aabeb60bf75c027d8eeea3fc5f40e485563": {
+      "claim_sha256": "8a3f10eb1c51df068a8fff3bd3bc626eefa368b5d861764454baa33b6ccd5cb7",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:5265417bf9060f19d01fd19543204de75de209486c1ed24b8bb67a86042350d2": {
+      "claim_sha256": "584a7a25a39b6bba388d5592a2730b80ec93f3b69791da0b1d6c3004b69cf5f4",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:527ce79601a70dbb42a08f87ba5b4c7ae6a144c9382005bf7e7976c847304278": {
+      "claim_sha256": "aed6fc61b2b1d6c5ace0c81bd76afdc4303f9532abc97de4551318658c538229",
+      "found": [
+        "inflateSync"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:540438a8b48cc07fe9461546755a4e553c027fccc854c8435cf0bd5cb5e71a5d": {
+      "claim_sha256": "7ac8497be6d45c7fb0c06abb742c3d9a87d0cc34a08cbe040473e590d2f61c17",
+      "found": [
+        "gzclose_w"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:542cd49b1123394e5dc9843cd31049ac3a6b20d8e8afcc280446247185330f2f": {
+      "claim_sha256": "38b4f54abe41a27fca61d8d8c2d8304bb8d63f1c26d33393b9d021ec767905c5",
+      "found": [
+        "send_tree"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:54f33783b0464255748f572659e2d575c831f01a2eed3dbbfa67c46220bdcc45": {
+      "claim_sha256": "1560d824d2da073703d7803a31466920a5d15f3b3b50be945da1f43613b94779",
+      "found": [
+        "inflateValidate"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:559d8c6991812a7bf160c5677ba123e53b6c239d4680f81410ef1ea8fa659b49": {
+      "claim_sha256": "3ae34970d3cfa847eb6a6d4fac5ae690af9b094739b9a5943081aa8a9c08e5bc",
+      "found": [
+        "adler32_combine",
+        "adler32_combine64"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:55c00db40a6ade1a5c20a40c5e68431dc535f25746ed0295ce77fc2ca418f66c": {
+      "claim_sha256": "f584a136341124294bf2ffa5d41a6f2c205bb8cf8e17f9765360a5edc7c084c7",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:55e6d44cd592df870aa819d48137278c4a6238a73dd0638094bce10232172eb2": {
+      "claim_sha256": "b515e1e45d03fb140057bec495f6e50353c81d2beacef5ca7d7780439c32eed5",
+      "found": [
+        "deflateSetDictionary"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:5641b008cf5c273f8038bd6cc5fb466acd5cd6a59b1a5236f197ae050735c917": {
+      "claim_sha256": "552e429f8dda28239cc4f596f180d47250a3b0169622332cc1e3511aaebd4f88",
+      "found": [
+        "gzseek64"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:56fe0bcec1ed44d8486db9a99de9f3f1e92286cfbb45c3475710380db71e3d05": {
+      "claim_sha256": "872e88c79388628d774c5fa13ddfe4435018d79216e12634b0f79266337e570c",
+      "found": [
+        "deflate_fast"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:57148d00d8698219da2e8f647483bdad4a446d9640a4c669d03393d0b86d92ed": {
+      "claim_sha256": "4242a0efeca0f0f311ed4ce5bfa569d9b53fc878e7b31bd2469088c31b2b1cfb",
+      "found": [
+        "deflateTune"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:577b9538079fdf35d3831500801a35c6661cc0e5461a626222833e12f37f698b": {
+      "claim_sha256": "1d673d1d09a114b9536ccbf87e44e959cb85acc30e7a5633db55376f856c2db2",
+      "found": [
+        "gzdopen"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:578966ac0ca0e966791078b5be2c1473727756985f0701607ab0c9ff5d7ec526": {
+      "claim_sha256": "dd11680f6d62b54a280b71dcada6702b54cb01c1da808107eb0bd9efb275f288",
+      "found": [
+        "build_bl_tree"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:5840a1f8932cf442e16cb3ddde183071d18712fa78f7ba02f87865906d3228b9": {
+      "claim_sha256": "6f1458bf129055b522bddef7ba837088fa9aa237a0094d3e54b388b3e46e525a",
+      "found": [
+        "adler32_combine",
+        "adler32_combine64"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:5840e16284339d123ab94bc5b89b841a22de3bc6f3c88e1786edc01d6f3afbf0": {
+      "claim_sha256": "e4e79f3497fac9d68f5ac0214764c8e5472b116a0d8eda5e2aa4a316e0c6f69f",
+      "found": [
+        "deflateReset"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:58b89bf5e37f60be77c352925e3fbad2a0b98710347b54bfc041b891daf6902d": {
+      "claim_sha256": "54131f26f336c288770ad0ebea2775402f52e319cb6d48bb7759dfdebc63f9e8",
+      "found": [
+        "deflateTune"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:5995259d05bd8c14e7de403d2638a7df499622a384c3c065b7948fdababebcd3": {
+      "claim_sha256": "5339381a8541b670f9147593ae15e72220971d21adc1d5b5353d7e528ea1ea9c",
+      "found": [
+        "inflateGetDictionary"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:5a49fb6f658b229484af16f5a277ecc7f120f9a3a70e1fee9addffa6c38cd538": {
+      "claim_sha256": "921235a4ba6ba8ed8520eecc49960e6821aef2b65d45243eef1304efa456d963",
+      "found": [
+        "_tr_align"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:5ac0ba95eb279d815a35f37bcba67229ae8bf381eb240c30fdfbe395c9ef9dce": {
+      "claim_sha256": "6db562d5be6fbb7bdd65fc091e04c6ab3c922e049127304d2a9676a87e451c14",
+      "found": [
+        "gzputs"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:5d3a7b29d7b27cdc4d2391de1a98f9119c26cdb71a9b34ea6aa8c31ed18f19c8": {
+      "claim_sha256": "841406b0b1918289d3466471f0b2f9acc3c0d2c0ef51c7e48244bb7b0a88c343",
+      "found": [
+        "inflateStateCheck"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:5d508e2f3e74966ea15f412045655c5f02cc97a352cf9b7341e765e79714d5b8": {
+      "claim_sha256": "f7dc7f70898ee174b11af3f16222a523e7ec1695d6e6de47ae83cedb844fc4e9",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:5f65931399b538b01f562c216774133c902f8ddfc443abfeeb3760918bfa6c47": {
+      "claim_sha256": "9755917d08560413e98562e5817f7b7d81591b60317d6a1dda892514674fbe33",
+      "found": [
+        "gzvprintf"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:5fd54e8b1de1968f997a4b24f7141336f0ba8d89ad16ffd14a4f293ec6207bc5": {
+      "claim_sha256": "1f7104b92719df24640e2284d2c5caf5ac03add3eeef7f4861ba63959e0db5c4",
+      "found": [
+        "gz_error"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:600ca239cef83c25f99223b9a8abd999bb26094bc9d94a92bbe0f459a1d56685": {
+      "claim_sha256": "7d5113f367e2516752ce6933c77c704ad7320ce95e464bd5fcffcb1f2e2c7b3e",
+      "found": [
+        "gzdirect"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:6152bd576062151eccd313f1c482f64a12bc4665d17a814cb5310de03a5338fd": {
+      "claim_sha256": "f8a061931f71e65342b62db6d7208fb33a052f58ee17fac537a31f68f72495be",
+      "found": [
+        "inflatePrime"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:61885ca8de5e2e119e3388dd5e114ed1c43301f8864974def1fe7d85547ee516": {
+      "claim_sha256": "9bea5a9b4426005511926532ccfef253c1e67e969ee32e2c973eb1bc4b38bf4c",
+      "found": [
+        "inflateGetHeader"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:61c4355102e14e985c8efa4812a121032bfa5ce7ca7d38fb2357bbbc805fd4ae": {
+      "claim_sha256": "5ad6e42569ad6af6789d1de7dba1f43a0752fde703886b70b080e2b319d37fc5",
+      "found": [
+        "gz_error"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:6206d52fd234f0323b935228e017ad8134f8376d876e5decaf5e30ec11754c80": {
+      "claim_sha256": "67e0be7aa808fe920ce7e354dd18f194295074de534e109ba53665b7bc5c88d8",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:620716cae7fe2905ae721f62901c12b99132432fee04fe0f65b665ed74ae1557": {
+      "claim_sha256": "17a179909a6fbcb1e5f0685c63eacb1f7670d6ddab75ac14ab2896017c0da184",
+      "found": [
+        "uncompress2"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:62d4cd8d129d8c815199f9e66dc882bed643f0fc84e1e05e33302e96be8b4576": {
+      "claim_sha256": "8d75c6c8eef9bf4785590650f9089eba35ae05048993908224e08e2404858905",
+      "found": [
+        "bi_windup"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:63e3f2b0cee8e71a9a56bf253fdeefe1b53b4b68240c8cba27fe174be0ab78af": {
+      "claim_sha256": "cbea1e100858ea79788aa177e4acd2729959066f50917685e94f0c42c5e7d8e7",
+      "found": [
+        "scan_tree"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:6408ae0abd9a56801b2054316310231518a6c2efd0b0caf165469cfc909b6991": {
+      "claim_sha256": "e9dc33237772fde0d436ac0acb799e70c878776c6a313713ec5e2d0bc70f2709",
+      "found": [
+        "inflateMark"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:645225c2153e6fe8d158a12181ed2613120d70a7661684e30ee1ab095facf669": {
+      "claim_sha256": "9b0ce5c7543a3f5b37b7277f6f0ad6cf77761d28abe99625400f864e4c6bd349",
+      "found": [
+        "gzsetparams"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:65e901700671527c51af9fd23c7a3032e256d6a00803b32179446921e65ffd31": {
+      "claim_sha256": "f250c4ea80d3f278676d5fb6b55b683989ed75ba1800db9fd0ea611add31cb71",
+      "found": [
+        "adler32_z"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:65f02567a682a9465fe7906d4f75b638f28c39adcc3d7b404c40c80df758724e": {
+      "claim_sha256": "374ed25861a5ff76d5d28fc004d3661cd4a5a4ba0f80cfc8b6df89932f4aea6f",
+      "found": [
+        "deflate"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:66e34ebea9664c905f5a189087b4a58df39bbceec95f93330a3699876f5e74d9": {
+      "claim_sha256": "96eaa05a6141f4deb67bed4535f5b30e2a7c0dff40b5e81c9752d99902924b3a",
+      "found": [
+        "deflate_fast"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:672cfb237cfafbe63356658e2225e760beae27d7f500ecbbbe70ba19923662cf": {
+      "claim_sha256": "af160dbcc8ef0abbf85cabe002a645f1d413a76e8cec28336ed2fbf9f5466be6",
+      "found": [
+        "inflateValidate"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:676c095488384cfa53aa44bccc6b18322c7fd67ea614124b1a465e0cf78ea297": {
+      "claim_sha256": "6669f0b38ce4d7a08f9ac39faa8b73aa99655e5f7fd7e372df784698206d321f",
+      "found": [
+        "gzrewind"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:67b433c632bd62fde268fa606201df6a93106ffc61117ee686c3e2608b8d97a2": {
+      "claim_sha256": "dea86615fcc921ed346cb7cb3733acb74381243ccb8ef8cc9bc126654dc0c2e5",
+      "found": [
+        "gzeof"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:67bd74e8dc80076d8d3c25966e4fa9180f6aaa13ff187bf106e67343ffc9d72b": {
+      "claim_sha256": "1a0098e9c4368b8bcc4afb9fd63975d5bb070ee8a1d018d1b7526ea6157b6198",
+      "found": [
+        "gzclearerr"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:67e763716b4bafd0d47d029130b64b4e68d3c9829684131561cda7e9d68fae96": {
+      "claim_sha256": "01288c910dbffa5c1e8e8c330675f53007658441cd7ba3a8c2b41ab6b96453f0",
+      "found": [
+        "adler32",
+        "crc32"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:693d76b1d72526ead476c0e9b916ceac65740ac40dbb4721fb6e62feb8cbff4a": {
+      "claim_sha256": "f783d4790ad88b4eab3fc2bf1bb0ec3bf3504b221604b5148eaa8de9610b635c",
+      "found": [
+        "inflateInit2_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:6948475687d964c3f31b6a9a9a70c58f40b7bf89774c4e75a0aafe0ec7305294": {
+      "claim_sha256": "5ebdbcbd28dd583cd483150f0a123a9de234d886fc44f25cda0fc01c15bda085",
+      "found": [
+        "gz_init"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:6998b78d0e195470114499b1585f9c402f7bc78f57ebcda6f4513b277db360c1": {
+      "claim_sha256": "203551fc0fd666f58a82c40fdfc28af51ceb70ba56468e60f5d094f14752e930",
+      "found": [
+        "gzfwrite"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:69e116a13bd4a6689c4cc5c0072d4f080080d71a57b723fe8a4e1f0f5eb44f38": {
+      "claim_sha256": "e49db03202357350b4472ef34ec2e4ef0be59e619403000a0b00f8b3443e1941",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:6a0873cf87b696d526da762493f77a03b0e993ff971f2668e9bfe72f2804e399": {
+      "claim_sha256": "f42f77ef5422d50d98f972b52e2cba73865bbaad1de3f6ad0efba5b27bbd942a",
+      "found": [
+        "deflateEnd"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:6b2416cb7c5a43e1c565cfaab479883d4503df53fe799d55dca0810732ee7ea6": {
+      "claim_sha256": "fbe5566c9933cbdfbf30f25ed67c2a469bd220cb2dc9af35b3222db8672e262e",
+      "found": [
+        "crc32_combine_gen",
+        "crc32_combine_gen64"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:6c50377ee2a563671f97355f0a7903e7f5cee686eaa9e928b495cca8b59e1044": {
+      "claim_sha256": "db8cb7784ca5f5b021638977190a79998f2ed1c157bc4e9d1678ed82d934f9b1",
+      "found": [
+        "inflateSetDictionary"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:6c594a55e549bd61a67adb1b6a11410c7b689c3d7ade3c658d7d76a4c96924f5": {
+      "claim_sha256": "4545bbfb9f216abc9c2b448622ef55b76d10820451daa6f8e917fe2c81b8e16c",
+      "found": [
+        "gz_look"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:6d4d0dbe35fec095f9b0f3ad528406aaacd5f3ddadd0a72784868e4bcfe02b64": {
+      "claim_sha256": "7d3e576f1146ca575d54e69281d9532114f491e43cde4c7d60fd92deaf2521d0",
+      "found": [
+        "inflateReset"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:6e1600f14c39723260eb2b568264ef8a6bacc4552058da6cea8b3c431e2f0d00": {
+      "claim_sha256": "fcaface7f1a59238f613ae6f8cd64f746d58a0f88c0141d493ec1df5bc4ecefe",
+      "found": [
+        "crc32_combine_op"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:6f6fa0cef30d6c49e8558a125c14a2434ef848e103f8eb3089471bd54aef87b1": {
+      "claim_sha256": "37801730e7cc94229eb74822a5b4e7dfb91ee35aa2627e17978d983a24d9e1fa",
+      "found": [
+        "gz_load"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:6fbcd5e6f8df69bdab6359842538fc0c594aafaf4ad50f768b134bdfdc2e9c76": {
+      "claim_sha256": "851a85e590461f618aa6e054fab56132f503bc5d546c98d95ff511a4d52f6b9d",
+      "found": [
+        "scan_tree"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:711e65ad0ba8d61e35553c7ad2dba59317207e81e98723f548bf602a165525ff": {
+      "claim_sha256": "ce302b921fd949dc0a4b298735b429ed5ff1be1e44fc69df82ca484bc1c9c969",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:7279e546dccad61d71c21f013fac2db459e3b96f33c84b37ff745dd7f7158424": {
+      "claim_sha256": "715bcf4adba306309ab1769460dea0f51591b344ee7e13bc3dba32fe949c4fd9",
+      "found": [
+        "gzdirect"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:72b1cf5e1c11469f2a9ebd5f59dea109bfbc3c3293f2f7b4ce8ca100be9fed46": {
+      "claim_sha256": "b76b4ee6509e55f146ea02c6301faff96317c5e4bfcbdb5e2aa45e8507f6737b",
+      "found": [
+        "longest_match"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:72e84787d1b02ae62a6d9e2f1d81752bde8226e9dd868e67ce8149273dedb1bc": {
+      "claim_sha256": "d59ddd15bd10e1a181bdd8217dc1c2fc96bb6d61110b0e8d250737ed83b49c6a",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:750aa523c9f35b95e7f86b0bf4a06c680476bc06b23f654b72a75335431112d7": {
+      "claim_sha256": "4ea05b2216e5f8572a10127ccb6162c18bbab4af9e24499d203c73496e032d06",
+      "found": [
+        "inflateInit_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:7524c87a42a6086c017cbe97811f4d85ef70d09fa4f3b4faa3423843166c6784": {
+      "claim_sha256": "5b23a46cbff99648dce56e55e57f9f7a82910d2b64ddc696eb1e34788fefb7fd",
+      "found": [
+        "gzbuffer"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:756aeaf45957f809ec4b30672bd70c01bb2f65ae62014576cca3cc420a478a25": {
+      "claim_sha256": "29ba43cfad4232c739e9477847b680a4d6c5c1d3275ebc6cde25af2ef2966559",
+      "found": [
+        "fill_window"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:75adbf129980c2f43e455f7616dc639ee9b802726ed3757a6970afeb9ba99449": {
+      "claim_sha256": "dcf752490a7b7dfd0a810307e821c6649d8d651eb739fbf7bfe9fbf4c757db5f",
+      "found": [
+        "syncsearch"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:75d81996b61de6a36bc479d554d9be3926eec6f50bc2e7a0428a94ee8f6e62a5": {
+      "claim_sha256": "110445c3611bf1d3a48656cb7746166009b974c51f9a3449b7d13ab2b475aedf",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:76042d85c24c3878a002b41ae5288b48e1de44e3a442cad4e83a797324ee571d": {
+      "claim_sha256": "e41bb19e1414aa3709b48cb71d932a27acf8d36fbdeae9e90355b42a2d58a6ef",
+      "found": [
+        "gen_codes"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:767dfc4b988278f195df4da205244754b6d6d12060ec7059865bb20439909652": {
+      "claim_sha256": "25acda3ca910983c62b1810147429ea70cff65d3e8e8c75396f838fca9a163c4",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:77a204a23ebb5b9de76d02d4745c3777f6d588bbc5ce07d50429ef7a6a305e22": {
+      "claim_sha256": "0c4ac172a2eaa5d09a795eda7906aa9fe523cbb1df019b6acd5ee868fadd01b6",
+      "found": [
+        "inflateBack"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:786773e55280f1e7cb55168694c0cd5a9914e168820782289a88656c9d22c5d4": {
+      "claim_sha256": "cc7e02aab8d217d563e47864181cd2de554ff53ec10cd1ef4db6b63ace78f0e2",
+      "found": [
+        "deflate"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:78e6de318ce6957cfec829b7e47faa15650fbd4a5980647a44db5ea5b06b2c66": {
+      "claim_sha256": "112329ff75bc2788a20b9fdc3fff650556f694c3cbb3e0ad343eb08470c8b425",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:797959c53c40b3a26f0fbeaec250addf918c2f43653c0473acfe8a38ecea5ca2": {
+      "claim_sha256": "3bcaa7f6fc9ac4ee7e4c2dea4a1fc7b8cdf5d8255c58a911b83a8a7b741a1e09",
+      "found": [
+        "gzerror"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:7b109c27347caec46898c20852865df983f3468cdc4f3ee6cb0ac89c5dac09f4": {
+      "claim_sha256": "db5305d11a0ea012e5ad17a37baca9e166831903c60982a1eed421f1d0eb863f",
+      "found": [
+        "bi_flush"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:7c61d6fc6f533b2432d6529da931cbe254e203f68fb2d057ffee9ae91289d6e7": {
+      "claim_sha256": "189cf87c0831206c9adb85713c3d8b77ea68fe6ede8c486ca2a7cd168c561740",
+      "found": [
+        "inflateBackEnd"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:7e60cc9444c0a3a5b98c25f06aa2cd0217438f0f531e00b8fd1db656cac474c5": {
+      "claim_sha256": "c7b37b4cea71f65dfa091f925a9656dbf62e193b2b6f7a47b02b35424a801d07",
+      "found": [
+        "build_tree"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:7ef1a492bd90f2d80975178e17ee52e93699c49d7badc257151fc278a62a2126": {
+      "claim_sha256": "713ce69a92e29a265ff8cc8e6c8155c6cffb31f059ee29ff5a76ed2b7fc18ae0",
+      "found": [
+        "syncsearch"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:7f3a3f23a6dbe772a8f61b7e28b5a897bceb0c90047831fb5d43e462f0c60683": {
+      "claim_sha256": "7ed5b8708a7745405ff55153971353cffaadc811dadf233348f01d44ed10ac2a",
+      "found": [
+        "adler32_combine_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:7f866201e65628d2758a71443048f1529c353857dccbf484f9b54f61d37a5c57": {
+      "claim_sha256": "3dd959f63bb8d0720c74416ca0f0688794b5408fccbdb5a63e115c6e90b85f4f",
+      "found": [
+        "gz_skip"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:804a630d395f0a77cb3231c782e007319cad0e1ecbc86c09131b32fbeb356927": {
+      "claim_sha256": "bab036e20d4b3ef303464513d52fd74246fb8feef79ab8983a6cfad0b29af940",
+      "found": [
+        "gzdopen"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:818cdea5badd69148c01279dce20aa4cf0e3bef42c952c7bcc739d030b3377ea": {
+      "claim_sha256": "17f2b760d735811f6b2f0c7608fa8c498fac3db9aa42e5a7c6b42a8b5b450ff4",
+      "found": [
+        "inflateBackEnd"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:8266a1a07fd6603899180d763ec00de09457731e54d0279cd2619f6d4c3705b8": {
+      "claim_sha256": "9821b4f8d819dc93b3ece283bbb105fa89988e7c5e33d8c66a5725cf2a151e5e",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:826c77154035f32d1fe12d3651a4e2d9d3587c8e99fe9b1e7e1a80188e700263": {
+      "claim_sha256": "78d23a780274f607a21467d0543a1f768f871bae3e8330102adb2d7c8308bbec",
+      "found": [
+        "gzeof"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:83951f39dd95673e9dad1560b57e852320cc2b044492df268581b7508aa24d46": {
+      "claim_sha256": "d4037f81c011d487bd51d991c97f866b1721aab3bad623c70ad1a226e97cad5a",
+      "found": [
+        "gzbuffer"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:83a8f8ce62bbc29092e9699024ac544e10cca94d9d923a096ed4d193e954ffea": {
+      "claim_sha256": "5f97d6748520eb6d3d17d905d83cc57838f66f7f59352cf1f4165448897cb1f0",
+      "found": [
+        "gzfwrite"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:843e1b156c859f624d3fd525a2abf65b4dd08caa6ec1bf1df5725cc044342439": {
+      "claim_sha256": "2e5c8ae69dead9664430e7e9f498a3cfc236bc07ed68c14973bb042373b0f7c0",
+      "found": [
+        "crc_word_big"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:856f3c377ff4de0610def1652c0631174c073dc648833bbe32efccad1a51aa79": {
+      "claim_sha256": "9692c674fc0b06768765615f4cd81e6ca51e13de09b4ca4344357163785f3c1d",
+      "found": [
+        "gzputc"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:85d168a3f6bb839344993529a25f64758b036a8f7ac36fcffe219e874fd3cf6f": {
+      "claim_sha256": "91b7c9e3d9517eb4ac349dd10c65c3a634c0dde429000e0c8c2305d4ab8978a7",
+      "found": [
+        "inflatePrime"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:862ff58f14eb6a4c635bd5f4c4cfd780bc66fb655ce947c80e8161891fd04a19": {
+      "claim_sha256": "b6ebb1d0bfbd40f9b5c021d112f3855ac1ba124fd45027895202e2e0cd616560",
+      "found": [
+        "gzopen"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:86aaa984980c02729673db4d12bb718f73c9f6725acf5094f40469adff0ecd5f": {
+      "claim_sha256": "d53fb76c6549e1f315925814049ee38470d597207ab71fe99e519d4338c7d3ab",
+      "found": [
+        "deflateCopy"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:8824a6f3970ccb6e80d542537db65343ef3344504c059c431c7e6eb29445da20": {
+      "claim_sha256": "80f014e2932cca56b49f01574ccdb3b8b42bcc6c05969e3ffa381979cc136360",
+      "found": [
+        "gzoffset64"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:88391fd1f20774c54b26d1a6f1cb0e633710fcd33f23508903acc497d84286a2": {
+      "claim_sha256": "0cb6046152b0277f986be5653a6e6e41cc5da5c7936c1d80c9da5924aab82aa0",
+      "found": [
+        "deflateGetDictionary"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:88880dd8dfbd74c6fcbd7c161ac84f56e55fb33dd2d568ac32c440893053fae6": {
+      "claim_sha256": "e857fa2240071f2fb0b9df4cf1fdff10b08218d62689785a9875c7280c973827",
+      "found": [
+        "gz_write"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:8a010cfd0aea2f3534d8d6ad5d76b0a56e1303ad800ae5b6dc954271b32ca724": {
+      "claim_sha256": "1afe91497c75f1591662d9698dd15e186461af5e356820e925c24d0a19eef7a7",
+      "found": [
+        "gzerror"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:8a880d93091cfff3c6580a0403241856d27f2610c57a63a3c72cbb4eaa3c6442": {
+      "claim_sha256": "4d1864319385d82fab2a4a39574c53d136b52729da81dc6e63d8bd34c868e068",
+      "found": [
+        "crc32_combine64"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:8bf053596dcc29418838a820a0b718f14b7037c71d9839ca471a62192d131c16": {
+      "claim_sha256": "99f3783b286845601423396a8ad8667d7d20ad25c3277f9fc6791df677d0fbee",
+      "found": [
+        "gz_zero.constprop.0"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:8cda856f3625ad402f1090d678e409a55891636c269253fc8988f387614e6117": {
+      "claim_sha256": "f0d81deefd22ca29e789f4fcbd20792a1de694118a67491d1fba7376afeee4c9",
+      "found": [
+        "inflateStateCheck"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:8cdc83fd234b097459414833f1408eae1c5baf4de04ee3dd221c7f73340bed1e": {
+      "claim_sha256": "9d9dd50c21b64c7a0e48ec3c87935a144439478debcb5efa058fa850b7fd454d",
+      "found": [
+        "gz_read"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:8d085cf662437e15531ac16a4ec335def9ad8fa618287dd111e0a994a823a680": {
+      "claim_sha256": "ddef9e39e5c62d94e33dec91a5eb619af64201485e6b4acf3bdc1dc448703eaa",
+      "found": [
+        "gz_read"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:8d48b2c47ca9a216f9f157020214fc89199c026e5923540fe4f45ce4909b5dd7": {
+      "claim_sha256": "90781db1151d062eef2c92b5a42bf23b2e45e7c6ba8a5ba57d267941d1f510cf",
+      "found": [
+        "gzseek"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:8d6577dbb4bb7282181049c8221715f587934c350c44cdb47d4599998cb44357": {
+      "claim_sha256": "10e772c14317062c99230f8c8ab61d530d59c3141a5c79d65e67d145b1c828ea",
+      "found": [
+        "deflateSetDictionary"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:8d702714de573e43ca2116920363edcc83a11d8217f1f630d195a61e0898aa2f": {
+      "claim_sha256": "6a2e51ec15d5e6f1d12b03a15c79fbb9569a8c943ffdbb32b3a7a110c3d86ad8",
+      "found": [
+        "inflateReset"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:8df1f0716f8606c22028e35150989d21fbb5c6a2441c04f1837152f264fce030": {
+      "claim_sha256": "17a1a26ccbc95e737e366b689df5cc16bc2f143da2a7fea2dd792e5abf808e72",
+      "found": [
+        "inflateUndermine"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:8e42cd295f63b2526efaecd44d9d83e44bcda7a6d66598a275f7f5781808ddd7": {
+      "claim_sha256": "71006e717027ccf0f31f8be5602a3605fab2262091e777fbf01523e7554d96ce",
+      "found": [
+        "deflatePending"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:8fcc119204c9c6be3c1dc7fafdae87edaa60b60828ec405dce0fdc65fde9eff5": {
+      "claim_sha256": "11dab38211070675f79a0b8233f9eb8c298a016df4f7f9e9aac24d28f4024e52",
+      "found": [
+        "_tr_stored_block"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9097b37047a57dda4f0d645014397201b321c06ce0e74257aaa264956379baeb": {
+      "claim_sha256": "e800551d16eb8be73776c70307ea393f304e956979d90ba28b8304c891b690fa",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:91af2831e51594330dd36d373a70bca9436ab79098d042c9312ecd6f84a24b5d": {
+      "claim_sha256": "bc006160716eeca9cd4532a086fd50cae43fe2a177eea2059b23eba2822c518c",
+      "found": [
+        "deflate"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:91ceac37da1d816c0c3bd72041fd83af13f2f8f69479dc8e99783642e4d062c4": {
+      "claim_sha256": "8c25866328ac01bf070a567cbb08c87a40d0d7c48ce83c7d4bd894006f121bbd",
+      "found": [
+        "deflate_rle"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:92f188ec71c8fa57198585eb8da1953e5c09c8a6ded59731bfc2f3665a41562e": {
+      "claim_sha256": "0becdf93e7164dc2f1f14ded7b9169711980220dc349e5e7c185c81ba7e7a890",
+      "found": [
+        "gz_open"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:92f6f9450d2cba9e96d1a2729a71186bca11dfa0063a6d8d151114c358b743d1": {
+      "claim_sha256": "17794056613d5c12a8f6d988fa4a416371b879f6de27fde23b04b69624d085aa",
+      "found": [
+        "inflateMark"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:932e96e7b6a5624aec2ade17b23d59cfc4f524928d28c4a454ed4985229f3f01": {
+      "claim_sha256": "a3b0baf19789038be09a3aef043da8116457a120856511178746efffc83c9aa7",
+      "found": [
+        "gzdopen"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:93551d3ebfde2b40934173e75d9850ed127def4a3cfd149430da0f3155c6c214": {
+      "claim_sha256": "67da5637401024ae67cd94ad999603a7269c32f6aace996a9893139d7a9a3d55",
+      "found": [
+        "gz_init"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:93fb7aa444cd3c8554532c1abbc917e7b2f474276dbb21756166c7a9a0216ff4": {
+      "claim_sha256": "f9a6d578d158fd7ef7140d31e5b8b82fb5a3c76045b7661db7b9fd4563530c08",
+      "found": [
+        "crc32_combine",
+        "crc32_combine64"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:950da83ad2a40c1e25f9dfe8420d46a198ac8d7b5e80e86b54f996884d49ba57": {
+      "claim_sha256": "83b57bb41ee9915c270834d1c86cf7759ea34ad70b8cb7187d1abebc3794503f",
+      "found": [
+        "gz_zero"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9513eebf2c470909c92d9acd1debf44f6a617015f8e49abf1c00f93775547e1a": {
+      "claim_sha256": "ee9899578c0b581da5f72bee9ae9b2b283c3b8967421d2eefaf360e5af27a709",
+      "found": [
+        "gzgets"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:95db3722dcf9b118bb2e7277bff85ba8ab20bde4bec2e13dd231aa67435e5a8c": {
+      "claim_sha256": "53e300dc8b4b1ad682159057c0461053a2501395991b09094a86bd09c4f3f421",
+      "found": [
+        "_tr_stored_block"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:961cb9a19b147b168482ca1a1fcc1f934d985ad605186c488f0ce6b026568b73": {
+      "claim_sha256": "b78b21dd65024d13f6e78aa4731a6407b00ac926d902814e0b5329fafc63c36c",
+      "found": [
+        "bi_reverse"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9649d40f6f0c541f46f095ac6d7a695bbed83a339fe9c23f9fee085055bf5043": {
+      "claim_sha256": "de9451b90bbf3fae2f3b6df2e737178ce5cb6db706208669d62016a5cf058ecd",
+      "found": [
+        "inflateEnd"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:967b5fb98f9edfcbade3206cd8faf20c04595238255bb09fcee96846487c8480": {
+      "claim_sha256": "6d1a38dbb416278a9eac24ec4b3152939cdbc24cab67540244ba9a7bab5809c2",
+      "found": [
+        "crc32_combine",
+        "crc32_combine64"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9753e8945d79ab6a2c4f79e3d89054e97f7dcfbb76a060f6b624a5b2809e08c6": {
+      "claim_sha256": "35b14e119bc7273c99748bdd13841016887732d2522793a224e02fd8aadb13da",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:977da57f9ee689eada23322ad54e295ded14d8fe1f55d2a8551e033572213c01": {
+      "claim_sha256": "117fefbf44bdb250bffc9e7f9df5dc22ac77c83c63bb0122054854e688974c09",
+      "found": [
+        "crc32_combine_op"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9797d0b667e1903ff1ae88ae8d4aa8ea6fc50534a004971c3474cc86a4b73115": {
+      "claim_sha256": "c0f803f69c04d078c61e43ea349dee069a648af1c6a09d3ac6512dc7aa477388",
+      "found": [
+        "deflate_stored"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9799206088d9f49bbc41fe335e70a644126629c7e600f78ee8895e2436d85de6": {
+      "claim_sha256": "254edfabc00377920c1098ef97341d1300208a2b40946f7a4a1c312a83b5927c",
+      "found": [
+        "adler32_combine",
+        "crc32_combine"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:97e69c88bab576172b33eb1a83e48e978d1773602f3e55a2e547a215d2c73b8b": {
+      "claim_sha256": "8fc2e79a71510df49b0c3598a364d7729113abddb46e80abc96d8dff4478bf18",
+      "found": [
+        "gz_load"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9885a482e0f0709c549330678e05d44bb801d2f36313bf9836527b7a735052a5": {
+      "claim_sha256": "408261d1d411e3d8921ca79c92ead0742933c6b18349bf7021a6e3478e783ed9",
+      "found": [
+        "deflateTune"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:98a9bc1d1d1aeaf3844e2499e8b96365dddbefdbec2094fd1215827f4fc21c0a": {
+      "claim_sha256": "a3f2699b9960b5c0b3135f30c8ccdb47231ae843c61adabbf639f3bbddebc953",
+      "found": [
+        "compress_block"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:98bfe44ec8511c082e86194c8cb773aa7a9d49c77d3ab9e2e60c299dac0491ab": {
+      "claim_sha256": "c246fa4d1b32e08de9abf40964b9afac37c86cdc108b3af3c5f3b21d185275a5",
+      "found": [
+        "gzungetc"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:991d93612532351f0fbd6cf3d5af11498901643eb50412ac5052d7607e4ec320": {
+      "claim_sha256": "a3a03ce3838531794ace636964b064ab3069b7e7a9a44e1c11f60f6bce0cab13",
+      "found": [
+        "deflate_slow"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9ab0e7bb66ffaec13d90ecae7d2ae044e54a37ab0f28edb06db3cfb88d0eb619": {
+      "claim_sha256": "5e80002aba7065083d3fd36e354fa12705b157f3279c2c6888b00ab2c0e77467",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9ac4c4c22cb8683eac6ca14ec97b909459c53f426220da11798adf9f5e5cf18a": {
+      "claim_sha256": "95719cb440a097da6860290590092291c712b529ff8c3cf21ff2a3cf9edda4a2",
+      "found": [
+        "bi_windup"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9ae54d285d30c2ccd66d8750cde346b4c49e513a5d013bd9473db8c2238edd65": {
+      "claim_sha256": "7a08614caa7d90b3a2b4eb7dd87aa0b80de1d0550b5e1240b00555e6942d8246",
+      "found": [
+        "gzclearerr"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9b0c3bce977dbeb5ae95f57ace625ed1d35a63e1626753556f25924df62e7aad": {
+      "claim_sha256": "52c526ea4ad7160eb81f52c3e65c26e61c6f337f041ade76befe8d5da3543bf8",
+      "found": [
+        "deflate_stored"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9b5065407bf6bb7bf0e085af968b0fc3a88df1b70cd7c4eca3a1e553ce0ae7b1": {
+      "claim_sha256": "2fd807a4483faff42cb9bdd831c750d068bf01472bb49912d5d9c74d258bd63a",
+      "found": [
+        "deflatePrime"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9ba2edf9a513174fcc3e666dd88049101731d5cc13d1cecdc0e00e7720cb7fb3": {
+      "claim_sha256": "001bc32db80d158d67cad8de2c5cff4e5b12e0f5e58a5c7312bcb09c90de3ebf",
+      "found": [
+        "gz_write"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9bdabc2aa829d0ea7ac7d384bff1bc3846f297f3cb62b4f8de924ce0b73faf05": {
+      "claim_sha256": "df985fde8443323f390601207e5dd62234b292fd627c14d9335b8d571c915c8a",
+      "found": [
+        "gzerror"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9c4e7c94111a1827816ecff62e87c5bfa919dbd2562add25642e32c8499bdad6": {
+      "claim_sha256": "af1a9b8da060e082a6da7075c44af11f9188194fbfd86f2dfb67e75544a79c5c",
+      "found": [
+        "gzputc"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9d294cc87b10a5f589a7e4292bee1bc1165a911e2a3b3d4ccdef61bd2b71a716": {
+      "claim_sha256": "3f63cb2c8d193794a6662aa5d75fa84d1c6ac9a0e15efde06997b00e1ddbdcdd",
+      "found": [
+        "crc32_z"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9d2a3fc29905d54538b08a26698bb19b4d5b1bd973710d3231ca7daeabd3e2f9": {
+      "claim_sha256": "b615f3820f3bbe9fec86d1f58f7ea73eb92f2282e2c3f75807d04fdea58b8cce",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9da83632f7895976f6c02f1784b733b18b0aa99cf9e41f31793791742cad855f": {
+      "claim_sha256": "27fae537fc74f288633213efc4e55bba5dac9467e3fac90bf0c1b7888bd7554d",
+      "found": [
+        "build_tree"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9ebc64d1be67b1f458ddbba317961bb8663d1b9def8914db41dcfce4ccbaf183": {
+      "claim_sha256": "59d06c1ffc0a32725210cb7d234ae44685800e9b709e579fcf6a908d4cb592b1",
+      "found": [
+        "gz_write"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:9fb05d0dca0555f6971a033763c85d798d4989cb030cd6fadb896083a66e19cf": {
+      "claim_sha256": "e8880a2b3ca060f9a9da4cbb184d73e285ca96f3098ef5529838e87abab4e112",
+      "found": [
+        "uncompress2"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a0c95c3914476323a1a0353470d67e3d29fb3d7073a16929561d849b225c424f": {
+      "claim_sha256": "258c2e01e9b4a4e7904105f6a8084699a844097e657b7ed757e9dea9ad668641",
+      "found": [
+        "gen_bitlen"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a0edf5a1183e9ff75edaa6fe8a899b3c7741abde25bba15049ec744e2b2bfe1b": {
+      "claim_sha256": "facc6591237192f6fd268179331ca66c3e6fe628e7081b70f6b85bfad64a9d60",
+      "found": [
+        "bi_flush"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a152757fc1965242229d6503a08b86c625ed6c04096fdfc950249ba0c9d0a5b2": {
+      "claim_sha256": "96725c93dfe14d087dec1880342133b558173c40f75dab3ac2fc9ed29a905abf",
+      "found": [
+        "compressBound"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a22b04411090aca71a98479f96484b97afdcddff4bbc4b59e5d830d3b0ff1c8a": {
+      "claim_sha256": "da32713a2164ce547b27fea0e464a1221a1794a1d5f8e615063579925fd8e8c6",
+      "found": [
+        "gz_fetch"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a2498a49b839f2a967e23eea27a245f0673a4178824b4cc3da7423be2c77a4d0": {
+      "claim_sha256": "8e6821690947145b447ddb9f7ed0d0553f9e11563eb336e75ae85416970897fb",
+      "found": [
+        "gz_zero.constprop.0"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a24dd4121ce3674c89d6e757288cf7fc00eb0e99c533f7596e57ee5c6e9c4ae1": {
+      "claim_sha256": "b7c14049908e90c32bb83221a025589c87fa206f40e7bcdb5c1074fb9700b7a6",
+      "found": [
+        "gzclose_r"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a29a4ea5f4ae3609b2714318f2a6a72efa6f328ebb4126f48b3040cbc4bd6d25": {
+      "claim_sha256": "09a62b2d4b250632135606e0c453b42809c045970a6be33a57750af1dcfda054",
+      "found": [
+        "adler32_combine64",
+        "crc32_combine"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a2aad69398b160f18b9b1891bfe57068ab516168619ce2766b38d185219438a6": {
+      "claim_sha256": "8c11a929774736bd31a4d42156bf00d1b0911948e410ad970d9c4c3c4435e8ae",
+      "found": [
+        "deflatePending"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a33604bbb7c50584a0d8eda9603db6e99f5d84939b879c509f890328bc2baf74": {
+      "claim_sha256": "12bd3dcd61bfab5cf5a4b39dd4d7dd9e80b0a621f932d387326fcca35d6f318e",
+      "found": [
+        "gzvprintf"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a34d16ed3539a741d3f4b2177f704636dc1a874cdf997ae3c74b3264e3e68890": {
+      "claim_sha256": "7921ec3f3d24e648674470171c819f4020adf2fcef3ef0328fbdd8e51d4efefa",
+      "found": [
+        "gzvprintf"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a386fe97d1871527d2ee5413fe32f184bb828d1668a79aa44e2c12d7c273f3c6": {
+      "claim_sha256": "727e0503af297c6a889193b605434a884a6ee59945b20e7204764c406950afaa",
+      "found": [
+        "flush_pending"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a4c64187d4e8c7267d8a815156e0e91690e9066d25ec545ff1ce20e6ab476399": {
+      "claim_sha256": "9546e67e08caefc446afd34d03dd31431fc315e0736393a204d568dfb42a623a",
+      "found": [
+        "gzfread"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a4fdce81733b795158abf808bc20cf9c8ea2052aa0ef2644b68f0c8bcd1e2e23": {
+      "claim_sha256": "1c7b3274b1a6e0cdb48ac0cbdbdc700a634b424eba14beaa51fb73269d0aa9ad",
+      "found": [
+        "gz_init"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a5b72dba5cb89bcd0e5d6bfe3ad2fd335d43c6dc28aae5fd53824371b5ba2c3b": {
+      "claim_sha256": "d185a7474c8fba1a1d0828f307c1a4ed57228364fc75993985ec917209834f26",
+      "found": [
+        "gz_decomp"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a6070f6d4442407cb798246c596989f7fec3d86b53c94d40c4a44939bb0d953a": {
+      "claim_sha256": "adc1cecf41719f7cb4f222d38fd34ff312ae0ddb19b3af6b011c13e6ce0a2bb0",
+      "found": [
+        "gzrewind"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a60f6bf22107d8fda227c1ddd3ba1c22476e7caad32abf1f7e2381d51d415e8c": {
+      "claim_sha256": "65b5eed7b5f502c5c849469267a9dbad2e3ef90243d30ec8c13af2e826a1a1d9",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a61d301aca565cb81de1f24a30bb83592f0f1cf1619aee4b69ca99211d48f044": {
+      "claim_sha256": "e3592a31a505e4fe770587181dd932ffece4410bfcccf37a5f8100f75aece54f",
+      "found": [
+        "updatewindow"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a6668896760b10264ef3caace3855c513f16c194f116b81d3ecb4d86a9d6ad37": {
+      "claim_sha256": "b20fe513d443daf7a31ef9c56d4693fd715dba0f00e27d24bbe27da570fcaa0c",
+      "found": [
+        "inflateValidate"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a68450beb92cf99efdb60b47193ba37b730edd297059c89dc34226c2bced22a4": {
+      "claim_sha256": "f8a33f28f726792b3d97b82e35657cf29d6f31bf953dbb7f01bdd66162336925",
+      "found": [
+        "gzclose_r"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a6cfc5c8fbeec9635652516d542561f11af0c43964d6ffc7afd968a447a0a243": {
+      "claim_sha256": "29866d2d564c2a706588a2a1ac3f9de68b122206d2e58493e324f0c071ea10d0",
+      "found": [
+        "inflateSync"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a7225e3cc528a5b3a52494393f3896362035b65e1d485ec8b20a6070b7fd76d2": {
+      "claim_sha256": "43577f97623d9c795a328b7f27d87ed925414a4d58a0919d3c2415cf8557ebce",
+      "found": [
+        "deflateSetHeader"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a7854a4805130139d0bcdc9a50837e2c4ad03f779e54273645a7df84b7676696": {
+      "claim_sha256": "2f6cd93028677ecc0e2509bb218e7f08ab05a2b0ac3e2984da697b550214c0e1",
+      "found": [
+        "compress"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a82847149455b762849c2de626360c0164ed0c402407c1309ba394a4314e995d": {
+      "claim_sha256": "586dae50e99b2bfe3b047eda2e413d545af8a16d4f588c952acaf2e9be9c47be",
+      "found": [
+        "compressBound"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a880364bd09ebe83e5c0335e249ea7ca7c21bedef65004d8a4eb78b4f3297b2d": {
+      "claim_sha256": "4bf184ed3657d61340192bca1af9ec9c6bed14190d01ea7faaee2580309316f9",
+      "found": [
+        "gzfread"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a8f6d80dffe930bb5f21ff259dd87825c3c9ca755d5f233dbef651774b31e0b9": {
+      "claim_sha256": "e4c23b10e5755ec9f360675b2b44bf153908417e7363f984b028156d85ee2713",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:a95621f510676a7c4b56ba23a8004b3b9bcaff157334e5d6c86f7f0b96df533b": {
+      "claim_sha256": "a85943b32faf2b4f6d4358aae5b079d190b391c0710efa821d756fe8185ad732",
+      "found": [
+        "gzclose"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:aa8034427ecc4caa33ebd5a1aef02ff4bdb5e6f5e6df93cf6dcf980fcbcce35a": {
+      "claim_sha256": "fb4a8ad535a1a9a3d7e890b7b2f4d9d5cb5eb6d58f4ad7875b033721480c93e1",
+      "found": [
+        "gzseek64"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:aada61a97dcdbef8968e92765dc0baa9c3530585fe4231986807543c64c5163d": {
+      "claim_sha256": "25ddead8650aaa94c8c580fcaf228e447567dbb127aaa4379c8bb29ea5c52f0b",
+      "found": [
+        "adler32_z"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:abc2b6d20792c8af6f9815334084464b68dbe5e9e553cdaca7ce648940dc2351": {
+      "claim_sha256": "9ceb5de69fe245e776f14e3174e9a9657499f72a52c90a3ada83b286d6b3e40e",
+      "found": [
+        "gzclose_w"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ac7b99a5e5b5fa3ab69fb9325055109151aae1cbbe543034cdb7fe9db2f0cb27": {
+      "claim_sha256": "214ed8dd436e30640b457406e629b87b84f9eca11c76881c06537226c9d6b1c5",
+      "found": [
+        "gzflush"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:aca814b05a6e9b7d75596ecd8f3aef07badfe9950393310ac7929e0e8b86432b": {
+      "claim_sha256": "cc0a9df0b89eb5458a59e3923a2f2c1826409f7b3d00ccdf20990ddc7486cd59",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:addeb971aac4478ebc4b64f6ba9d3643430ae6544563d343257724aafcd898d8": {
+      "claim_sha256": "cfa86b9a3ff8c3ef2ab7e3ea3d1974a852f4c16ebb2106d5d2937c0846c8b034",
+      "found": [
+        "updatewindow"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:aedaf0c00572ae7f7182ec491fa40381f2cfaf665a8e305f34ab87f35a91c1ca": {
+      "claim_sha256": "371acb2a079d00bbee969ced0e4202a9260501773ed1864b425a2241c5586c33",
+      "found": [
+        "deflateParams"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:af09bad42a3ece7f459c2ef7cc6632b3afc9c85450bb1c915201b459d24cccea": {
+      "claim_sha256": "2ce8ecfd817e0a0fb458046d47a37ad624fc58b16280e082fa106db1caec3c0f",
+      "found": [
+        "deflateStateCheck"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b020e23c9c65fa0f325714fe71bc60e845d2373598f02ddcde36af733c5ba005": {
+      "claim_sha256": "9e743ab5f22d17b66403567323ae2d0e614973119587ac2b416c5ee791282f89",
+      "found": [
+        "gzclose_r"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b07d78c152d3db2e88a1920d4ba8e13083ec164c19c21e273c10bf5dd5aafb27": {
+      "claim_sha256": "aa873e35543146c7297105b125325f6518adbf81bc0da5e79babd1450809682d",
+      "found": [
+        "gz_comp"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b0cbddcab203ddc5484393f4cd080c22f989ebff881f3a1eb5300cbd17282a30": {
+      "claim_sha256": "1e3cdac90013a697f17cfbe9b704cd5d7cf65d605276e36fb4a8dd916ee6181f",
+      "found": [
+        "deflateEnd"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b0f68d286f74aa042a7acce277e19e529040b95c83c40b54716656b0404816b9": {
+      "claim_sha256": "58af9a659b17d21c03b66cf86c758939f0e41f97ce79c627a3cb9a075c705baf",
+      "found": [
+        "inflateResetKeep"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b2a943cc21e90aa1e212baf97147245dfa832c6dc2d8159c40928a39a5355415": {
+      "claim_sha256": "8d88b940c288447840c6313dc4cbbcaaf70f4b1161111cadef21490785adec57",
+      "found": [
+        "inflateStateCheck"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b3c32ce8f5c0fdbbd34260f641722c8366cbc96493cf1f2e6a7b246b27c2c322": {
+      "claim_sha256": "f1763ed2499cb4b9a0677b407819b560fd7ac075db21168eff162808b5e8f1d2",
+      "found": [
+        "gztell64"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b3d592fc991dce75484b137d8914e45c38ecb6610d91f0572d3b0b79ae0efd21": {
+      "claim_sha256": "1f52eea01ffd6375e8c4efe7964099e9fa43b7a6e72fc9fe555f95ebc678704e",
+      "found": [
+        "deflateCopy"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b4877064f2c16ef1f08708bb81ca6cdb4663ba4f38c2d12e30f4e2e68fafdb7d": {
+      "claim_sha256": "115ed8a2a2cfe5b53d97a8ffae1e0199c8252c8536b7dcb456cc6cd05b87d827",
+      "found": [
+        "gzgets"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b5a8e9a91535f65f50cf4e5d6b22cfd9501fa4d44996c12558b963b187a39171": {
+      "claim_sha256": "8bbf2519b7639e5caeadb493e8374e3ede688bf1d6bd5a8f6c3fa114dc29ff84",
+      "found": [
+        "inflateResetKeep"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b5b71326bfff34024262ac414ce06abfbe1f695834f8f6f0dfc50fd67b8238bf": {
+      "claim_sha256": "bb776319cc79a3c8d5b187ddb4b946aa26c67e4eeba128bc2b67c52cb22d7e97",
+      "found": [
+        "_tr_flush_block"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b6a2a767a7b431c0f1f008989fca41c55401c04231f6f31c2b1930208d5496a4": {
+      "claim_sha256": "5749e2481b74179322978efe0924b7a715ad8542aa6e99a48a75934da0d7a8ef",
+      "found": [
+        "send_all_trees"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b77021d30d787ef284b917a800d344b2b835f3150306c8d6b2d7d65c1e6fe859": {
+      "claim_sha256": "9046c2591f4e4ffdb1a59f970a6195a4799ba5346c2f91c33f4822aa9dde28ca",
+      "found": [
+        "inflateSetDictionary"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b9016b5103d2347afe8d0c1b16f339298825cbdd1cda8c9bbfb8491ff94c837e": {
+      "claim_sha256": "3e092ed789e8d9108de9789521266feb5487b25b23e3decb699c1d9534dcf275",
+      "found": [
+        "read_buf"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b9091d2e21e3011f9de9de0b83db8e009367bb73a1b40b6bf038da60e9b410fe": {
+      "claim_sha256": "dd8c6374523641ca48dd82b732d7ccb8e5cc3b47003a42d2a0732ee852282724",
+      "found": [
+        "deflateResetKeep"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:b9d06861216a142b197e6c049167aa4f4eb90b93041a5638920bb17bf90497bf": {
+      "claim_sha256": "f2c354a5aae3ebf3382bda6c77715eb76a18b9e67ed2600c43550f6c0eaec68b",
+      "found": [
+        "crc32_combine_gen64"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:bc094039257be45827eedfb390f667d70900691674b0776caf87586a255e0989": {
+      "claim_sha256": "1241e6da24ebd97491babea47dc53f936386b988cc939eaba0e2220cc22d9c5d",
+      "found": [
+        "deflatePrime"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:bccb15a7ec17170be481b9c6de038a688b785fb177edfc4385cea4ac59500da2": {
+      "claim_sha256": "78fb9178a792d019a1e5af53d7bf015be717c4582f2ebe678f60de7c9605da48",
+      "found": [
+        "pqdownheap"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:bcdac2da8dd9a41623b566a4406983b1ea3891229ee1e4e1fb7b91621cbba5e2": {
+      "claim_sha256": "7c89fb7df1e1f19547867b68998bcfaf2330bbff26049431c51d842f584fb99b",
+      "found": [
+        "gzoffset",
+        "gzoffset64"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:bea049f5102ea453787466530995d71c21452617699bbf6960a032d1d8434963": {
+      "claim_sha256": "9a265164df8dab8659aecc2108c28bdc67006842322103b13f9026b2fd1869e1",
+      "found": [
+        "gzflush"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c03837aa3657af0bbeaef46007925d215a59a7ef898ae0f27007c8fa3ac8529b": {
+      "claim_sha256": "337cbacc7d13a63ceb9db44928c5da3498c64ea70fe0165266654793e360b0d1",
+      "found": [
+        "gzgetc_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c141db4c7c0cc1ca58e5579b895f02e6e2337683f69cdf36a7c7ecc668793f93": {
+      "claim_sha256": "c72275b5e709853818df1429d79b0890ca180f4e2d6f66d3d95b76d5826bbf53",
+      "found": [
+        "fill_window"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c1e0c6f5d944aac554d3bfd6cc6fbf3b6aa7a7623ae192bb83a01fcb7e2702d4": {
+      "claim_sha256": "9ac6029fe2742e495f30c196f5095619e1ef51e0affda0d8637b2bf5cb9b7594",
+      "found": [
+        "putShortMSB"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c2a86610a1cc990a71cce1f99237aad50ee8e62fb0c758eeed4608f6e474181c": {
+      "claim_sha256": "7cffd8c82d5fa1524fc8a4d7521daafaf7b20e06a7c73a77b8379606eeea5e58",
+      "found": [
+        "deflateEnd"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c3574059dfa651c086d63882a122d3ef23bea0dfb9d5cce630d4f3f9ef55b11e": {
+      "claim_sha256": "d9325059b430bc3405efb6f2080a2737c14689dc19abf980f014c3419e451564",
+      "found": [
+        "inflate"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c3998b8ce6f9855c452113f0b67bd123637f0306bf8ab5b5e9495a499d86147f": {
+      "claim_sha256": "63d8496aee75f543d9569a271fea59f2ec6e851632874a517c7db14060068ff3",
+      "found": [
+        "uncompress2"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c433165107467bef50d8c8aa2b146687606f84eb6115db3110527b011a5307b9": {
+      "claim_sha256": "b2de86c81db0b26c7d9285bc4a4fa91fff5c104e192058d96997b328a71e2a86",
+      "found": [
+        "gz_avail"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c4a8e371bf0c448e66f9c6039ce1aa07989fa4579de72da1d91ecc76681d6fd5": {
+      "claim_sha256": "3fff9af75e48ca58b1892e037b2b640ae4d7dd0bdcd1782703911b6a4754b574",
+      "found": [
+        "gzputs"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c5234b7f37564232b112731f85c19dad019ffc11add0a26285dcd6bb2bad59b0": {
+      "claim_sha256": "f3ef40fb87b323b2b55886f0335a7045b6a00cbc871ea698dc516a88ac55adfc",
+      "found": [
+        "_tr_flush_block"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c5774e3bfb0b072da61a3fa233b1aad3a1f2ffb0d70d278485d4777ec13e2694": {
+      "claim_sha256": "8b1dbef2e8052dfa693b114e1012815a51bbfb1c5869b845a38bf1648cfd1ae8",
+      "found": [
+        "compress"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c5783526deb45f85f1425e2be9deb390f11650f0d6362b9911a64a8e362e4e4f": {
+      "claim_sha256": "0bc53f42947fcb0cc4e50bb5104cfe3534f65efd4030c3474ce85b1421d6757a",
+      "found": [
+        "gz_decomp"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c6019d5e15e899136e649d9c132bce91dd87180728463278ade3d1bc56c0f435": {
+      "claim_sha256": "cb551f7633162c1dd4b66ab6f3ef00b6e4dc9935d2186d5aac1d6caafceac6e4",
+      "found": [
+        "gzoffset64"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c6207054a5712c306620743958fa04d25656955136f58811b5679dd9d8a8628c": {
+      "claim_sha256": "96711f3c97104dc64d7d4c3278f71bedcbc1e08d9a32877f63b5314787e93c69",
+      "found": [
+        "deflateGetDictionary"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c630612fb8e6053b33045b950baad3e1318002573bb768ea4677d69236179869": {
+      "claim_sha256": "fc519b72e6f055786cbef7f01d42a3e974265a92541515d860a04021001fa8ba",
+      "found": [
+        "inflateCodesUsed"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c6b61614e8acdefbc61e61ea54ca96039ecb07a3daf540a80bc2adc3dbf38481": {
+      "claim_sha256": "c26532461a3d7b7c5f196b58431092d283f383d3fb5b503ce2944049ee0a836c",
+      "found": [
+        "inflateUndermine"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c702033f097bbf0b7844673e067b971a81e6973a9c474669e81f077a78baf28c": {
+      "claim_sha256": "da9667484acce554bbd6a7c9fbca19b1e38fbd96a41fa32a066a5c7f6006c28c",
+      "found": [
+        "gzungetc"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c7295b12841721120e109419bd38a056b2618e9c59795022c2c243a052e5d322": {
+      "claim_sha256": "591de8914fe32d6d03506ad81126de32da9553bab142a184d17b9de88bfa3dd7",
+      "found": [
+        "deflateSetHeader"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c785edf2194be67819b3b2fed50097dc5070ee3f0b126b462b0cbd3d486106d8": {
+      "claim_sha256": "57602b13dec16cbd30f419a3b14f760ac2140088c6a3a7a33726ef0b1c5e5d25",
+      "found": [
+        "gzsetparams"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c8e382d3e31ba77bb5ebd15f501fa7faa8d1e7bc731c9fa81d382ac78f2173e8": {
+      "claim_sha256": "939f1e48c99b7bba5bbe14b162b21d48c86810b950cfb7dfd9092389a2275b91",
+      "found": [
+        "init_block"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c8f4684dca6138bd01a1ed24c34fb02ec36bd5a21f4ad3751f3497080bbcebcf": {
+      "claim_sha256": "b85090174d7dc7476fe25dddafa92191e5f03f88df6c5a3195da28ef8cb77a7e",
+      "found": [
+        "deflateReset"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:c93ccb99f72d0e55a077ed11a16e26a41e89dd79dc118d6fafe8cc5d8884075c": {
+      "claim_sha256": "9f5363372f79a3ca1839a2adda1861a54a566bdfd487b73a7cd7c81474d39cb7",
+      "found": [
+        "updatewindow"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ca307c7c0a4ca89035cdc5ab7a9d88b94619fb06f6dcf97b813c79e6ed792609": {
+      "claim_sha256": "3d108a06759d35b4d76aef23862f2bcbbbcd5c1a06c7fd31f7669969d93b150e",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ca6e3855288cbf873c0a1040a8ae4171a2a4451537a5343fc95e4fa729b6e3ca": {
+      "claim_sha256": "b46267318de0e67b9fa25b20da078db3f21fc76804e4e01e0e3bd59880afa76d",
+      "found": [
+        "deflateInit2_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ca7eb4883e79d361db0b4267cee7bdee5ff66f6737bdd344f12eac6ca9aed157": {
+      "claim_sha256": "8528919ced81e0f95bc10723696934e32fa58e3ec131bbaf1feb98842d2adb18",
+      "found": [
+        "deflateResetKeep"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:caf43e1088a1a8f2ed6bcb928275b8b4a0816d91fad636c107babc676995219d": {
+      "claim_sha256": "40704356a6e5e13cc2ad81486ea167bbd64954c4933cecef2fb9f1bf740f90f1",
+      "found": [
+        "gzopen"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:cbfa95ed4e5f9d95dabccd4033a13a276302c985a651f6f0b3cc5fe20daa8670": {
+      "claim_sha256": "4774b001c1058ba5c730de60dc45fa0247fde279f4f7942e0f99451c44942774",
+      "found": [
+        "gz_avail"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ce5a22df92b9b59e06d91536af135038b2471dbd0842a7d7e582ec2c7fe87361": {
+      "claim_sha256": "bc688dcc74326f2fb568e8c7a50933efff3bf975b93e02c7834274d6286466e1",
+      "found": [
+        "inflateEnd"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ce78938c8c52faab3c9b41f5d89fc153721c8217e9a3b86543a47655d879551e": {
+      "claim_sha256": "27b64b0d2ff1e4c799dfa608af43cef4ff51cdfdc5cbe397768da6b969ba20be",
+      "found": [
+        "gzclearerr"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:cf3710ce8caa352c28af69ee526f5763b6b60a59f8bc5269e084362ceb688b60": {
+      "claim_sha256": "1801b26d7a0ba038f2f3ec1f1a14cfdb2a491774e936a8676f062efa1d0cc399",
+      "found": [
+        "deflateInit2_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:cf4057c378380ab08fc02c38bfca858fd8519ad124b224a91d65b0a5be11959a": {
+      "claim_sha256": "b3a35dffc7acedb7f58be1416285d69d680ccaaa4605ba7b29211dda9cd72ffa",
+      "found": [
+        "crc_word"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:d00fee99e46ab12aba98ce8bd04a6eb2c7f439bb285b4d256d77454fc2eb43f2": {
+      "claim_sha256": "446250195ebfa9bdda9c31f363c16be08040d635c9746b79890dd358f1359424",
+      "found": [
+        "gztell64"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:d078694da8a7d0b4dd2570043662ab50690eb945b7d65947ac845227c13c0604": {
+      "claim_sha256": "4dac102608cd1ee21af3faf00d6782cfb9f6150f0b27e7df03e1ea82939b2c00",
+      "found": [
+        "deflateResetKeep"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:d1a27482973b465c47b180c4a905fff0fda2f1691af7fb83f4e1d9d3699b557d": {
+      "claim_sha256": "474d4364350d874b58397bccca6341dc2be0337823744c139345766ead108886",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:d34194f04f922607c7d42b40ad601dbfa3b9e7859bb0690a5a927f6de34e50b2": {
+      "claim_sha256": "c82d4c17a6eba679968467a3d73777a76ffedcc1ab28adfe01189b8668174878",
+      "found": [
+        "lm_init"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:d379911138203ee25b4268084f73a7b3ccab4ccc7b2b77502efa2c21551eba15": {
+      "claim_sha256": "b34b0163a9230a42d50c26f10b8895e976f44ec890505bb002b23d75f4f1bf8c",
+      "found": [
+        "zError"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:d406d873f7fa87c20f35c1bf50c0a260c8d11ab1d4d616bee9c2a3c78a518ad1": {
+      "claim_sha256": "2dda8570e35a37be0f75f83983e395bc66a4206d460a4b77d142dedd7e473e5f",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:d54012ce9144f47cd15ff2aa353e5831a4bde225ae4549bd01c3d2513ed05aff": {
+      "claim_sha256": "4d1c85972d828c6cb527f6e1788f2d9f9f9234b62685e1bc10584f54d1b7ce3e",
+      "found": [
+        "inflateBack"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:d5c19f5319fe63fdcf96b6f129b5ec6a4fb323504812865009fed975003cb9f1": {
+      "claim_sha256": "bfad4f55c6cf7096ad6eaaeb769f5b201be5052fd199378d7edb09dc6ff44c1e",
+      "found": [
+        "gzopen64"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:d78318368b3af1d97035e1ddb9508b80ab125684dd083b2069bd579fdfaa11d7": {
+      "claim_sha256": "ab4ceca28136860ae55cdfbdf688bcc7cbefa7a36cda058f59dc7ae659732ec8",
+      "found": [
+        "gz_error"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:da35e0eb8c1fd5a758050d50a5ee32eeeec1424c882129715cbbffc833e4e8dc": {
+      "claim_sha256": "9e4451b330e77f7e981b5f8805e15cc70ae23c8dc66aad0d6f78c87a8f42f3e4",
+      "found": [
+        "bi_windup"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:daaee27fc89b5d28b125b0b92626fd822362d3dafc9558c91ab230240f120a22": {
+      "claim_sha256": "58026801495d8a2ae8ea7221c3b724cb266d7459b675464faf639a55a2abf1ff",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:db3ae4f1fffb20d743a31433b7f3134850ac38c49a02d3dd0e7d1008e4d83ae5": {
+      "claim_sha256": "9937faee41743fb3821d49968dbc5928e50ac70c0a8877391a46cc11dc133bdc",
+      "found": [
+        "gzbuffer"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:db3bce4b6bfa40e47d2f567fa3b5ce1afb484ba91c69b449d464915c613f7d46": {
+      "claim_sha256": "dff18dc8f84a0debef3020dc14f568e8864b7d5e63ec172f87255d155a254477",
+      "found": [
+        "inflate_table"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:db99698c9df9104c7ab8ea5714aad5774e352eb8e1a0ec8930a57401a0a9e600": {
+      "claim_sha256": "0ee648b5718b104d5ce85750793a5cbba677bf4389bcd1cd4f707413c453add8",
+      "found": [
+        "read_buf"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:dbb1e9526ae38bcd73adfad151cc40fa1dbe5afdbfa5702abf0952248fa51f2c": {
+      "claim_sha256": "bc2d391dfa12dde493755ade51c86229880fee6e9d930294eb74d07094999b0a",
+      "found": [
+        "pqdownheap"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:dbfc45fcad70337f42f7d9302cf4a5769dd1f3c2d66b32b19b4cfaef1a8e33ea": {
+      "claim_sha256": "d969a8b09bd6a516148a57df5ab6d35dabd766587c43379f0d76cdf10185551f",
+      "found": [
+        "inflateEnd"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:de08322bc94ba2ef8839c644065e4c1285dce0e681a1aae43e07852f1cef297a": {
+      "claim_sha256": "cc86bef6aa6c5a66e074aeb0a64072d04bc9b75ccce57ebdb23beaf74476318a",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:de0b9e6a43bd868c77d5a101cae5d310d8f2f2b19980df9137ba2c247f6e6eaf": {
+      "claim_sha256": "55bd918127a241d40e3e82cb39ee8d4fdf3bec15f9c4275f95e3f277e589af39",
+      "found": [
+        "gz_open"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:df840796e2bf9d74acca96b28ca9730a7af773d6f81d4bdc521a89e77a5ebc83": {
+      "claim_sha256": "2832f0d03b8265a4e83b41681f56edf1a5bf4a2200857a85879f499fb82e65f9",
+      "found": [
+        "inflateCopy"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:dfd5acdbc03b351293dbf2095c38c020f87deba82c5667b765a0d5bb9e678584": {
+      "claim_sha256": "92a043bcb3e38ec2e624d4585b22c884061be4d8d5ed7e9d4b0173a94e43cd4c",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:e04bf282db8221e9eeed0bae3340e7e929aaaab10608b852a4a01a03aebd837e": {
+      "claim_sha256": "0aa3e41632604a1a6f3e3d2782f8c30617edb45df07d2f3f39b422b0794e03c8",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:e0bac04b280d61e69d5002d12533386b9d12c7fcfeaf83366badea3b881faef3": {
+      "claim_sha256": "679ff54e96c6b2a7f017c811fa5e92a880fba97cf5192f7c9335de67d17867c2",
+      "found": [
+        "inflate_fast"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:e0cc66c821dbf55b8927c00a7284fd4538b03d8c1b9f99cfc9ecc40e3b507858": {
+      "claim_sha256": "49966152a875803d2be6a4b7decca360f55dcb099602e0dfbed9489c3602f94a",
+      "found": [
+        "gzputs"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:e0d5723853b109e13a5c2c3e939e3b4be8c39c0091e3713e15d60ca119c495fe": {
+      "claim_sha256": "d4500317d81b4dae8574776ea7e4662b06cc73d15cca29f00e0461f2770b129b",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:e2a2b6f4f1423fe3ebe5e065cf0f0a6b3b61054b014b76c74a2f15fe14daa5f2": {
+      "claim_sha256": "10796f7e2d497acadc93221ce28de6e454f58ef3525273606698eba68ff27baa",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:e305d7d15166069513f9ebee121daf6ce3ec60fe856feee8cd56ed0c909cb631": {
+      "claim_sha256": "1791ccf493babab36c6d32ae6d9ee99c069ea839bb0519113eb8478cc75f456d",
+      "found": [
+        "crc32_combine_gen64"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:e3d18553989a6abfeb743e38491ecbffa90f77bd775835a44882108691d89206": {
+      "claim_sha256": "e2ba2e8e46951bf1b60251f1501b0ce087436fde3f6eb2d17f8fc356b3848042",
+      "found": [
+        "_tr_init"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:e45977a24e090a5c1d10a490d2b913168a5f74d6a773f263bb15c12eacf5c38f": {
+      "claim_sha256": "184332e4eab64313d742bdd6b1f8364b7d91820d66c0e8d1d1ac211f19aa772b",
+      "found": [
+        "inflateGetDictionary"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:e58ca1df38ef365f039efb09276bc09f8a5ef52bb84e68124eafa2be7c5fb728": {
+      "claim_sha256": "935a6ebce091e0d9890b99ffd9b8d815fcbeee39c33df4b3931e394c2fe781ad",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:e7dd100294867e75fcf64ecefa4c3e265c001227184f43342991d80c997642be": {
+      "claim_sha256": "2538b65c44da3a8a2a34cfed86c1cdfca2329ed6a5702acad36e8a9e475b289f",
+      "found": [
+        "deflateGetDictionary"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:e7dfb9246641d97f87dbc530a70672e322f4948e351169fec4b78a4e67bc61e2": {
+      "claim_sha256": "75810eac12eb56d90c7b5708ddc408a5457feee74c68ae3b96e84709c95b3b69",
+      "found": [
+        "deflateSetHeader"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:e95057dcbede1e51b04b104119aa26967753da0f39ba571cd40f9398aa6dc371": {
+      "claim_sha256": "ec2e0ae47501acafd7d54a162ccce2afe12ae556888b81b008c9cd44348bb1e5",
+      "found": [
+        "adler32",
+        "crc32"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:e9bdc968658bb828206ed11edae87d048c6cbf9490661fb5435badc60d4c33b6": {
+      "claim_sha256": "ec36a995b7730aae62a5864eb315f582be98ee272093ec2031acc5a444011058",
+      "found": [
+        "compress2"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ea51ad632b93aabca9698bcde03aa66ab249e638d0b9a4ddb5c7a0a63919af6f": {
+      "claim_sha256": "a60be87cf073da9cb603d899817e5a96da124e14c1e090e6caba9ebff3b0809f",
+      "found": [
+        "inflateBackInit_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ea99ece4b84bf2a562d526196bb8672edf0d159ce375254d45705eb515fd2b12": {
+      "claim_sha256": "0e9f035a9420cf71c2906ebc3e6cfde79231699c6b20f15f0b5c552f54f16536",
+      "found": [
+        "gzgetc"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ecc3344db1f2792aa7bef28e0f0df0a5adc041f17cc92c986c130de4c405879f": {
+      "claim_sha256": "ab335ca1b72426c72b755d6e3f85fc958087aed13758ac25d9ff4ab8c433e6f4",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ecec570b3d7482dec13cfc1e6d6891c75e2ba3d5e831eabd15e8287b07e44eaa": {
+      "claim_sha256": "010830a53eaca88999d385f02f093b4f60270136e99b62d39f66fddf4ebee604",
+      "found": [
+        "gz_decomp"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:edf0d07a96bba3d1609ce46b22c29fcba22d4b1db23cb78f73bc27b89b6ec5ff": {
+      "claim_sha256": "d1a1612b6af60a0a5c49174adf4287439b4aa0532e050fa08441be9839428ef3",
+      "found": [
+        "gzread"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ee21c81f489dd3f530df1d4bb4569a0ecdb2e2d6febf16c5fbc96a35247578c1": {
+      "claim_sha256": "0ab193de39fec65f117701362fe6ee4b4befd8e3bc87739b09b86a7fb729717b",
+      "found": [
+        "inflate"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ee4bd485a94d2c66a66c1d4ca72c90f757a77ff208684830ccb97d84d2dfb8fa": {
+      "claim_sha256": "bd8d2149e7b75aefc31e726f7dc735237cd67fe455e7210960281f6e527c3d70",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ef03863444f3cb407811ca80edab09470815d69a2f2a2ad18a13053bfc1424c8": {
+      "claim_sha256": "9aa945560b90ddc6b02c3130d0748e5f1ad0275db46ebacece005b6508b33790",
+      "found": [
+        "crc32_combine64"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ef5a895dd858bb3730f42df57cae99608bae471e3660f9cedb8b1d8841a31ff6": {
+      "claim_sha256": "4ddf489d7974d7527fe8a399a5fca867f134402cccaac23eb0f2ae8377c92906",
+      "found": [
+        "gzseek64"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f00fe37c62c91023552ec9ba5d51a66d0d0e7b6e34be1cbad10cb121702dafd0": {
+      "claim_sha256": "a7e8222e7e00e05172dc22cd12ef3d98f7a8145815693d104567784c24d13950",
+      "found": [
+        "gztell",
+        "gztell64"
+      ],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f0ac3cbec7beab47f25460b7a14be16e93c0317e3bdfddbb1474f65e060ef20a": {
+      "claim_sha256": "539a100129a3c4d0f85d59cdf9c1ed44335e73ed1d48a925c8213d1d21444ed8",
+      "found": [],
+      "result": "fail"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f10c582d4314b2567fbe9496270c9bbecd4c2669c816db5459e3024c5c3703eb": {
+      "claim_sha256": "00a9594c312f295ca49d59cf86943dbfa7245a0d145be021ca5a0092158565f4",
+      "found": [
+        "zcalloc"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f1950b47bc5a2e0f57f15f916a5a9a600459987cb98611be26f05d1b52e235b3": {
+      "claim_sha256": "b84d1c2ee44a0f5159014598db96c1b6e1ccee92ff874471ddeb424e83d5e531",
+      "found": [
+        "gzdirect"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f1a5988aabc23f2ca9d61d8c845abfa4a13605453e4911494959f7bb2ac8b8b9": {
+      "claim_sha256": "53760bbff573201ad62c925913df9a150e7a798de1a7fdec625d15cd213d82c6",
+      "found": [
+        "send_tree"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f272d3da9ad97d32748306017294488e3c8de01efa6386f809c5582a622e97d7": {
+      "claim_sha256": "1f5bbfd93cb54928f9318bb31d2616d0cad3855a19e557376292ee82d9b4460b",
+      "found": [
+        "inflateBack"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f3b9c58eaeb454fb2cfc9f237954058580cdcdba30feaa375c3d1fb7b91d65d7": {
+      "claim_sha256": "479308d92546a9ff42653f3014523924eb0cd354cbeeea9cfec13152c88efab7",
+      "found": [
+        "gzgets"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f51d8a9dcc26e772255869b28974504b1eeb93e1524eebb257698bd57bc5c5fd": {
+      "claim_sha256": "78aeaa4fcecd4ae38209913024ec8697753edd8d0b593e40d0183e8b523d0259",
+      "found": [
+        "_tr_init"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f6040f8451450dc5f4df1ec86373c678bd3fb0d62d915301bdbfaa43d0093c9c": {
+      "claim_sha256": "07dc663c10701b9f20275a36a83f18e490d6805ebdd3b2e4893dcd59f4e44d39",
+      "found": [
+        "deflate_slow"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f6550101fc1b340014582acbb929dc9b08e08cc9af5d5bf02b15c099ac846cda": {
+      "claim_sha256": "52dd05b843deb9900fb8f88ebae249bebefa0e012c19f50e3da0a360ee8e563e",
+      "found": [
+        "gz_avail"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f746e0d062f1a61d82fee08c8fad7704ddc171ca38ebd4f5066ec625e1ee4a3c": {
+      "claim_sha256": "5d663a3a851c805a2e005517aca166637cd22d7e2162af7ab7f2fedbed61c956",
+      "found": [
+        "inflateUndermine"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f7b0c217e504aa8e60a0e1a0f11acfae2fceefa9bc228ec29d9e2c9251ee5d3e": {
+      "claim_sha256": "ccad4a0a8f0ca08887d24bf960e894d76f6423ff718a5576b5d66e5b9a7c8c3a",
+      "found": [
+        "inflateBackInit_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f7da9bdca6bc01352b29fd1044245a45fd723cf6e6b1243f36e3ee1bd3236870": {
+      "claim_sha256": "2c1cdd0b80cab27155db30e848582a1ec7eada8febafe0f1d8807fcfca7d9641",
+      "found": [
+        "gz_intmax"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f832e103d5c4ed551dcd1e8dff898c0a9cc7f210d4f26227a5e7d6f097b1650e": {
+      "claim_sha256": "cfa2f4d6a0470d4cd57d0f2ad4a80183e25f9e30184e4914eeb87cec61835a61",
+      "found": [
+        "gz_reset"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f840f1fe437e2bed909dcd56434bef884639a4f533aec20ab918b0e38215ebfe": {
+      "claim_sha256": "2ae05f7d0f25fd532ee6d915ee10854e298dc36b9a8081e41ba4e3c726790c4f",
+      "found": [
+        "inflateGetDictionary"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:f8c239d8f6bc880e4ce7183b383338d81676fdf231083030bed64a28681146b4": {
+      "claim_sha256": "b91be3bfbbf52c946837ad456742775c24187e84d40b01595a3c5c88c0fd4a3f",
+      "found": [
+        "gzeof"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:fa5cddedea06e566e074a3a8b41bf8f889d6d6e3c53f2e109aa0f979a58aec47": {
+      "claim_sha256": "c09719346031bf69a36d3565fd4606ef310aa5e445da7259396879a91434c7cf",
+      "found": [
+        "inflateSync"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:fac74277dac2b71e403adcbb1fb2c1cf04fe49a14ad21b16148e3500f688dc4a": {
+      "claim_sha256": "d8fcfa591f789f719209fbdc20be5099612c29b018dab51e1a9dc42776cabd3e",
+      "found": [
+        "init_block"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:fae812b759b2073f0d6cfc8716f8e101ced237f29e74cb61ed86eaa548d81fe9": {
+      "claim_sha256": "f5377183c04908039c9f457cff0444e14a98fce3acf78dbbfb51ef8fceb88e02",
+      "found": [
+        "inflateReset2"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:fb0590360bdc04d3681dd80e32652ff0e7552b27dc8dbbb39a6b02dfd2f1c120": {
+      "claim_sha256": "b07424d329ac3f78325908f3a9b689ae8ef54f5745d0ca30cc5c15f325139f85",
+      "found": [
+        "longest_match"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:fb28a8ba08076a8cbdd80f47f5a81918ddd927585299ba7013bfd02a7f36961c": {
+      "claim_sha256": "e4553abf3c8f942b85700d18ec7506ac3645098a275de4bbcaf105a1b0e6d2c4",
+      "found": [
+        "x2nmodp.constprop.0"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:fc4695b2ca6f5da387ede3ccff33bb1431ed6953651b81a777a82cfa95ea26a6": {
+      "claim_sha256": "6cff9ad33da0fbd4cc7329c8f15622d57522fff28145e9aeef155d170babcead",
+      "found": [
+        "fixedtables"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:fce640e8cdc8fdb36dcb6501b8f427b55f782755db8198e74cead039b5a589fb": {
+      "claim_sha256": "862f63ae1d0fff955421b68ec0cf9129f1bb578ad02e92f36ee610384f53fd42",
+      "found": [
+        "gzrewind"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:fd3474548146ea4f74c7aebaec209449c292bde44707b77e5753725aff271c3d": {
+      "claim_sha256": "e6f4a0b485d12f0ef947864dc5c3f7dd4d84ad0f631886343ab2e8a81dad9191",
+      "found": [
+        "inflateInit2_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:fd93b3905152016b253eac9c9e712ab906fb2c1ab6694a1554092987deacf7b8": {
+      "claim_sha256": "a3e1837be8482e8b1a3819efd84869c6209edb6fd64e563849d024ca34b60d4a",
+      "found": [
+        "deflatePrime"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:fe1b1292c4d7c91604da1edde733a4f5ac28a8ff1030e4aeae9888795e9420b7": {
+      "claim_sha256": "04181889943985de56fffacc48d591c7ec6471d74c347c766bf1b7564db96316",
+      "found": [
+        "deflateStateCheck.part.0"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:fe43b026d8c122302ad151d04afa7ed8271337cd2bec8c2e2fe7a1465f490a33": {
+      "claim_sha256": "3bfb831c6edc0711e88403e42410a5d3a6bff54b16cdb80aa6bf0da13156b931",
+      "found": [
+        "adler32_z"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:fe770a385db823923eb50c2c3a5b15fc10fc0334d3de0fcd7484fc052781d9e6": {
+      "claim_sha256": "d807f117d7ef21000802eaddbce87f6febba77d23c80a4e1c3231e76c6e6f882",
+      "found": [
+        "slide_hash"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:fe7e2200d3fa04f48f342aaa533b9f075705f2bf8a2e1949f77ea277bc79d42c": {
+      "claim_sha256": "39de92fb7468e0dffdd88234fb436c02e3324af798923a523dd38c2ad0ea4bae",
+      "found": [
+        "inflateInit2_"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:fee716aa6700cdd661524c5fe3cfcf9a0d10cc1eeaac4b8ab649b73d3847c88d": {
+      "claim_sha256": "6b966b5ac7e17cd1e5bfda8c0a4f4dd8feb2ae29be948d3e47da248ad5cf27b0",
+      "found": [
+        "send_tree"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ff0e32f9c2abf6ecc755d0ee51e2f787a652cce33d2caf20da8eb3483ef9be69": {
+      "claim_sha256": "639758637f6b6198080733ca61fcd005b0633583acc23f0f04a4a2740f50d4bb",
+      "found": [
+        "gzread"
+      ],
+      "result": "pass"
+    },
+    "fnimpl:zlib:1.3.1:c:sha256:ffb0db112e3f26facdcda4594dd8b577855fe0ee207c06c124cffaeff2fb4cfa": {
+      "claim_sha256": "f20d8c082ab50616cbbfcdf7246aff01d9aa52843afd231506f00742af1afce4",
+      "found": [
+        "gz_fetch"
+      ],
+      "result": "pass"
+    }
+  },
+  "inputs": [
+    {
+      "path": "databases/functions/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O0/functions.jsonl",
+      "sha256": "7ca5bddcefb9b1afb68b641764629ca882a0f32d3e450bbac4aac7aaddc57978"
+    },
+    {
+      "path": "databases/functions/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2/functions.jsonl",
+      "sha256": "7869411b097cbebac97a2137415da538adcfe27e7eedc3fe4c874ae17b6b244c"
+    },
+    {
+      "path": "databases/functions/zlib/1.3.1/linux-x86_64-gcc-13.3.0/Os/functions.jsonl",
+      "sha256": "b73f9ba932768f4ff02e149afa680d52ca50063bc68a73a3db2894ffee4e1b36"
+    }
+  ]
+}

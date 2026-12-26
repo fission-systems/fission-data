@@ -3,14 +3,17 @@
     "family": "gcc",
     "version": "gcc (GCC) 13.3.0"
   },
-  "image": "pinned function_toolchain_image",
+  "image": "docker.io/library/gcc:13.3.0@sha256:1d71f0f3450214bef38fe09e6f610fb6cca90cf97b43f4ce845bfc32a4168818",
   "negative": {
-    "artifact": "pattern_fixture.o",
-    "comment_present": false,
-    "flags": [
-      "-O2",
-      "-fno-ident"
-    ]
+    "artifact": "zlib_fixture-O2-gcc-14.4.0",
+    "comment_hex": "4743433a2028474e55292031342e342e3000",
+    "comment_sha256": "f1182131307d56f429cb683d642d4379794b0f8f0f98ba0def974dd103e04393",
+    "comment_strings": [
+      "GCC: (GNU) 14.4.0"
+    ],
+    "compiler": "gcc (GCC) 14.4.0",
+    "image": "docker.io/library/gcc@sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b",
+    "toolchain": "gcc-14.4.0"
   },
   "positive": {
     "O0": {

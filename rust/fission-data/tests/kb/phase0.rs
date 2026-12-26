@@ -4,6 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
 use fission_data::kb::authority::AuthorityRegistry;
+use fission_data::kb::checks::{self, Check, Executed};
 use fission_data::kb::common::{canonical_json, jcs_sha256, sha256_hex};
 use fission_data::kb::envelope::{compute_claim_sha256, compute_record_sha256, Provenance, Rules};
 use fission_data::kb::extractors::extractors_for_kind;
@@ -69,8 +70,15 @@ fn strings(items: &[&str]) -> Value {
     Value::List(items.iter().map(|item| Value::str(*item)).collect())
 }
 
-/// Attaches verified provenance, materialized trust and both hashes.
-fn finalize(rules: &Rules, record: &mut Value, evidence: &[Value]) -> Value {
+/// Attaches verified provenance, materialized trust and both hashes. A record
+/// whose kind needs a check gets a passing result of it, which is appended to
+/// `results`: the fixture stands in for a run of the check.
+fn finalize(
+    rules: &Rules,
+    record: &mut Value,
+    evidence: &[Value],
+    results: &mut Vec<Value>,
+) -> Value {
     let authorities = authorities();
     let rulesets = rulesets();
     let verified = |attestations: &[Value], evidence: &[Value], claim: &Value| {
@@ -125,6 +133,18 @@ fn finalize(rules: &Rules, record: &mut Value, evidence: &[Value]) -> Value {
         r#"{"authority_id": "fixture-runner", "name": "phase0-fixture-runner", "kind": "tool",
             "independent": true}"#,
     );
+    let mut evidence = evidence.to_vec();
+    if let Some(check) = Check::of(text(record, &["domain"]), text(record, &["record_kind"])) {
+        let executed = Executed {
+            passed: true,
+            inputs: vec![("phase0/stand-in".to_owned(), "0".repeat(64))],
+            detail: Value::table([]),
+        };
+        let payload = executed.payload(check, &claim, entity_id.as_str().unwrap());
+        let result = make_evidence(checks::EVIDENCE_KIND, &payload).unwrap();
+        results.push(result.clone());
+        evidence.push(result);
+    }
     let mut evidence_refs: Vec<String> = evidence.iter().map(id_of).collect();
     evidence_refs.sort();
     let attestation = make_attestation(
@@ -141,7 +161,7 @@ fn finalize(rules: &Rules, record: &mut Value, evidence: &[Value]) -> Value {
         &claim,
         derivation,
         applicability,
-        &verified(active, evidence, &claim),
+        &verified(active, &evidence, &claim),
     );
     set(record, "trust", trust);
     let attested = strings(&[&id_of(&attestation)]);
@@ -461,11 +481,16 @@ fn fixture() -> (Vec<Value>, Vec<Value>) {
 fn tables() -> BTreeMap<u16, Vec<u8>> {
     let rules = Rules::load(&repository_root()).unwrap();
     let registry = load_registry(&repository_root().join(DEFAULT_REGISTRY)).unwrap();
-    let (evidence, mut records) = fixture();
+    let (mut evidence, mut records) = fixture();
+    let mut results = Vec::new();
     let attestations: Vec<Value> = records
         .iter_mut()
-        .map(|record| finalize(&rules, record, &evidence))
+        .map(|record| finalize(&rules, record, &evidence, &mut results))
         .collect();
+    // One function implementation, one pattern rule, a runtime plan and its
+    // observation need a check.
+    assert_eq!(results.len(), 4);
+    evidence.extend(results);
     let known = KnownIds {
         evidence: evidence.iter().map(id_of).collect(),
         attestations: attestations.iter().map(id_of).collect(),

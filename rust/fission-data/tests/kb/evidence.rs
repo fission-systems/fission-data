@@ -109,6 +109,7 @@ fn a_capture_of_another_source_file_is_refused() {
     for file in [
         "fixtures/phase1/zlib_fixture.c",
         "fixtures/phase1/pattern_fixture.c",
+        "fixtures/phase1/pattern_main.c",
     ] {
         let result = build_after(|repo| repo.append(file, "\n"));
         rejects(result, &format!("{file} has digest"));
@@ -134,11 +135,19 @@ fn a_capture_of_another_build_is_refused() {
 #[test]
 fn the_standard_error_of_the_run_is_part_of_the_evidence() {
     let rows = build_after(|repo| {
-        repo.replace(
-            &observation_path("O2"),
-            "\"stderr\": \"\"",
-            "\"stderr\": \"warning: something\\n\"",
-        );
+        // Both runs wrote the warning, and the replay names the observation.
+        let observation = observation_path("O2");
+        let replay = observation.replace(".raw.json", ".replay.json");
+        let recorded = sha256_hex(repo.read(&observation).as_bytes());
+        for file in [&observation, &replay] {
+            repo.replace(
+                file,
+                "\"stderr\": \"\"",
+                "\"stderr\": \"warning: something\\n\"",
+            );
+        }
+        let changed = sha256_hex(repo.read(&observation).as_bytes());
+        repo.replace(&replay, &recorded, &changed);
     })
     .unwrap();
     let evidence = rows

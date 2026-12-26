@@ -70,11 +70,15 @@ workflow rebuilds both databases and fails if `git diff` shows any change.
 
 `cargo xtask capture-fixtures --inputs upstream/inputs` builds the zlib library
 of each optimization level as FunctionDB does, runs the runtime fixture linked
-with it in the pinned container and compiles the pattern fixture. It writes the
-captures under `fixtures/phase1/`, which the FKB builders read. With `--check`
-it writes nothing and fails if a capture differs; the reproducibility workflow
-runs that. A runtime capture holds the measured exit status, standard output,
-standard error, executable digest and environment of the run.
+with it twice in the pinned container, builds the programs that the pattern
+rules are checked against with that toolchain and with gcc 14.4.0, and looks up
+the code of every function in a build of the knowledge base. It writes the
+captures and the check results under `fixtures/phase1/`, which the FKB builders
+read. With `--check` it writes nothing and fails if a file differs; the
+reproducibility workflow runs that. A runtime capture holds the measured exit
+status, standard output, standard error, executable digest and environment of
+the run. What each check requires is in
+[`PHASE1_ZLIB.md`](PHASE1_ZLIB.md#executed-checks).
 
 ## CompilerDB
 

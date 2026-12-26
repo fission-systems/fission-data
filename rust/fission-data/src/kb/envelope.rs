@@ -10,11 +10,15 @@ use fission_kb::identity;
 
 use crate::error::Result;
 use crate::kb::authority::AuthorityRegistry;
+use crate::kb::checks::{self, Check};
 use crate::kb::common::{
     canonical_json, hashable, invalid, is_hex64, jcs_sha256, member, repr_strings, subscript,
-    to_json, unknown_keys, validate_languages, validate_target_context, LANGUAGES, MULTI_LANGUAGE,
+    text_at, to_json, unknown_keys, validate_languages, validate_target_context, LANGUAGES,
+    MULTI_LANGUAGE,
 };
-use crate::kb::provenance::{verify_attestations, verify_record_provenance, Verification};
+use crate::kb::provenance::{
+    verify_attestations, verify_record_provenance, Verification, VerifiedAttestationSet,
+};
 use crate::kb::semantic::fact_claim_sha256;
 use crate::kb::trust::{materialize_trust, normalize_scope, Scope, DIMENSIONS};
 use crate::schema;
@@ -557,6 +561,61 @@ pub struct Provenance<'a> {
     pub claim_authors: Option<&'a Value>,
 }
 
+/// Refuses a test attestation of a record that needs a check, unless it cites
+/// a result of that check that names the files it comes from.
+/// [`verify_attestations`] has made sure that every cited result passed and is
+/// of the claim of the attestation.
+fn require_check_results(
+    record: &Value,
+    verified: &VerifiedAttestationSet,
+    evidence_records: &[Value],
+) -> Result<()> {
+    let domain = text_at(record, "domain")?;
+    let record_kind = text_at(record, "record_kind")?;
+    let Some(check) = Check::of(domain, record_kind) else {
+        return Ok(());
+    };
+    let mut results = BTreeSet::new();
+    for evidence in evidence_records {
+        if text_at(evidence, "kind")? != checks::EVIDENCE_KIND {
+            continue;
+        }
+        let result = subscript(evidence, "payload")?;
+        if text_at(result, "check")? == check.name() && checks::names_inputs(result) {
+            results.insert(text_at(evidence, "id")?);
+        }
+    }
+    let claim = subscript(record, "claim_sha256")?;
+    for attestation in verified.attestations() {
+        let approves = attestation
+            .entry("result")?
+            .is_none_or(|result| *result == Value::str("approve"));
+        if attestation.get("target_claim_sha256")? != claim
+            || text_at(attestation, "kind")? != "test"
+            || !approves
+        {
+            continue;
+        }
+        let cites = attestation
+            .items_of("evidence_refs")?
+            .iter()
+            .any(|reference| {
+                reference
+                    .as_str()
+                    .is_ok_and(|reference| results.contains(reference))
+            });
+        if !cites {
+            return Err(invalid(format!(
+                "{}: a test attestation of a {domain} {record_kind} has to cite a passing {} \
+                 result",
+                text_at(record, "entity_id")?,
+                check.name()
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn facts_of(record: &Value) -> Result<Vec<Value>> {
     if *record.get("domain")? != Value::str("semantic") {
         return Ok(Vec::new());
@@ -616,6 +675,7 @@ impl Rules {
             },
         )
         .map_err(wrap("provenance verification"))?;
+        require_check_results(record, &verified, against.evidence_records)?;
 
         let (origin, derivation) = verify_record_provenance(record, against.evidence_records)
             .map_err(wrap("provenance derivation"))?;

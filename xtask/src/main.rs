@@ -10,13 +10,14 @@ use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
 use fission_data::archive::Limits;
 use fission_data::collect::{self, Manifest};
-use fission_data::compilerdb::{dataset, probe};
+use fission_data::compilerdb::{dataset, image_reference, probe};
 use fission_data::container::{Docker, Toolchain};
 use fission_data::error::Result;
-use fission_data::kb::{capture, generation, scale, zlib};
+use fission_data::kb::{capture, generation, scale, self_identification, zlib};
 use fission_data::measure;
 use fission_data::semantic_commands::{self, Citation, Line, ReviewRequest};
 use fission_data::sources::{self, fetch_sources};
+use fission_data::toolchains::Pins;
 use fission_data::{catalog, compile, functiondb, typedb, validate, Options};
 
 mod names_eval;
@@ -518,13 +519,30 @@ fn run_capture_fixtures(args: CaptureFixturesArgs) -> Result<bool> {
         image: plan.image,
         platform: plan.platform,
     };
-    let files = capture::capture(&root, &inputs, &tools)?;
+    let pins = Pins::load(&root)?;
+    let other = pins.toolchain(capture::OTHER_TOOLCHAIN)?;
+    let other = Docker {
+        image: image_reference(&pins, other, &tools.platform)?,
+        platform: tools.platform.clone(),
+    };
+    let captured = capture::capture(&root, &inputs, &tools, &other)?;
     let mut unchanged = true;
-    for (relative, content) in files {
-        unchanged &= capture::keep(&out_root, &relative, &content, args.check, &mut |line| {
+    let mut keep = |relative: &str, content: &str| -> Result<()> {
+        unchanged &= capture::keep(&out_root, relative, content, args.check, &mut |line| {
             println!("{line}");
         })?;
+        Ok(())
+    };
+    for (relative, content) in &captured.files {
+        keep(relative, content)?;
     }
+    // The lookups run against a build of the repository, which reads the
+    // captures there, so they come after the files above are written.
+    let results = self_identification::check(&root, &captured.code)?;
+    keep(
+        self_identification::PATH,
+        &(fission_data::json::indented(&results)? + "\n"),
+    )?;
     Ok(unchanged)
 }
 

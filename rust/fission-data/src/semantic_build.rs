@@ -1,7 +1,7 @@
-//! Rebuilds a SemanticDB dataset from annotations and review records, to
-//! compare with what is committed. A port of the parts of
-//! `tools/build_semanticdb.py` that validation uses; that script still writes
-//! the files.
+//! Rebuilds a SemanticDB dataset from annotations and review records: the
+//! files validation compares with what is committed and `cargo xtask semantics`
+//! ([`crate::semantic_commands`]) writes. A port of
+//! `tools/build_semanticdb.py`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;

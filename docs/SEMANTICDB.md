@@ -36,12 +36,12 @@ scope names a build configuration (for example `zlib.dynamic_crc_table`).
 
 ## Authoring
 
-1. Fetch the pinned sources: `python3 tools/fetch_sources.py --dest upstream/inputs`.
+1. Fetch the pinned sources: `cargo xtask fetch-sources --dest upstream/inputs`.
 2. Write facts in the annotation TOML. Get each evidence entry from the pinned
    archive instead of typing hashes:
 
    ```sh
-   python3 tools/build_semanticdb.py cite --inputs upstream/inputs \
+   cargo xtask semantics cite --inputs upstream/inputs \
      --source zlib-1.3.1 zutil.c 27 29          # add --documentation for zlib.h prose
    ```
 
@@ -56,7 +56,7 @@ scope names a build configuration (for example `zlib.dynamic_crc_table`).
 ## Review
 
 ```sh
-python3 tools/build_semanticdb.py review-request \
+cargo xtask semantics review-request \
   --functions zlibVersion,crc32,compress,deflateInit_,deflateEnd --round r1 \
   --inputs upstream/inputs
 ```
@@ -75,14 +75,14 @@ request that no longer matches the annotations.
 ## Build and validation
 
 ```sh
-python3 tools/build_semanticdb.py build
-python3 tools/generate_catalog.py
+cargo xtask semantics build
+cargo xtask generate-catalog
 cargo xtask validate                          # offline checks
 cargo xtask validate --inputs upstream/inputs # + citations, public API, constants
 ```
 
-The build is pure Python (no compiler or container) and deterministic.
-Validation is in Rust (`rust/fission-data`) and rebuilds the same bytes.
+The build needs no compiler or container and is deterministic. Validation
+(`rust/fission-data`) rebuilds the same bytes with the same code.
 Offline validation re-runs the build in memory and requires byte equality with
 the committed JSONL/FPK/stats, checks schemas, closed vocabularies, reference
 integrity against FunctionDB/TypeDB, review validity, the catalog and the

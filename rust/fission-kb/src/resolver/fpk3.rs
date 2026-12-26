@@ -709,7 +709,7 @@ mod tests {
     #[test]
     fn a_sample_skips_the_mask() {
         let code: Vec<u8> = (0..16).collect();
-        // The same example as in `tests/test_elf_extractor.py`.
+        // The same example as the extractor's tests use.
         assert_eq!(code_sample(&code, &[(4, 4)]), [0, 2, 3, 9, 10, 12, 13, 15]);
         assert_eq!(
             code_sample(&[0xE9, 1, 2, 3, 4], &[(1, 4)]),

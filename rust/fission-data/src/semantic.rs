@@ -1,5 +1,5 @@
-//! SemanticDB vocabulary, identifiers and fact hashing; a port of
-//! `tools/semanticdb.py`. The normative model is `docs/SEMANTIC_MODEL.md`.
+//! SemanticDB vocabulary, identifiers and fact hashing. The normative model is
+//! `docs/SEMANTIC_MODEL.md`.
 //!
 //! Checking is declarative: conditions are inspected by shape and never
 //! evaluated.

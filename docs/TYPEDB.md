@@ -5,9 +5,9 @@ common identity envelope from [`DATA_MODEL.md`](DATA_MODEL.md).
 
 ## Current corpus: zlib 1.3.1
 
-`tools/build_typedb.py` runs inside the pinned Linux x86_64 GCC 13.3.0
-container, extracts DWARF type and subprogram DIEs from the same library
-objects used for FunctionDB, and writes:
+`cargo xtask build-typedb` compiles the same library as for FunctionDB in the
+pinned Linux x86_64 GCC 13.3.0 container, reads the DWARF type and subprogram
+DIEs of its objects with that image's `readelf`, and writes:
 
 ```text
 databases/types/zlib/1.3.1/linux-x86_64-gcc-13.3.0/<opt>/
@@ -70,10 +70,10 @@ even when the assertion step fails.
 ## Reproduce
 
 ```sh
-python3 tools/fetch_sources.py --dest upstream/inputs
-scripts/functiondb-build.sh
-scripts/typedb-build.sh
-python3 tools/generate_catalog.py
+cargo xtask fetch-sources --dest upstream/inputs
+cargo xtask build-functiondb --inputs upstream/inputs
+cargo xtask build-typedb --inputs upstream/inputs
+cargo xtask generate-catalog
 cargo xtask validate --release
 ```
 

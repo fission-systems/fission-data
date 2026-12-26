@@ -1,7 +1,7 @@
 # Pinned upstream sources and build toolchains for reproducing the native
 # FunctionDB, TypeDB and SemanticDB datasets under databases/.
 # Every source archive is verified by byte length and SHA-256 before it is used.
-# See docs/REPRODUCIBILITY.md, docs/FUNCTIONDB.md and tools/fetch_sources.py.
+# See docs/REPRODUCIBILITY.md, docs/FUNCTIONDB.md and `cargo xtask fetch-sources`.
 
 schema_version = 1
 

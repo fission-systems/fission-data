@@ -1,5 +1,4 @@
-//! The closed SemanticDB vocabulary and its schemas, case by case as
-//! `tests/test_semanticdb.py` states them.
+//! The closed SemanticDB vocabulary and its schemas, case by case.
 
 mod common;
 
@@ -14,6 +13,44 @@ use fission_data::semantic::{
 };
 use fission_data::text::{load_json, parse_toml};
 use fission_data::value::{Key, Value};
+
+/// The closed vocabulary, in the order in which both schemas list it.
+const CATEGORIES: [&str; 34] = [
+    "memory.allocation",
+    "memory.copy",
+    "memory.compare",
+    "string.length",
+    "string.compare",
+    "string.transform",
+    "math.arithmetic",
+    "math.trigonometric",
+    "collection.search",
+    "collection.sort",
+    "compression.encode",
+    "compression.decode",
+    "compression.configure",
+    "compression.oneshot",
+    "checksum.compute",
+    "checksum.update",
+    "checksum.combine",
+    "resource.create",
+    "resource.release",
+    "resource.reset",
+    "runtime.initialization",
+    "runtime.cleanup",
+    "control.termination",
+    "control.nonlocal",
+    "io.file.open",
+    "io.file.close",
+    "io.file.read",
+    "io.file.write",
+    "io.file.seek",
+    "io.file.status",
+    "library.version",
+    "library.introspection",
+    "error.reporting",
+    "uncategorized",
+];
 
 /// The value of a TOML literal.
 fn toml(literal: &str) -> Value {
@@ -97,6 +134,7 @@ fn categories(name: &str) -> Vec<String> {
 #[test]
 fn categories_are_closed_and_complete() {
     let categories = categories("semantic.schema.json");
+    assert_eq!(categories, CATEGORIES);
     assert_eq!(categories.len(), 34);
     assert_eq!(categories.iter().collect::<BTreeSet<_>>().len(), 34);
     for name in ["io.file.open", "uncategorized", "library.version"] {

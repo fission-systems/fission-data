@@ -488,7 +488,7 @@ impl Validator<'_> {
             PATH,
             expected,
             "catalog/functions.toml is out of date with FunctionDB outputs; \
-             run `python3 tools/generate_catalog.py`",
+             run `cargo xtask generate-catalog`",
             "cannot rebuild catalog/functions.toml",
         )?;
         Ok(datasets)
@@ -952,7 +952,7 @@ impl Validator<'_> {
             PATH,
             expected,
             "catalog/types.toml is out of date with TypeDB outputs; \
-             run `python3 tools/generate_catalog.py`",
+             run `cargo xtask generate-catalog`",
             "cannot rebuild catalog/types.toml",
         )?;
         Ok(datasets)
@@ -1434,11 +1434,11 @@ impl Validator<'_> {
                 let relative = relative_to(&path, self.root)?;
                 if !path.is_file() {
                     self.error(format!(
-                        "{relative}: missing; run tools/build_semanticdb.py build"
+                        "{relative}: missing; run cargo xtask semantics build"
                     ));
                 } else if read_bytes(&path)? != expected {
                     self.error(format!(
-                        "{relative}: differs from rebuild; run tools/build_semanticdb.py build"
+                        "{relative}: differs from rebuild; run cargo xtask semantics build"
                     ));
                 }
             }
@@ -1501,7 +1501,7 @@ impl Validator<'_> {
             &document,
             PATH,
             expected,
-            "catalog/semantics.toml: differs from regenerated catalog; run tools/generate_catalog.py",
+            "catalog/semantics.toml: differs from regenerated catalog; run cargo xtask generate-catalog",
             "catalog/semantics.toml: cannot regenerate",
         )?;
         or(&document, "dataset", empty_list())
@@ -1524,7 +1524,7 @@ impl Validator<'_> {
             };
             if expected.as_ref() != Some(&text) {
                 self.error(format!(
-                    "docs/reviews/{name}: stale review request; regenerate with tools/build_semanticdb.py review-request"
+                    "docs/reviews/{name}: stale review request; regenerate with cargo xtask semantics review-request"
                 ));
             }
         }

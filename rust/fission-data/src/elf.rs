@@ -1,7 +1,7 @@
 //! The shared reader of ELF64 little-endian relocatable objects for x86-64,
 //! as the compile stage produces them.
 //!
-//! It accepts and rejects what the reader of `tools/build_functiondb.py` did:
+//! It accepts and rejects what the reader of the first, Python, builder did:
 //! the contents of a section are cut at the end of the file, a name is read to
 //! its NUL, and a header, symbol or relocation outside the file is an error.
 

@@ -1,5 +1,5 @@
-//! The shared ELF object reader. The cases follow
-//! `tests/test_elf_extractor.py`.
+//! The shared ELF object reader. The cases follow the tests of the Python
+//! reader that it replaced.
 
 use fission_data::elf::{Object, Relocation, Symbol};
 
@@ -151,7 +151,7 @@ fn structures_outside_the_file_are_rejected() {
         "bad.o: symbol string table index 99 is out of range"
     );
     // A symbol table that claims to be longer reads other bytes as symbols
-    // until a name is not there, as `tools/build_functiondb.py` does.
+    // until a name is not there.
     assert_eq!(
         changed(header_field(&base, 3, 32), &u64::MAX.to_le_bytes()),
         "unterminated string in ELF string table"

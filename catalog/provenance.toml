@@ -19,7 +19,7 @@ status = "verified"
 license = "Zlib"
 upstream = "https://github.com/madler/zlib"
 upstream_version = "v1.3.1 (tag object 925af44f3cde53c6b076611c297850091b5dc7bb)"
-generator = "tools/build_functiondb.py and tools/build_typedb.py in pinned gcc:13.3.0 container (scripts/functiondb-build.sh, scripts/typedb-build.sh); tools/build_semanticdb.py (pure Python)"
+generator = "cargo xtask build-functiondb and build-typedb with the pinned gcc:13.3.0 container; cargo xtask semantics build"
 source_files = ["licenses/zlib.LICENSE"]
 notes = """
 Source archive zlib-1.3.1.tar.gz is pinned by SHA-256 in catalog/sources.toml.

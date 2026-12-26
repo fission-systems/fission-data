@@ -124,9 +124,9 @@ cargo test --locked -p fission-data --test kb
 ```
 
 The captured real fixture artifacts under `fixtures/phase1/` can be recreated
-in the pinned container with `scripts/phase1-capture-fixtures.sh`, which
-verifies the pinned source archive digest and builds/runs the zlib fixture for
-all three optimization variants. Raw observation and pattern fixture files are
+in the pinned container with `cargo xtask capture-phase1 --inputs
+upstream/inputs`, which verifies the pinned source archive digest and builds and
+runs the zlib fixture for all three optimization variants. Raw observation and pattern fixture files are
 preserved as immutable evidence; builders derive normalized records
 deterministically from them.
 

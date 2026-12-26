@@ -1,8 +1,7 @@
 //! The JSON Schema 2020-12 subset used by `schemas/*.json`.
 //!
-//! This is a port of `tools/schema_check.py`, not a general validator: a
-//! keyword it does not implement is an error, so that a new schema feature
-//! cannot be silently ignored.
+//! This is not a general validator: a keyword it does not implement is an
+//! error, so that a new schema feature cannot be silently ignored.
 
 use std::path::Path;
 

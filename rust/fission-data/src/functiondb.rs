@@ -1,7 +1,6 @@
 //! FunctionDB: the functions of the compiled library objects with their code
 //! digests, relocations and source lines, written as JSONL, FPK1 and
-//! statistics. A port of the second half of `tools/build_functiondb.py`, with
-//! byte-identical output.
+//! statistics.
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;

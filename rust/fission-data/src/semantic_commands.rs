@@ -1,6 +1,5 @@
-//! The commands of `cargo xtask semantics`, a port of the command line of
-//! `tools/build_semanticdb.py`: `build` writes the datasets, `cite` prints an
-//! evidence entry for a line range of a pinned source and `review-request`
+//! The commands of `cargo xtask semantics`: `build` writes the datasets,
+//! `cite` prints an evidence entry for a line range of a pinned source and `review-request`
 //! writes what a human reviewer is asked to check. None of them writes a
 //! review record.
 //!

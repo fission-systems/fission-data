@@ -1,5 +1,4 @@
-//! Fetches and verifies the pinned source archives of `catalog/sources.toml`:
-//! what `tools/fetch_sources.py` does.
+//! Fetches and verifies the pinned source archives of `catalog/sources.toml`.
 //!
 //! Each archive is downloaded into a cache, checked against its pinned length
 //! and SHA-256, and copied to the destination. A file appears under its name
@@ -289,4 +288,28 @@ pub fn fetch_sources(
         dest.display()
     ));
     Ok(())
+}
+
+/// The pins of catalog/sources.toml that a workflow reads, as `name=value`
+/// lines for `$GITHUB_OUTPUT`.
+pub fn pins(root: &Path) -> Result<Vec<String>> {
+    let sources = load_toml(&root.join("catalog/sources.toml"))?;
+    let toolchain = sources.at("toolchain")?;
+    [
+        "fission_repository",
+        "function_consumer_fission_commit",
+        "rust_version",
+    ]
+    .into_iter()
+    .map(|name| {
+        let value = toolchain.at(name)?.as_str()?;
+        // A line break would add outputs of its own.
+        if value.contains(['\n', '\r']) {
+            return Err(Error::value(format!(
+                "[toolchain] {name} holds a line break"
+            )));
+        }
+        Ok(format!("{name}={value}"))
+    })
+    .collect()
 }

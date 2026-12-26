@@ -2,7 +2,7 @@
 
 Status: Phase 0 specification, format version `1`. Reference implementation:
 `rust/fission-data/src/kb/fpk2.rs` (writer) and `rust/fission-kb/src/fpk2.rs`
-(reader). FPK1 (`tools/fpk.py`, `tools/fpk_pack.py`) is unchanged and
+(reader). FPK1 (`rust/fission-data/src/fpk.rs`) is unchanged and
 remains the legacy container.
 
 FPK2 is the FKB v2 runtime container. It stores one domain table as an ordered

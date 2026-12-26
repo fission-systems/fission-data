@@ -21,7 +21,7 @@ pub type Sym<'a> = (&'a str, u8, u8, u16, u64, u64);
 /// `(offset, type, symbol name, addend)`.
 pub type Rela<'a> = (u64, u32, &'a str, i64);
 
-/// A relocatable object as `tests/test_elf_extractor.py` builds them. With a
+/// A relocatable object as the extractor's cases need it. With a
 /// `.text` section it is section 1.
 pub struct Elf<'a> {
     pub text: &'a [u8],

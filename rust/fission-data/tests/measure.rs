@@ -1,6 +1,6 @@
 //! The measurements of byte identification over static libraries. The cases
-//! of `tests/test_relocation_masks.py` are here under the same names without
-//! the `test_` prefix. The expected reports of the whole measurements were
+//! of the Python script's tests (`test_relocation_masks.py`) are here under the
+//! same names without the `test_` prefix. The expected reports of the whole measurements were
 //! printed by the Python scripts they replaced, on the same hand-built files.
 
 use std::fs;

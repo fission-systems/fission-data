@@ -1,5 +1,4 @@
-//! What `cargo xtask semantics` does: `build`, `cite` and `review-request`,
-//! with the results and messages of `tools/build_semanticdb.py`.
+//! What `cargo xtask semantics` does: `build`, `cite` and `review-request`.
 
 mod common;
 
@@ -172,7 +171,7 @@ fn cite_refuses_what_is_not_in_a_pinned_source() {
     let message = refusal(&fixture, &citation(&elsewhere, "zutil.c", 2, 4));
     assert!(message.starts_with("missing "), "{message}");
     assert!(
-        message.ends_with("zlib-1.3.1.tar.gz; run tools/fetch_sources.py first"),
+        message.ends_with("zlib-1.3.1.tar.gz; run cargo xtask fetch-sources first"),
         "{message}"
     );
 

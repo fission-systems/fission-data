@@ -40,9 +40,9 @@ exact differences from full RFC 8785 so they cannot be left implicit.
 ## Golden vectors
 
 [`tests/golden/fkb_canonical_vectors.json`](../tests/golden/fkb_canonical_vectors.json)
-is the normative cross-language fixture. It contains accepted values with their
-exact canonical text, UTF-8 hex and SHA-256, plus rejected number examples. A
-non-Python implementation is conformant when it reproduces every canonical
+is the normative fixture. It contains accepted values with their
+exact canonical text, UTF-8 hex and SHA-256, plus rejected number examples. An
+implementation is conformant when it reproduces every canonical
 string/hash and rejects every listed invalid value for the stated reason.
 `rust/fission-kb/tests/golden_vectors.rs` executes these vectors.
 
@@ -54,5 +54,5 @@ string/hash and rejects every listed invalid value for the stated reason.
   implicit NFC/NFD conversion. Language packs normalize identifiers explicitly
   in their identity ruleset before hashing.
 - Comments, duplicate object keys, non-string keys and non-finite numbers are
-  invalid input, not normalization cases. Python's parser accepts `NaN` by
+  invalid input, not normalization cases. Some JSON parsers accept `NaN` by
   default, so producers must not emit them and validators must reject them.

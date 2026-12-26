@@ -14,7 +14,7 @@ use fission_data::compilerdb::{dataset, image_reference, probe};
 use fission_data::container::{Docker, Toolchain};
 use fission_data::detection::{capture as detection_capture, dataset as detection_dataset};
 use fission_data::error::Result;
-use fission_data::kb::{capture, generation, scale, self_identification, zlib};
+use fission_data::kb::{capture, generation, layout_probe, scale, self_identification, zlib};
 use fission_data::measure;
 use fission_data::semantic_commands::{self, Citation, Line, ReviewRequest};
 use fission_data::sources::{self, fetch_sources};
@@ -586,6 +586,11 @@ fn run_capture_fixtures(args: CaptureFixturesArgs) -> Result<bool> {
     keep(
         self_identification::PATH,
         &(fission_data::json::indented(&results)? + "\n"),
+    )?;
+    let layout_results = layout_probe::check(&root, &captured.layout_probes)?;
+    keep(
+        layout_probe::PATH,
+        &(fission_data::json::indented(&layout_results)? + "\n"),
     )?;
     Ok(unchanged)
 }

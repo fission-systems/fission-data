@@ -23,6 +23,7 @@ use crate::kb::extractors::extractors_for_kind;
 use crate::kb::fpk2::pack_fpk2;
 use crate::kb::generation::Validators;
 use crate::kb::identity::{self, Plan, SymbolName};
+use crate::kb::layout_probe;
 use crate::kb::provenance::{
     make_attestation, make_evidence, verify_attestations, verify_evidence,
     verify_record_provenance, Approval, Verification,
@@ -218,9 +219,10 @@ impl Sealer {
         )
     }
 
-    /// Completes a record: references, evidence, a fresh test attestation,
-    /// trust and hashes. Semantic records, and records of a kind that needs a
-    /// check (see [`Check::of`]), get no attestation here.
+    /// Completes a record: references, evidence, trust and hashes. A record
+    /// gets a test attestation only when [`Self::seal_checked`] is given the
+    /// result of the check its kind needs (see [`Check::of`]); every other
+    /// record stays unverified and blocked.
     pub fn seal(
         &mut self,
         validators: &Validators,
@@ -279,7 +281,7 @@ impl Sealer {
         let mut active = Vec::new();
         let mut attested_refs = refs.clone();
         let attest = match Check::of(domain, text_at(&record, "record_kind")?) {
-            None => domain != "semantic",
+            None => false,
             Some(check) => match run(&claim_sha)? {
                 None => false,
                 Some(executed) => {
@@ -487,6 +489,15 @@ pub(crate) fn pinned_build(root: &Path, variant: &str) -> Result<(Value, Value)>
     Ok((inputs.source, inputs.function_build))
 }
 
+/// The pinned type build of one variant of this slice.
+pub(crate) fn pinned_type_build(root: &Path, variant: &str) -> Result<Value> {
+    let sources = Sources {
+        root: root.to_path_buf(),
+        catalog: load_toml(&root.join("catalog/sources.toml"))?,
+    };
+    Ok(Inputs::select(&sources, variant)?.type_build)
+}
+
 /// A domain, its table kind, its file name and its rows.
 type DomainRows = (&'static str, u16, &'static str, Vec<Value>);
 
@@ -508,6 +519,9 @@ struct Builder<'a> {
     /// The results of the function self-identification check, with the digest
     /// of their file; none leaves every implementation unverified.
     identifications: Option<(Value, String)>,
+    /// The results of the type layout probe check, with the digest of their
+    /// file; none leaves every layout unverified.
+    layout_probes: Option<(Value, String)>,
     sealer: Sealer,
     records: BTreeMap<&'static str, Vec<Value>>,
     legacy_aliases: BTreeMap<String, String>,
@@ -801,6 +815,7 @@ impl<'a> Builder<'a> {
             build_id,
             flags,
             identifications: None,
+            layout_probes: None,
             sealer: Sealer::default(),
             records: DOMAIN_TABLES
                 .iter()
@@ -929,6 +944,35 @@ impl<'a> Builder<'a> {
             }
         }
         self.identifications = Some((results, sha256_hex(&bytes)));
+        Ok(())
+    }
+
+    /// Reads the committed results of the type layout probe check, if there
+    /// are any. The probes run on the type dataset of every build, so results
+    /// that do not cover each of them are refused.
+    fn load_layout_probes(&mut self) -> Result<()> {
+        if !self.sources.root.join(layout_probe::PATH).exists() {
+            return Ok(());
+        }
+        let (bytes, results) = self.sources.json(layout_probe::PATH)?;
+        require_files(&self.sources.root, &results)?;
+        let check = *subscript(&results, "check")? == Value::str(Check::TypeLayoutProbe.name());
+        let inputs = results.items_of("inputs")?;
+        for variant in VARIANTS {
+            let build = self.sources.build_of("type_build", variant)?;
+            let dataset = subscript(&build, "jsonl")?;
+            let covered = inputs
+                .iter()
+                .any(|input| input.entry("path").ok().flatten() == Some(dataset));
+            if !check || !covered {
+                return Err(invalid(format!(
+                    "{} does not hold the layout probes of {}",
+                    layout_probe::PATH,
+                    dataset.as_str()?
+                )));
+            }
+        }
+        self.layout_probes = Some((results, sha256_hex(&bytes)));
         Ok(())
     }
 
@@ -1292,7 +1336,14 @@ impl<'a> Builder<'a> {
                 },
                 payload,
             );
-            layouts.push(self.sealer.seal(self.validators, record, &[], None)?);
+            let probes = self.layout_probes.as_ref();
+            layouts.push(self.sealer.seal_checked(
+                self.validators,
+                record,
+                &[],
+                None,
+                |claim| layout_probe::executed(probes, &layout_id, claim),
+            )?);
         }
         self.type_rows = rows;
 
@@ -2087,11 +2138,12 @@ pub fn build_zlib(root: &Path, out_root: &Path, variant: &str) -> Result<Value> 
     let validators = Validators::load(root)?;
     let mut builder = Builder::new(&validators, root, variant)?;
     builder.load_identifications()?;
+    builder.load_layout_probes()?;
     builder.build(out_root)
 }
 
-/// [`build_zlib`] without the results of the self-identification check, which
-/// leaves every implementation unverified. The check runs on such a build.
+/// [`build_zlib`] without the results of the executed checks, which leaves
+/// every checked record unverified. The checks run on such a build.
 pub(crate) fn build_zlib_without_results(
     root: &Path,
     out_root: &Path,

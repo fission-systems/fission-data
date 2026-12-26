@@ -9,6 +9,7 @@ mod evidence;
 mod fpk2;
 mod generation;
 mod identity;
+mod ledger;
 mod phase0;
 mod policies;
 mod provenance;

@@ -1845,7 +1845,65 @@ impl Validator<'_> {
         Ok(())
     }
 
+    fn release_descriptor(&mut self) -> Result<()> {
+        const PATH: &str = "catalog/release.toml";
+        self.enter(PATH);
+        let file = self.root.join(PATH);
+        if !file.exists() {
+            self.error(format!("missing {PATH}"));
+            return Ok(());
+        }
+        self.check_schema(PATH)?;
+        match crate::kb::ledger::load_release_descriptor(self.root) {
+            Ok(_) => {}
+            Err(error) if error.kind == Kind::Os || error.is_value() => {
+                self.error(format!("{PATH}: {error}"));
+            }
+            Err(error) => return Err(error),
+        }
+        Ok(())
+    }
+
+    fn coverage_ledger(&mut self) -> Result<()> {
+        const PATH: &str = "catalog/coverage.toml";
+        self.enter(PATH);
+        let file = self.root.join(PATH);
+        if !file.exists() {
+            self.error(format!("missing {PATH}"));
+            return Ok(());
+        }
+        self.check_schema(PATH)?;
+        let document = match load_toml(&file) {
+            Ok(document) => document,
+            Err(error) if error.kind == Kind::Os || error.is_value() => {
+                self.error(format!("{PATH}: {error}"));
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
+        match crate::kb::ledger::validate_ledger_value(self.root, &document) {
+            Ok(()) => {}
+            Err(error) if error.kind == Kind::Os || error.is_value() => {
+                self.error(format!("{PATH}: {error}"));
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        }
+        if self.root.join("datasets/fkb").is_dir() {
+            match crate::kb::ledger::check_committed_ledger(self.root) {
+                Ok(_) => {}
+                Err(error) if error.kind == Kind::Os || error.is_value() => {
+                    self.error(format!("{PATH}: {error}"));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
     fn repository(&mut self, options: &Options) -> Result<()> {
+        self.release_descriptor()?;
+        self.coverage_ledger()?;
         let licenses = self.licenses()?;
         let provenance = self.provenance(&licenses)?;
         let sources = self.matrix_sources()?;

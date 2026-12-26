@@ -48,7 +48,8 @@ the `functiondb-*` archives are what that branch reads under a resource root.
   layout accuracy) kept separate from FreshBench evaluation data
 - `source/semantics/` — SemanticDB annotations and human review records
 - `catalog/` — generated dataset catalogs (functions, types, semantics),
-  provenance, licenses, and pinned source/build records
+  generated coverage/readiness ledger, release descriptor, provenance,
+  licenses, and pinned source/build records
 - `licenses/` — upstream license texts
 - `schemas/` — public data-model schemas for catalogs and records
 - `rust/fission-data/` — data tooling: source fetching, the dataset and

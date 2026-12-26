@@ -1,0 +1,114 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fission-systems/fission-data/schemas/coverage-ledger.schema.json",
+  "title": "fission-data FKB readiness coverage ledger",
+  "description": "catalog/coverage.toml, the derived 9 domains x 4 languages readiness ledger (design section 13). The normative checker is fission_data::kb::ledger::validate_ledger_value, which also rejects a supported cell that is blocked-only or lacks independent semantic review.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "schema", "generation_id", "coverage"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "schema": { "const": "fission-kb/coverage-ledger/1" },
+    "generation_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$"
+    },
+    "coverage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "compiler",
+        "function",
+        "library",
+        "pattern",
+        "provenance",
+        "runtime",
+        "semantic",
+        "symbol",
+        "type"
+      ],
+      "properties": {
+        "compiler": { "$ref": "#/$defs/languages" },
+        "function": { "$ref": "#/$defs/languages" },
+        "library": { "$ref": "#/$defs/languages" },
+        "pattern": { "$ref": "#/$defs/languages" },
+        "provenance": { "$ref": "#/$defs/languages" },
+        "runtime": { "$ref": "#/$defs/languages" },
+        "semantic": { "$ref": "#/$defs/languages" },
+        "symbol": { "$ref": "#/$defs/languages" },
+        "type": { "$ref": "#/$defs/languages" }
+      }
+    }
+  },
+  "$defs": {
+    "languages": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["c", "cpp", "rust", "go"],
+      "properties": {
+        "c": { "$ref": "#/$defs/cell" },
+        "cpp": { "$ref": "#/$defs/cell" },
+        "rust": { "$ref": "#/$defs/cell" },
+        "go": { "$ref": "#/$defs/cell" }
+      }
+    },
+    "cell": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["implementation", "data", "verification", "support_claim"],
+      "properties": {
+        "implementation": {
+          "enum": ["not_started", "schema_only", "implemented", "verified"]
+        },
+        "data": {
+          "enum": ["none", "fixture_generated", "validated"]
+        },
+        "verification": { "$ref": "#/$defs/verification" },
+        "support_claim": {
+          "enum": ["supported", "in_progress", "not_supported"]
+        }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "records",
+        "facts",
+        "claims",
+        "unverified",
+        "reviewed",
+        "tested",
+        "proven",
+        "conflicting",
+        "blocked",
+        "verified_claims",
+        "independently_reviewed_claims",
+        "review_attestations",
+        "test_attestations",
+        "proof_attestations",
+        "stale_reviews",
+        "placeholder_records"
+      ],
+      "properties": {
+        "records": { "$ref": "#/$defs/count" },
+        "facts": { "$ref": "#/$defs/count" },
+        "claims": { "$ref": "#/$defs/count" },
+        "unverified": { "$ref": "#/$defs/count" },
+        "reviewed": { "$ref": "#/$defs/count" },
+        "tested": { "$ref": "#/$defs/count" },
+        "proven": { "$ref": "#/$defs/count" },
+        "conflicting": { "$ref": "#/$defs/count" },
+        "blocked": { "$ref": "#/$defs/count" },
+        "verified_claims": { "$ref": "#/$defs/count" },
+        "independently_reviewed_claims": { "$ref": "#/$defs/count" },
+        "review_attestations": { "$ref": "#/$defs/count" },
+        "test_attestations": { "$ref": "#/$defs/count" },
+        "proof_attestations": { "$ref": "#/$defs/count" },
+        "stale_reviews": { "$ref": "#/$defs/count" },
+        "placeholder_records": { "$ref": "#/$defs/count" }
+      }
+    },
+    "count": { "type": "integer", "minimum": 0 }
+  }
+}

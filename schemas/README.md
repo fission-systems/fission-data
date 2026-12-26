@@ -6,6 +6,8 @@ The canonical catalog files are TOML:
 - [`catalog/licenses.toml`](../catalog/licenses.toml) — license records referenced by provenance
 - [`catalog/sources.toml`](../catalog/sources.toml) — pinned upstream inputs and build toolchains
 - [`catalog/matrix.toml`](../catalog/matrix.toml) — declared native builds, targets and exclusions (see [`docs/BUILD_MATRIX.md`](../docs/BUILD_MATRIX.md))
+- [`catalog/release.toml`](../catalog/release.toml) — single authored source of release identity (version, tag, consumer baseline, rulesets, packs, licenses)
+- [`catalog/coverage.toml`](../catalog/coverage.toml) — generated 9 domains × 4 languages readiness/coverage ledger
 - [`catalog/functions.toml`](../catalog/functions.toml) — generated FunctionDB dataset inventory
 - [`catalog/types.toml`](../catalog/types.toml) — generated TypeDB dataset inventory
 - `databases/functions/.../functions.jsonl` — FunctionDB records
@@ -38,6 +40,8 @@ with the schema subset implemented in `rust/fission-data`.
 | [`release-manifest.schema.json`](release-manifest.schema.json) | `fission-kb.json` in a knowledge base runtime archive |
 | [`distribution-manifest.schema.json`](distribution-manifest.schema.json) | `fission-kb-<version>-distribution.json` of a knowledge base release |
 | [`matrix.schema.json`](matrix.schema.json) | `catalog/matrix.toml` |
+| [`release-descriptor.schema.json`](release-descriptor.schema.json) | `catalog/release.toml` |
+| [`coverage-ledger.schema.json`](coverage-ledger.schema.json) | `catalog/coverage.toml` |
 
 `schemas/` intentionally contains no runtime data. FreshBench evaluation data
 must not be added here; see [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).

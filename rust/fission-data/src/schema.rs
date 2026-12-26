@@ -24,6 +24,14 @@ pub const SCHEMA_TARGETS: &[(&str, &str)] = &[
         "toolchains/toolchains.toml",
         "schemas/toolchains.schema.json",
     ),
+    (
+        "catalog/release.toml",
+        "schemas/release-descriptor.schema.json",
+    ),
+    (
+        "catalog/coverage.toml",
+        "schemas/coverage-ledger.schema.json",
+    ),
 ];
 
 /// Bounds recursion, which a `$ref` back to its own schema would not end.

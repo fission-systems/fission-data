@@ -27,6 +27,8 @@ jobs:
             rustup target add "$target" --toolchain 1.100.1
             cargo +1.100.1 check --locked --target "$target"
           done
+      - name: Check coverage ledger matches regeneration
+        run: cargo xtask ledger --check
       # Tested on its own: in one build with fission-data, feature unification
       # would give the reader C zlib, which its consumers do not use.
       - name: Test the reader

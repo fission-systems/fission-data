@@ -115,10 +115,10 @@ Phases from [`KNOWLEDGE_BASE_DESIGN.md`](KNOWLEDGE_BASE_DESIGN.md) section 14;
 per-area status is in [`STATUS.md`](STATUS.md).
 
 - [ ] Phase 0 — backbone and common contracts. Done: envelope v2, canonical
-      JSON, identity, trust, FPK2, the kind registry and the Fission FPK kind
-      namespace audit ([`FPK_KINDS.md`](FPK_KINDS.md)). Open: distribution
-      manifest and coverage ledger schemas, and the registry status of kinds
-      23–29
+      JSON, identity, trust, FPK2, the kind registry, the Fission FPK kind
+      namespace audit ([`FPK_KINDS.md`](FPK_KINDS.md)), distribution and
+      release manifest schemas, release descriptor and derived coverage ledger.
+      Open: the registry status of kinds 23–29
 - [x] Phase 1 — zlib 1.3.1 `O0`/`O2`/`Os` slices for all nine domains plus the
       compatibility table, and the generation assembler
       ([`PHASE1_ZLIB.md`](PHASE1_ZLIB.md))
@@ -138,8 +138,9 @@ Release blockers (section 13 of the design):
       and Go (only C/zlib exists today)
 - [ ] SemanticDB review: independently reviewed facts for every language cell
       (no reviewed facts yet; round r1 is prepared, not done)
-- [ ] Phase 0 remainder: distribution manifest and coverage ledger schemas;
-      mark FPK kinds 23–29 as allocated in the registry (the audit is done)
+- [ ] Phase 0 remainder: mark FPK kinds 23–29 as allocated in the registry
+      (the audit is done; distribution/coverage ledger schemas and
+      `cargo xtask ledger` are implemented)
 - [ ] Fission installer/reader prerequisites: `tar.zst` (including Windows
       without system `tar.exe` zstd), generation manifest verification,
       generation activation and rollback, FPK2/envelope v2 readers for all

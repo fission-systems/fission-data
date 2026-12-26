@@ -33,7 +33,7 @@ milestones; nothing from FKB v2 is released before `fkb-1.0.0`.
 | Area | Implemented | Merged to main | Released | Installed by default |
 |---|---|---|---|---|
 | Phase 0 core contracts: envelope v2, canonical JSON, identity, trust, FPK2 format and kind registry | yes (`schemas/common/`, `schemas/fpk-kinds.toml`, `docs/FPK2_SPEC.md`) | yes | no | no |
-| Phase 0 remainder: distribution manifest and coverage ledger schemas | no | no | no | no |
+| Phase 0 remainder: distribution manifest and coverage ledger schemas | yes (`catalog/release.toml`, `catalog/coverage.toml`, `cargo xtask ledger`) | yes | no | no |
 | Fission FPK kind namespace audit ([`FPK_KINDS.md`](FPK_KINDS.md): kinds 23–29 reserved for FKB; the registry still says `proposed`) | yes | yes | n/a | n/a |
 | Phase 1 zlib slices: nine domains plus compatibility table for `O0`/`O2`/`Os` | yes (`datasets/fkb/`, `docs/PHASE1_ZLIB.md`) | yes | no | no |
 | Compiler toolchain pins and held-out versions (`toolchains/`), checked by `cargo xtask validate` | yes (GCC, Clang, rustc, Go, mingw-w64; MSVC recorded as unpinnable) | no | no | no |
@@ -50,6 +50,7 @@ milestones; nothing from FKB v2 is released before `fkb-1.0.0`.
 | Fission use of semantic, toolchain, library-membership and runtime queries | no | no | no | n/a |
 | Toolchain and library detection rules to replace Detect It Easy, which Fission removed | no (issue #45) | no | no | no |
 | C++, Rust and Go Knowledge Packs (Phases 2–4) | no | no | no | no |
+| Release descriptor (`catalog/release.toml`) and derived coverage/readiness ledger (`catalog/coverage.toml`, `cargo xtask ledger`) | yes | no | no | no |
 | Single `fkb-*` packaging and release pipeline (Phase 5) | no | no | no | no |
 
 `cargo xtask validate` covers the v1 `databases/` tree, the toolchains that

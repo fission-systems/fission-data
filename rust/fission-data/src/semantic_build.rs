@@ -4,11 +4,11 @@
 //! the files.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Read;
 use std::path::Path;
 
 use regex::bytes::Regex as BytesRegex;
 
+use crate::archive;
 use crate::error::{Error, Result};
 use crate::fpk::{self, sha256_hex};
 use crate::json::{canonical, indented};
@@ -53,35 +53,7 @@ pub fn load_pinned_sources(inputs: &Path, source: &Value) -> Result<BTreeMap<Str
         "{}/",
         source.at("archive_root")?.as_str()?.trim_end_matches('/')
     );
-    read_archive(&data, &root)
-}
-
-/// The regular files below `root` in a gzip-compressed tar archive.
-fn read_archive(data: &[u8], root: &str) -> Result<BTreeMap<String, Vec<u8>>> {
-    let broken =
-        |error: std::io::Error| Error::type_error(format!("broken source archive: {error}"));
-    let mut files = BTreeMap::new();
-    let mut archive = tar::Archive::new(flate2::read::MultiGzDecoder::new(data));
-    for entry in archive.entries().map_err(broken)? {
-        let mut entry = entry.map_err(broken)?;
-        let name = String::from_utf8_lossy(&entry.path_bytes()).into_owned();
-        if name.starts_with('/') || name.split('/').any(|part| part == "..") {
-            return Err(Error::value(format!(
-                "unsafe archive member {}",
-                crate::repr::repr_str(&name)
-            )));
-        }
-        let kind = entry.header().entry_type();
-        let regular = (kind.is_file() || kind.is_contiguous() || kind.is_gnu_sparse())
-            && !name.ends_with('/');
-        let Some(relative) = name.strip_prefix(root).filter(|_| regular) else {
-            continue;
-        };
-        let mut content = Vec::new();
-        entry.read_to_end(&mut content).map_err(broken)?;
-        files.insert(relative.to_owned(), content);
-    }
-    Ok(files)
+    archive::read_files(&data, &root, archive::Limits::default())
 }
 
 /// The exported functions that `zlib.h` declares, commented macros included.

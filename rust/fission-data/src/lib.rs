@@ -2,12 +2,19 @@
 //! datasets, FPK tables and the FKB knowledge base ([`kb`]). `cargo xtask` is
 //! the command line for it.
 //!
+//! Native datasets are built in two stages: [`compile`] builds the pinned
+//! library in the toolchain [`container`], and extraction reads the objects
+//! with [`elf`].
+//!
 //! The data rules compare values loosely typed as they were read (TOML and
 //! JSON), so they are written against [`value::Value`] rather than fixed
 //! structures. The formats the rules compare byte for byte (canonical JSON,
 //! FPK1 packs) are the ones the builders write.
 
 pub mod catalog;
+pub mod compile;
+pub mod container;
+pub mod elf;
 pub mod error;
 pub mod fpk;
 pub mod json;

@@ -5,9 +5,10 @@ use std::process::ExitCode;
 
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
+use fission_data::container::Docker;
 use fission_data::error::Result;
 use fission_data::kb::{generation, scale, zlib};
-use fission_data::{validate, Options};
+use fission_data::{compile, validate, Options};
 
 #[derive(Parser)]
 #[command(name = "xtask", bin_name = "cargo xtask", about)]
@@ -26,6 +27,23 @@ enum Command {
     BuildGeneration(BuildGenerationArgs),
     /// Build a synthetic generation for the read-path benchmarks.
     BuildScaleGeneration(BuildScaleGenerationArgs),
+    /// Compile the pinned libraries in the toolchain container and print the
+    /// digest of every object.
+    CompileNative(CompileNativeArgs),
+}
+
+#[derive(clap::Args)]
+struct CompileNativeArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Pinned upstream inputs (tools/fetch_sources.py --dest).
+    #[arg(long, value_name = "DIR")]
+    inputs: PathBuf,
+    /// Output directory; each build gets a new directory below it, named
+    /// after its id.
+    #[arg(long, value_name = "DIR")]
+    out: PathBuf,
 }
 
 #[derive(clap::Args)]
@@ -163,6 +181,28 @@ fn run_build_scale_generation(args: BuildScaleGenerationArgs) -> Result<()> {
     scale::build_scale_generation(&root, &options, &mut |line| println!("{line}"))
 }
 
+fn run_compile_native(args: CompileNativeArgs) -> Result<()> {
+    let root = repository(args.root);
+    let inputs = resolve(&args.inputs);
+    let plan = compile::plan(&root)?;
+    if plan.builds.is_empty() {
+        println!("no [[function_build]] entries in catalog/sources.toml");
+        return Ok(());
+    }
+    let tools = Docker {
+        image: plan.image,
+        platform: plan.platform,
+    };
+    for (spec, source) in &plan.builds {
+        let id = compile::build_id(spec)?;
+        let compiled = compile::compile(spec, source, &inputs, &args.out.join(id), &tools)?;
+        for object in &compiled.objects {
+            println!("{}  {id}/{}", object.sha256, object.name);
+        }
+    }
+    Ok(())
+}
+
 /// Reports the failure of a builder.
 fn exit(result: Result<()>) -> ExitCode {
     match result {
@@ -207,5 +247,6 @@ fn main() -> ExitCode {
         Command::BuildZlib(args) => exit(run_build_zlib(args)),
         Command::BuildGeneration(args) => exit(run_build_generation(args)),
         Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),
+        Command::CompileNative(args) => exit(run_compile_native(args)),
     }
 }

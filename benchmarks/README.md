@@ -1,13 +1,15 @@
 # Benchmarks
 
 These benchmarks measure data quality separately from FreshBench evaluation.
+The measurements of byte identification over static libraries are
+`cargo xtask measure` commands; the others are still scripts in this directory.
 
 ## Identification collisions
 
-`identification_collisions.py` counts the functions of unrelated static
-libraries that the implementations of a knowledge base match by bytes, under
-different limits on how little code may identify a function
-([results](../docs/FKB_IDENTIFICATION_LIMITS.md)). It needs only Python.
+`cargo xtask measure identification-collisions` counts the functions of
+unrelated static libraries that the implementations of a knowledge base match by
+bytes, under different limits on how little code may identify a function
+([results](../docs/FKB_IDENTIFICATION_LIMITS.md)).
 
 ## FunctionDB effectiveness
 
@@ -143,8 +145,8 @@ relying on times.
 
 ## Other knowledge base measurements
 
-`relocation_masks.py` measures how many relocation masks the functions of real
-static libraries have; see
+`cargo xtask measure relocation-masks` measures how many relocation masks the
+functions of real static libraries have; see
 [`docs/FKB_PERF_08_SCALE.md`](../docs/FKB_PERF_08_SCALE.md). It also counts
 the hashes of a lookup with and without code samples; see
 [`docs/FKB_PERF_08_SAMPLES.md`](../docs/FKB_PERF_08_SAMPLES.md).

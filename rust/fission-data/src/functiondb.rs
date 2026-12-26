@@ -26,7 +26,7 @@ const STATS_NAME: &str = "functions.stats.json";
 
 /// The bytes that an x86-64 relocation of type `kind` patches; 4 for every
 /// type that is not 8, 2 or 1 bytes wide.
-fn relocation_width(kind: u32) -> u64 {
+pub(crate) fn relocation_width(kind: u32) -> u64 {
     match kind {
         1 | 24 => 8,  // R_X86_64_64, R_X86_64_PC64
         12 | 13 => 2, // R_X86_64_16, R_X86_64_PC16

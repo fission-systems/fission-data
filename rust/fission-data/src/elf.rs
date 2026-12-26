@@ -1,9 +1,11 @@
 //! The shared reader of ELF64 little-endian relocatable objects for x86-64,
 //! as the compile stage produces them.
 //!
-//! It accepts and rejects what the reader of `tools/build_functiondb.py` does:
+//! It accepts and rejects what the reader of `tools/build_functiondb.py` did:
 //! the contents of a section are cut at the end of the file, a name is read to
 //! its NUL, and a header, symbol or relocation outside the file is an error.
+
+use std::collections::HashMap;
 
 use crate::error::{Error, Result};
 
@@ -25,6 +27,8 @@ pub struct Section {
     pub name: String,
     /// `sh_type`.
     pub kind: u32,
+    /// `sh_flags`.
+    pub flags: u64,
     pub offset: u64,
     pub size: u64,
     pub link: u32,
@@ -132,6 +136,7 @@ impl<'a> Object<'a> {
             sections.push(Section {
                 name: String::new(),
                 kind: u32_at(&raw, 4),
+                flags: u64_at(&raw, 8),
                 offset: u64_at(&raw, 24),
                 size: u64_at(&raw, 32),
                 link: u32_at(&raw, 40),
@@ -155,6 +160,11 @@ impl<'a> Object<'a> {
 
     fn invalid(&self, problem: &str) -> Error {
         Error::value(format!("{}: {problem}", self.name))
+    }
+
+    /// The section headers, in table order.
+    pub fn sections(&self) -> &[Section] {
+        &self.sections
     }
 
     /// The last section with this name, and its index.
@@ -224,25 +234,49 @@ impl<'a> Object<'a> {
             if usize::try_from(section.info) != Ok(target) {
                 continue;
             }
-            let mut offset = u128::from(section.offset);
-            let end = offset + u128::from(section.size);
-            while offset < end {
-                // The whole entry is in the file, the addend of RELA included.
-                let complete = usize::try_from(offset)
-                    .ok()
-                    .and_then(|start| self.data.get(start..start.checked_add(entry_size)?));
-                let raw = complete.ok_or_else(|| {
-                    self.invalid(&format!(
-                        "relocation at offset {offset} is outside the file"
-                    ))
-                })?;
-                relocations.push(Relocation {
-                    offset: u64_at(raw, 0),
-                    kind: (u64_at(raw, 8) & 0xffff_ffff) as u32,
-                });
-                offset += entry_size as u128;
-            }
+            self.entries(section, entry_size, &mut relocations)?;
         }
         Ok(relocations)
+    }
+
+    /// The relocations of the RELA sections, by the index of the section they
+    /// apply to, in one pass over the headers.
+    pub fn rela_by_section(&self) -> Result<HashMap<usize, Vec<Relocation>>> {
+        let mut found = HashMap::new();
+        for section in &self.sections {
+            if section.kind == SHT_RELA {
+                let target = section.info as usize;
+                self.entries(section, RELA_SIZE, found.entry(target).or_default())?;
+            }
+        }
+        Ok(found)
+    }
+
+    /// Appends the entries of a relocation section.
+    fn entries(
+        &self,
+        section: &Section,
+        entry_size: usize,
+        relocations: &mut Vec<Relocation>,
+    ) -> Result<()> {
+        let mut offset = u128::from(section.offset);
+        let end = offset + u128::from(section.size);
+        while offset < end {
+            // The whole entry is in the file, the addend of RELA included.
+            let complete = usize::try_from(offset)
+                .ok()
+                .and_then(|start| self.data.get(start..start.checked_add(entry_size)?));
+            let raw = complete.ok_or_else(|| {
+                self.invalid(&format!(
+                    "relocation at offset {offset} is outside the file"
+                ))
+            })?;
+            relocations.push(Relocation {
+                offset: u64_at(raw, 0),
+                kind: (u64_at(raw, 8) & 0xffff_ffff) as u32,
+            });
+            offset += entry_size as u128;
+        }
+        Ok(())
     }
 }

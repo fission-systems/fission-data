@@ -6,8 +6,8 @@
 #               license of the generated data has not been confirmed.
 #   unknown     Upstream has not been identified.
 #
-# Each dataset names its provenance record through the [[function_build]],
-# [[type_build]] or [[semantic_build]] entry in catalog/sources.toml.
+# Each dataset names its provenance record through the build of
+# catalog/matrix.toml or the [[semantic_build]] entry in catalog/sources.toml.
 
 schema_version = 1
 

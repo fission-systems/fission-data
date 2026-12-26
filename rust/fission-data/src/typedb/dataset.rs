@@ -15,7 +15,6 @@ use crate::typedb::render::{aggregate_kind, Unit};
 use crate::typedb::{compute_hashes, TYPE_FPK_KIND};
 use crate::value::{repr_list, Key, Value};
 
-const PLATFORM: &str = "linux-x86_64";
 const STATS_NAME: &str = "types.stats.json";
 
 /// What was read from one object.
@@ -131,16 +130,7 @@ impl<'a> Object<'a> {
                     ("license", self.license.clone()),
                 ]),
             ),
-            (
-                "target",
-                Value::table([
-                    ("architecture", Value::str("x86_64")),
-                    ("os", Value::str("linux")),
-                    ("abi", Value::str("sysv")),
-                    ("endianness", Value::str("little")),
-                    ("pointer_bits", Value::Int(64)),
-                ]),
-            ),
+            ("target", spec.at("target")?.clone()),
             (
                 "build",
                 Value::table([
@@ -403,10 +393,15 @@ pub fn extract_object(
         files,
         library_files,
     };
-    let pointer_bytes = if spec.at("platform")?.as_str().ok() == Some(PLATFORM) {
-        8
-    } else {
-        4
+    let pointer_bytes = match spec.at("target")?.at("pointer_bits")? {
+        Value::Int(32) => 4,
+        Value::Int(64) => 8,
+        other => {
+            return Err(Error::value(format!(
+                "unsupported pointer_bits {}",
+                other.repr()
+            )))
+        }
     };
     let mut records = Vec::new();
     let mut stats = ObjectStats {
@@ -611,7 +606,7 @@ fn build_dataset(
     }];
     let readelf = |kind: &str, object: &str| {
         let dump = format!("--debug-dump={kind}");
-        let path = format!("{}/{object}", compiled.source_directory);
+        let path = compiled.object_path(object);
         tools.run(&Invocation {
             mounts: &mounts,
             cwd: &compiled.source_directory,
@@ -682,7 +677,7 @@ pub fn build(
         licenses.insert(record.at("id")?.key()?, record);
     }
     if plan.builds.is_empty() {
-        report("no [[type_build]] entries in catalog/sources.toml");
+        report("no [[type_build]] entries in catalog/matrix.toml");
         return Ok(());
     }
     for (spec, source) in &plan.builds {

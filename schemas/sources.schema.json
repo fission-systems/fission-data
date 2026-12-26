@@ -5,9 +5,15 @@
   "description": "Pinned upstream sources and build toolchains for reproducing the native datasets. The canonical file is TOML; this schema describes its data model.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "toolchain", "source"],
+  "required": [
+    "schema_version",
+    "toolchain",
+    "source"
+  ],
   "properties": {
-    "schema_version": { "const": 1 },
+    "schema_version": {
+      "const": 1
+    },
     "toolchain": {
       "type": "object",
       "additionalProperties": false,
@@ -19,8 +25,14 @@
         "function_toolchain_platform"
       ],
       "properties": {
-        "fission_repository": { "type": "string", "format": "uri" },
-        "rust_version": { "type": "string", "minLength": 1 },
+        "fission_repository": {
+          "type": "string",
+          "format": "uri"
+        },
+        "rust_version": {
+          "type": "string",
+          "minLength": 1
+        },
         "function_consumer_fission_commit": {
           "type": "string",
           "pattern": "^[0-9a-f]{40}$"
@@ -29,25 +41,25 @@
           "type": "string",
           "pattern": ".*@sha256:[0-9a-f]{64}$"
         },
-        "function_toolchain_platform": { "enum": ["linux/amd64"] }
+        "function_toolchain_platform": {
+          "enum": [
+            "linux/amd64"
+          ]
+        }
       }
     },
     "source": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/sourceArchive" }
-    },
-    "function_build": {
-      "type": "array",
-      "items": { "$ref": "#/$defs/functionBuild" }
-    },
-    "type_build": {
-      "type": "array",
-      "items": { "$ref": "#/$defs/typeBuild" }
+      "items": {
+        "$ref": "#/$defs/sourceArchive"
+      }
     },
     "semantic_build": {
       "type": "array",
-      "items": { "$ref": "#/$defs/semanticBuild" }
+      "items": {
+        "$ref": "#/$defs/semanticBuild"
+      }
     }
   },
   "$defs": {
@@ -66,27 +78,60 @@
         "out_dir"
       ],
       "properties": {
-        "id": { "type": "string", "pattern": "^semantics/[^/]+/[^/]+$" },
-        "source": { "type": "string", "pattern": "^[a-z0-9.-]+$" },
-        "library": { "type": "string", "minLength": 1 },
-        "library_version": { "type": "string", "minLength": 1 },
-        "annotations": { "type": "string", "minLength": 1 },
-        "reviews": { "type": "string", "minLength": 1 },
+        "id": {
+          "type": "string",
+          "pattern": "^semantics/[^/]+/[^/]+$"
+        },
+        "source": {
+          "type": "string",
+          "pattern": "^[a-z0-9.-]+$"
+        },
+        "library": {
+          "type": "string",
+          "minLength": 1
+        },
+        "library_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "annotations": {
+          "type": "string",
+          "minLength": 1
+        },
+        "reviews": {
+          "type": "string",
+          "minLength": 1
+        },
         "function_datasets": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "minLength": 1 }
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "type_datasets": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "minLength": 1 }
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
-        "out_dir": { "type": "string", "minLength": 1 }
+        "out_dir": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
-    "commit": { "type": "string", "pattern": "^[0-9a-f]{40}$" },
-    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "sourceArchive": {
       "type": "object",
       "additionalProperties": false,
@@ -102,115 +147,37 @@
         "archive_root"
       ],
       "properties": {
-        "id": { "type": "string", "pattern": "^[a-z0-9._-]+$" },
-        "kind": { "const": "source-archive" },
-        "repository": { "type": "string", "format": "uri" },
-        "revision": { "type": "string" },
-        "commit": { "$ref": "#/$defs/commit" },
-        "archive_url": { "type": "string", "format": "uri" },
-        "archive_sha256": { "$ref": "#/$defs/sha256" },
-        "archive_bytes": { "type": "integer", "minimum": 1 },
-        "archive_root": { "type": "string", "minLength": 1 }
-      }
-    },
-    "typeBuild": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "source",
-        "function_dataset",
-        "library",
-        "library_version",
-        "platform",
-        "compiler",
-        "compiler_version",
-        "optimization",
-        "flags",
-        "toolchain_image",
-        "jsonl",
-        "fpk"
-      ],
-      "properties": {
         "id": {
           "type": "string",
-          "pattern": "^types/[a-z0-9._-]+/[^/]+/[^/]+/[^/]+$"
+          "pattern": "^[a-z0-9._-]+$"
         },
-        "source": { "type": "string" },
-        "function_dataset": {
+        "kind": {
+          "const": "source-archive"
+        },
+        "repository": {
           "type": "string",
-          "pattern": "^functions/.+$"
+          "format": "uri"
         },
-        "library": { "type": "string", "minLength": 1 },
-        "library_version": { "type": "string", "minLength": 1 },
-        "platform": { "enum": ["linux-x86_64"] },
-        "compiler": { "type": "string", "minLength": 1 },
-        "compiler_version": { "type": "string", "minLength": 1 },
-        "optimization": { "enum": ["O0", "O1", "O2", "O3", "Os", "Oz"] },
-        "flags": {
-          "type": "array",
-          "minItems": 1,
-          "items": { "type": "string", "minLength": 1 }
+        "revision": {
+          "type": "string"
         },
-        "toolchain_image": {
+        "commit": {
+          "$ref": "#/$defs/commit"
+        },
+        "archive_url": {
           "type": "string",
-          "pattern": ".*@sha256:[0-9a-f]{64}$"
+          "format": "uri"
         },
-        "jsonl": {
-          "type": "string",
-          "pattern": "^databases/types/.+/types\\.jsonl$"
+        "archive_sha256": {
+          "$ref": "#/$defs/sha256"
         },
-        "fpk": {
-          "type": "string",
-          "pattern": "^databases/types/.+/types\\.fpk$"
-        }
-      }
-    },
-    "functionBuild": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "source",
-        "library",
-        "library_version",
-        "platform",
-        "compiler",
-        "compiler_version",
-        "optimization",
-        "flags",
-        "toolchain_image",
-        "jsonl",
-        "fpk"
-      ],
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^functions/[a-z0-9._-]+/[^/]+/[^/]+/[^/]+$"
+        "archive_bytes": {
+          "type": "integer",
+          "minimum": 1
         },
-        "source": { "type": "string" },
-        "library": { "type": "string", "minLength": 1 },
-        "library_version": { "type": "string", "minLength": 1 },
-        "platform": { "enum": ["linux-x86_64"] },
-        "compiler": { "type": "string", "minLength": 1 },
-        "compiler_version": { "type": "string", "minLength": 1 },
-        "optimization": { "enum": ["O0", "O1", "O2", "O3", "Os", "Oz"] },
-        "flags": {
-          "type": "array",
-          "minItems": 1,
-          "items": { "type": "string", "minLength": 1 }
-        },
-        "toolchain_image": {
+        "archive_root": {
           "type": "string",
-          "pattern": ".*@sha256:[0-9a-f]{64}$"
-        },
-        "jsonl": {
-          "type": "string",
-          "pattern": "^databases/functions/.+/functions\\.jsonl$"
-        },
-        "fpk": {
-          "type": "string",
-          "pattern": "^databases/functions/.+/functions\\.fpk$"
+          "minLength": 1
         }
       }
     }

@@ -496,14 +496,17 @@ impl Pins {
 }
 
 fn source_uses(root: &Path, uses: &mut Vec<Use>) -> Result<()> {
-    let sources = load_toml(&root.join(SOURCES))?;
-    if let Some(image) = optional(sources.at("toolchain")?, "function_toolchain_image")? {
+    let raw = load_toml(&root.join(SOURCES))?;
+    if let Some(image) = optional(raw.at("toolchain")?, "function_toolchain_image")? {
         uses.push(Use {
             location: format!("{SOURCES}: toolchain.function_toolchain_image"),
             image: Some(image),
             ..Use::default()
         });
     }
+    // The builds come from the matrix; a fixture may list them in the source
+    // catalog itself.
+    let sources = crate::matrix::read_catalog(root).unwrap_or_else(|_| raw.clone());
     for table in ["function_build", "type_build"] {
         for build in tables(&sources, table)? {
             uses.push(Use {

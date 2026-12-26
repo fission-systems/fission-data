@@ -93,7 +93,7 @@ struct References {
 }
 
 fn load_reference_index(root: &Path, spec: &Value) -> Result<References> {
-    let sources = load_toml(&root.join("catalog/sources.toml"))?;
+    let sources = crate::matrix::read_catalog(root)?;
     let function_paths = dataset_paths(&sources, "function_build")?;
     let type_paths = dataset_paths(&sources, "type_build")?;
     let mut ids: BTreeMap<Key, Vec<Value>> = BTreeMap::new();

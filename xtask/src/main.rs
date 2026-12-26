@@ -16,7 +16,7 @@ use fission_data::measure;
 use fission_data::semantic_commands::{self, Citation, Line, ReviewRequest};
 use fission_data::sources::{self, fetch_sources};
 use fission_data::toolchains::Pins;
-use fission_data::{catalog, compile, functiondb, typedb, validate, Options};
+use fission_data::{catalog, compile, functiondb, matrix, typedb, validate, Options};
 
 #[derive(Parser)]
 #[command(name = "xtask", bin_name = "cargo xtask", about)]
@@ -29,6 +29,8 @@ struct Cli {
 enum Command {
     /// Validate fission-data catalogs, native datasets and FPK tables.
     Validate(ValidateArgs),
+    /// List the builds of catalog/matrix.toml and the exclusions with reasons.
+    Plan(PlanArgs),
     /// Fetch and verify the pinned source archives of catalog/sources.toml.
     FetchSources(FetchSourcesArgs),
     /// Regenerate catalog/functions.toml, types.toml and semantics.toml.
@@ -65,6 +67,13 @@ enum Command {
     /// Probe the pinned toolchains and build the CompilerDB dataset.
     #[command(subcommand)]
     Compilerdb(CompilerdbCommand),
+}
+
+#[derive(clap::Args)]
+struct PlanArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
 }
 
 #[derive(clap::Args)]
@@ -432,12 +441,13 @@ fn run_capture_fixtures(args: CaptureFixturesArgs) -> Result<bool> {
         .as_deref()
         .map_or_else(|| root.clone(), resolve);
     let inputs = resolve(&args.inputs);
-    let plan = compile::plan(&root)?;
     capture::require_archive(&root, &inputs)?;
-    let tools = Docker {
-        image: plan.image,
-        platform: plan.platform,
-    };
+    let plan = compile::plan(&root)?;
+    let (spec, _) = plan
+        .builds
+        .first()
+        .ok_or_else(|| fission_data::error::Error::value("no [[function_build]] entries"))?;
+    let tools = tools_for(spec)?;
     let pins = Pins::load(&root)?;
     let other = pins.toolchain(capture::OTHER_TOOLCHAIN)?;
     let other = Docker {
@@ -505,20 +515,25 @@ fn run_build_scale_generation(args: BuildScaleGenerationArgs) -> Result<()> {
     scale::build_scale_generation(&root, &options, &mut |line| println!("{line}"))
 }
 
+/// The container of the toolchain that a build spec names.
+fn tools_for(spec: &fission_data::value::Value) -> Result<Docker> {
+    Ok(Docker {
+        image: spec.at("toolchain_image")?.as_str()?.to_owned(),
+        platform: spec.at("toolchain_platform")?.as_str()?.to_owned(),
+    })
+}
+
 fn run_compile_native(args: CompileNativeArgs) -> Result<()> {
     let root = repository(args.root);
     let inputs = resolve(&args.inputs);
     let plan = compile::plan(&root)?;
     if plan.builds.is_empty() {
-        println!("no [[function_build]] entries in catalog/sources.toml");
+        println!("no [[function_build]] entries in catalog/matrix.toml");
         return Ok(());
     }
-    let tools = Docker {
-        image: plan.image,
-        platform: plan.platform,
-    };
     for (spec, source) in &plan.builds {
         let id = compile::build_id(spec)?;
+        let tools = tools_for(spec)?;
         let compiled = compile::compile(spec, source, &inputs, &args.out.join(id), &tools)?;
         for object in &compiled.objects {
             println!("{}  {id}/{}", object.sha256, object.name);
@@ -542,18 +557,47 @@ fn run_build_native(
         .as_deref()
         .map_or_else(|| root.clone(), resolve);
     let plan = plan(&root)?;
-    let tools = Docker {
-        image: plan.image.clone(),
-        platform: plan.platform.clone(),
-    };
-    build(
-        &root,
-        &plan,
-        &resolve(&args.inputs),
-        &out_root,
-        &tools,
-        &mut |line| println!("{line}"),
-    )
+    let inputs = resolve(&args.inputs);
+    if plan.builds.is_empty() {
+        let tools = Docker {
+            image: String::new(),
+            platform: String::new(),
+        };
+        return build(&root, &plan, &inputs, &out_root, &tools, &mut |line| {
+            println!("{line}")
+        });
+    }
+    for (spec, source) in &plan.builds {
+        let single = compile::Plan {
+            builds: vec![(spec.clone(), source.clone())],
+        };
+        let tools = tools_for(spec)?;
+        build(&root, &single, &inputs, &out_root, &tools, &mut |line| {
+            println!("{line}")
+        })?;
+    }
+    Ok(())
+}
+
+fn run_plan(args: PlanArgs) -> Result<()> {
+    let matrix = matrix::load(&repository(args.root))?;
+    for cell in &matrix.cells {
+        println!(
+            "{} toolchain={} datasets={}",
+            cell.build_name(),
+            cell.toolchain,
+            cell.datasets.join(",")
+        );
+    }
+    for excluded in &matrix.excluded {
+        println!("excluded {}: {}", excluded.build, excluded.reason);
+    }
+    println!(
+        "{} builds, {} excluded",
+        matrix.cells.len(),
+        matrix.excluded.len()
+    );
+    Ok(())
 }
 
 fn run_pins(args: PinsArgs) -> Result<()> {
@@ -661,6 +705,7 @@ fn run_validate(args: ValidateArgs) -> ExitCode {
 fn main() -> ExitCode {
     match Cli::parse().command {
         Command::Validate(args) => run_validate(args),
+        Command::Plan(args) => exit(run_plan(args)),
         Command::FetchSources(args) => exit(run_fetch_sources(args)),
         Command::GenerateCatalog(args) => exit(run_generate_catalog(args)),
         Command::Semantics(args) => exit_status(run_semantics(args)),

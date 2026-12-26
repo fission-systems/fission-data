@@ -5,17 +5,27 @@
   "description": "The canonical file is TOML; this schema describes its data model.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schema_version", "dataset"],
+  "required": [
+    "schema_version",
+    "dataset"
+  ],
   "properties": {
-    "schema_version": { "const": 1 },
+    "schema_version": {
+      "const": 1
+    },
     "dataset": {
       "type": "array",
       "minItems": 1,
-      "items": { "$ref": "#/$defs/dataset" }
+      "items": {
+        "$ref": "#/$defs/dataset"
+      }
     }
   },
   "$defs": {
-    "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "dataset": {
       "type": "object",
       "additionalProperties": false,
@@ -52,47 +62,111 @@
           "type": "string",
           "pattern": "^functions/[a-z0-9._-]+/[^/]+/[^/]+/[^/]+$"
         },
-        "kind": { "enum": ["fission.function"] },
-        "library": { "type": "string", "minLength": 1 },
-        "library_version": { "type": "string", "minLength": 1 },
-        "platform": { "enum": ["linux-x86_64"] },
-        "compiler": { "type": "string", "minLength": 1 },
-        "compiler_version": { "type": "string", "minLength": 1 },
-        "optimization": { "enum": ["O0", "O1", "O2", "O3", "Os", "Oz"] },
+        "kind": {
+          "enum": [
+            "fission.function"
+          ]
+        },
+        "library": {
+          "type": "string",
+          "minLength": 1
+        },
+        "library_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "platform": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+-[a-z0-9_]+$"
+        },
+        "compiler": {
+          "type": "string",
+          "minLength": 1
+        },
+        "compiler_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "optimization": {
+          "enum": [
+            "O0",
+            "O1",
+            "O2",
+            "O3",
+            "Os",
+            "Oz"
+          ]
+        },
         "flags": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "minLength": 1 }
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         },
         "toolchain_image": {
           "type": "string",
           "pattern": ".*@sha256:[0-9a-f]{64}$"
         },
-        "provenance": { "type": "string", "minLength": 1 },
-        "license": { "type": "string", "minLength": 1 },
+        "provenance": {
+          "type": "string",
+          "minLength": 1
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1
+        },
         "jsonl_path": {
           "type": "string",
           "pattern": "^databases/functions/.+/functions\\.jsonl$"
         },
-        "jsonl_bytes": { "type": "integer", "minimum": 1 },
-        "jsonl_sha256": { "$ref": "#/$defs/sha256" },
-        "jsonl_records": { "type": "integer", "minimum": 1 },
+        "jsonl_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "jsonl_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "jsonl_records": {
+          "type": "integer",
+          "minimum": 1
+        },
         "stats_path": {
           "type": "string",
           "pattern": "^databases/functions/.+/functions\\.stats\\.json$"
         },
-        "stats_bytes": { "type": "integer", "minimum": 1 },
-        "stats_sha256": { "$ref": "#/$defs/sha256" },
+        "stats_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "stats_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
         "fpk_path": {
           "type": "string",
           "pattern": "^databases/functions/.+/functions\\.fpk$"
         },
-        "fpk_bytes": { "type": "integer", "minimum": 72 },
-        "fpk_sha256": { "$ref": "#/$defs/sha256" },
-        "fpk_payload_sha256": { "$ref": "#/$defs/sha256" },
-        "fpk_records": { "type": "integer", "minimum": 1 },
-        "fpk_kind": { "const": 20 },
-        "fpk_codec": { "const": 1 }
+        "fpk_bytes": {
+          "type": "integer",
+          "minimum": 72
+        },
+        "fpk_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "fpk_payload_sha256": {
+          "$ref": "#/$defs/sha256"
+        },
+        "fpk_records": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fpk_kind": {
+          "const": 20
+        },
+        "fpk_codec": {
+          "const": 1
+        }
       }
     }
   }

@@ -3,8 +3,10 @@
 
 use fission_data::kb::generation::build_generation;
 use fission_data::kb::zlib::{build_zlib, VARIANTS};
+use fission_data::matrix;
+use fission_data::value::Value;
 
-use crate::common::Repo;
+use crate::common::{repository_root, Repo};
 use crate::support::{assert_same_files, rejects, version_root, GENERATION_ID};
 
 const CATALOG: &str = "catalog/sources.toml";
@@ -37,6 +39,45 @@ fn build_entry(
          jsonl = \"{jsonl}\"\nfpk = \"{jsonl}.fpk\"\n\n",
         zero = "0".repeat(64),
     )
+}
+
+fn toml_value(value: &Value) -> String {
+    match value {
+        Value::Str(text) => format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\"")),
+        Value::Int(number) => number.to_string(),
+        Value::Bool(flag) => flag.to_string(),
+        Value::List(items) => {
+            let items: Vec<String> = items.iter().map(toml_value).collect();
+            format!("[{}]", items.join(", "))
+        }
+        Value::Dict(map) => {
+            let entries: Vec<String> = map
+                .iter()
+                .map(|(key, value)| format!("{key} = {}", toml_value(value)))
+                .collect();
+            format!("{{ {} }}", entries.join(", "))
+        }
+        other => panic!("unsupported value {}", other.repr()),
+    }
+}
+
+/// The zlib build entries of the matrix in the form of `catalog/sources.toml`.
+fn zlib_builds() -> String {
+    let matrix = matrix::load(&repository_root()).unwrap();
+    let mut out = String::new();
+    for (table, builds) in [
+        ("function_build", matrix.function_builds()),
+        ("type_build", matrix.type_builds()),
+    ] {
+        for build in builds {
+            out += &format!("[[{table}]]\n");
+            for (key, value) in build.as_map().unwrap() {
+                out += &format!("{key} = {}\n", toml_value(value));
+            }
+            out.push('\n');
+        }
+    }
+    out
 }
 
 /// Puts the inputs of a second library, and of other builds of zlib, before
@@ -84,6 +125,7 @@ fn add_other_libraries(repo: &Repo) {
                 source = \"dummylib-9.9.9\"\nlibrary = \"dummylib\"\n\
                 library_version = \"9.9.9\"\nfunction_datasets = []\ntype_datasets = []\n\
                 out_dir = \"databases/other/semantics\"\n\n";
+    entries += &zlib_builds();
     repo.replace(CATALOG, "[[source]]", &format!("{entries}[[source]]"));
 }
 
@@ -185,7 +227,12 @@ fn add_renamed_type_build(repo: &Repo, level: &str) {
         level,
         types,
     );
-    repo.replace(CATALOG, "[[source]]", &format!("{entry}[[source]]"));
+    let entries = if repo.read(CATALOG).contains(O2_FUNCTIONS) {
+        entry
+    } else {
+        format!("{entry}{}", zlib_builds())
+    };
+    repo.replace(CATALOG, "[[source]]", &format!("{entries}[[source]]"));
 }
 
 /// Prototypes are shared between the optimization levels of the slice. A zlib

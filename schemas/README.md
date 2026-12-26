@@ -5,6 +5,7 @@ The canonical catalog files are TOML:
 - [`catalog/provenance.toml`](../catalog/provenance.toml) — upstream source and provenance status per dataset family
 - [`catalog/licenses.toml`](../catalog/licenses.toml) — license records referenced by provenance
 - [`catalog/sources.toml`](../catalog/sources.toml) — pinned upstream inputs and build toolchains
+- [`catalog/matrix.toml`](../catalog/matrix.toml) — declared native builds, targets and exclusions (see [`docs/BUILD_MATRIX.md`](../docs/BUILD_MATRIX.md))
 - [`catalog/functions.toml`](../catalog/functions.toml) — generated FunctionDB dataset inventory
 - [`catalog/types.toml`](../catalog/types.toml) — generated TypeDB dataset inventory
 - `databases/functions/.../functions.jsonl` — FunctionDB records
@@ -34,6 +35,7 @@ with the schema subset implemented in `rust/fission-data`.
 | [`provenance.schema.json`](provenance.schema.json) | `catalog/provenance.toml` |
 | [`license.schema.json`](license.schema.json) | `catalog/licenses.toml` |
 | [`sources.schema.json`](sources.schema.json) | `catalog/sources.toml` |
+| [`matrix.schema.json`](matrix.schema.json) | `catalog/matrix.toml` |
 
 `schemas/` intentionally contains no runtime data. FreshBench evaluation data
 must not be added here; see [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).

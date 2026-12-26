@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/fission-systems/fission-data/schemas/matrix.schema.json",
+  "title": "fission-data build matrix (catalog/matrix.toml data model)",
+  "description": "Which library is built with which toolchain, for which target and at which optimization level. The canonical file is TOML; this schema describes its data model.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "target"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "target": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/target" }
+    },
+    "library": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/library" }
+    },
+    "exclude": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/exclusion" }
+    }
+  },
+  "$defs": {
+    "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$" },
+    "version": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$" },
+    "optimization": { "enum": ["O0", "O1", "O2", "O3", "Os", "Oz"] },
+    "argument": { "type": "string", "minLength": 1 },
+    "target": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "platform",
+        "container_platform",
+        "triples",
+        "architecture",
+        "os",
+        "abi",
+        "endianness",
+        "pointer_bits"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/name" },
+        "platform": { "type": "string", "pattern": "^[a-z0-9]+-[a-z0-9_]+$" },
+        "container_platform": { "enum": ["linux/amd64", "linux/arm64"] },
+        "triples": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/argument" }
+        },
+        "architecture": { "type": "string", "pattern": "^[a-z0-9_]+$" },
+        "os": { "type": "string", "pattern": "^[a-z0-9]+$" },
+        "abi": { "type": "string", "pattern": "^[a-z0-9]+$" },
+        "endianness": { "enum": ["little", "big"] },
+        "pointer_bits": { "enum": [32, 64] }
+      }
+    },
+    "library": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "language",
+        "source",
+        "datasets",
+        "toolchains",
+        "targets",
+        "optimizations",
+        "flags",
+        "make",
+        "archive"
+      ],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "version": { "$ref": "#/$defs/version" },
+        "language": { "enum": ["c", "c++", "rust", "go"] },
+        "source": { "$ref": "#/$defs/argument" },
+        "datasets": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["functions", "types"] }
+        },
+        "toolchains": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/argument" }
+        },
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/name" }
+        },
+        "optimizations": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/optimization" }
+        },
+        "flags": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/argument" }
+        },
+        "configure": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/argument" }
+        },
+        "make": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/argument" }
+        },
+        "archive": { "$ref": "#/$defs/argument" },
+        "unpack_exclude": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/argument" }
+        }
+      }
+    },
+    "exclusion": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["library", "reason"],
+      "properties": {
+        "library": { "$ref": "#/$defs/name" },
+        "version": { "$ref": "#/$defs/version" },
+        "toolchain": { "$ref": "#/$defs/argument" },
+        "target": { "$ref": "#/$defs/name" },
+        "optimization": { "$ref": "#/$defs/optimization" },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

@@ -30,7 +30,9 @@
     "layout_sha256"
   ],
   "properties": {
-    "schema_version": { "const": 1 },
+    "schema_version": {
+      "const": 1
+    },
     "dataset": {
       "type": "string",
       "pattern": "^types/[a-z0-9._-]+/[^/]+/[^/]+/[^/]+$"
@@ -42,51 +44,137 @@
     "library": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "version", "license"],
+      "required": [
+        "name",
+        "version",
+        "license"
+      ],
       "properties": {
-        "name": { "type": "string", "minLength": 1 },
-        "version": { "type": "string", "minLength": 1 },
-        "license": { "type": "string", "minLength": 1 }
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "target": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["architecture", "os", "abi", "endianness", "pointer_bits"],
+      "required": [
+        "architecture",
+        "os",
+        "abi",
+        "endianness",
+        "pointer_bits"
+      ],
       "properties": {
-        "architecture": { "enum": ["x86_64"] },
-        "os": { "enum": ["linux"] },
-        "abi": { "enum": ["sysv"] },
-        "endianness": { "enum": ["little", "big"] },
-        "pointer_bits": { "const": 64 }
+        "architecture": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "os": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+$"
+        },
+        "abi": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+$"
+        },
+        "endianness": {
+          "enum": [
+            "little",
+            "big"
+          ]
+        },
+        "pointer_bits": {
+          "enum": [
+            32,
+            64
+          ]
+        }
       }
     },
     "build": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["compiler", "compiler_version", "optimization", "flags"],
+      "required": [
+        "compiler",
+        "compiler_version",
+        "optimization",
+        "flags"
+      ],
       "properties": {
-        "compiler": { "type": "string", "minLength": 1 },
-        "compiler_version": { "type": "string", "minLength": 1 },
-        "optimization": { "enum": ["O0", "O1", "O2", "O3", "Os", "Oz"] },
+        "compiler": {
+          "type": "string",
+          "minLength": 1
+        },
+        "compiler_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "optimization": {
+          "enum": [
+            "O0",
+            "O1",
+            "O2",
+            "O3",
+            "Os",
+            "Oz"
+          ]
+        },
         "flags": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "minLength": 1 }
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },
-    "kind": { "enum": ["struct", "union", "enum", "typedef", "prototype"] },
-    "qualified_name": { "type": "string", "minLength": 1 },
+    "kind": {
+      "enum": [
+        "struct",
+        "union",
+        "enum",
+        "typedef",
+        "prototype"
+      ]
+    },
+    "qualified_name": {
+      "type": "string",
+      "minLength": 1
+    },
     "layout": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["size", "alignment", "alignment_source"],
+      "required": [
+        "size",
+        "alignment",
+        "alignment_source"
+      ],
       "properties": {
-        "size": { "type": "integer", "minimum": 0 },
-        "alignment": { "type": "integer", "minimum": 0 },
+        "size": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "alignment": {
+          "type": "integer",
+          "minimum": 0
+        },
         "alignment_source": {
-          "enum": ["dwarf", "inferred", "none"],
+          "enum": [
+            "dwarf",
+            "inferred",
+            "none"
+          ],
           "description": "dwarf when DW_AT_alignment was explicit, inferred when derived from members/types, none for prototypes."
         }
       }
@@ -96,15 +184,41 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "type", "canonical_type", "offset", "size"],
+        "required": [
+          "name",
+          "type",
+          "canonical_type",
+          "offset",
+          "size"
+        ],
         "properties": {
-          "name": { "type": "string" },
-          "type": { "type": "string", "minLength": 1 },
-          "canonical_type": { "type": "string", "minLength": 1 },
-          "offset": { "type": "integer", "minimum": 0 },
-          "size": { "type": "integer", "minimum": 0 },
-          "bit_size": { "type": "integer", "minimum": 1 },
-          "bit_offset": { "type": "integer", "minimum": 0 }
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "canonical_type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "bit_size": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "bit_offset": {
+            "type": "integer",
+            "minimum": 0
+          }
         }
       }
     },
@@ -113,31 +227,73 @@
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "value"],
+        "required": [
+          "name",
+          "value"
+        ],
         "properties": {
-          "name": { "type": "string", "minLength": 1 },
-          "value": { "type": "integer" }
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "type": "integer"
+          }
         }
       }
     },
-    "underlying_type": { "type": ["string", "null"] },
-    "underlying_type_canonical": { "type": ["string", "null"] },
-    "return_type": { "type": ["string", "null"] },
-    "return_type_canonical": { "type": ["string", "null"] },
+    "underlying_type": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "underlying_type_canonical": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "return_type": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "return_type_canonical": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "parameters": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["name", "type", "canonical_type"],
+        "required": [
+          "name",
+          "type",
+          "canonical_type"
+        ],
         "properties": {
-          "name": { "type": "string" },
-          "type": { "type": "string", "minLength": 1 },
-          "canonical_type": { "type": "string", "minLength": 1 }
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "canonical_type": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },
-    "variadic": { "type": "boolean" },
+    "variadic": {
+      "type": "boolean"
+    },
     "associated_function_ids": {
       "type": "array",
       "items": {
@@ -148,18 +304,36 @@
     "objects": {
       "type": "array",
       "minItems": 1,
-      "items": { "type": "string", "pattern": "^[A-Za-z0-9._+-]+\\.o$" }
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9._+-]+\\.o$"
+      }
     },
     "source": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["file", "line"],
+      "required": [
+        "file",
+        "line"
+      ],
       "properties": {
-        "file": { "type": "string", "minLength": 1 },
-        "line": { "type": "integer", "minimum": 1 }
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
-    "structural_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-    "layout_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+    "structural_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "layout_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
   }
 }

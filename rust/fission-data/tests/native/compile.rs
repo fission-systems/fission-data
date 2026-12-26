@@ -339,10 +339,7 @@ fn the_objects_are_exported_with_a_digest_manifest() {
                 Value::str("functions/pkg/1.0/linux-x86_64-gcc-13.3.0/O2")
             ),
             ("source_archive_sha256", Value::Str(sha256_hex(&data))),
-            (
-                "toolchain_image",
-                Value::str("example.invalid/gcc@sha256:0000")
-            ),
+            ("toolchain_image", Value::str(support::IMAGE)),
             ("toolchain_platform", Value::str("linux/amd64")),
             ("compiler", Value::str("gcc")),
             ("compiler_version", Value::str("13.3.0")),
@@ -421,12 +418,15 @@ fn the_work_directory_must_be_empty() {
 fn the_builds_of_the_catalog_are_planned_with_their_sources() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let plan = plan(&root).unwrap();
-    assert_eq!(
-        plan.image,
-        "docker.io/library/gcc:13.3.0@sha256:\
-         1d71f0f3450214bef38fe09e6f610fb6cca90cf97b43f4ce845bfc32a4168818"
-    );
-    assert_eq!(plan.platform, "linux/amd64");
+    let image = "docker.io/library/gcc:13.3.0@sha256:\
+                 1d71f0f3450214bef38fe09e6f610fb6cca90cf97b43f4ce845bfc32a4168818";
+    for (spec, _) in &plan.builds {
+        assert_eq!(spec.at("toolchain_image").unwrap().as_str().unwrap(), image);
+        assert_eq!(
+            spec.at("toolchain_platform").unwrap().as_str().unwrap(),
+            "linux/amd64"
+        );
+    }
     let planned: Vec<(&str, &str)> = plan
         .builds
         .iter()
@@ -456,4 +456,283 @@ fn a_build_id_that_leaves_the_output_directory_is_rejected() {
             "{id:?}: {error}"
         );
     }
+}
+
+/// [`support::spec`] with other values for some keys.
+fn spec_with(values: &[(&str, Value)]) -> Value {
+    let mut spec = support::spec();
+    for (key, value) in values {
+        spec.as_map_mut()
+            .unwrap()
+            .insert((*key).to_owned(), value.clone());
+    }
+    spec
+}
+
+fn compile_spec(
+    spec: &Value,
+    entries: &[Entry<'_>],
+    tools: &Fake,
+    work: &Path,
+) -> Result<Compiled> {
+    let data = support::archive(entries);
+    let inputs = support::inputs(&data);
+    compile(spec, &support::source(&data), inputs.path(), work, tools)
+}
+
+/// Why a build of the pinned archive of [`source_entries`] fails, and what
+/// ran until then.
+fn refusal(spec: &Value, tools: &Fake) -> (String, Vec<String>) {
+    let work = tempfile::tempdir().unwrap();
+    let error = compile_spec(spec, &source_entries(), tools, work.path()).unwrap_err();
+    (error.to_string(), tools.programs())
+}
+
+fn contents(compiled: &Compiled) -> Vec<(String, Vec<u8>)> {
+    compiled
+        .objects
+        .iter()
+        .map(|object| {
+            let data = fs::read(compiled.object_directory().join(&object.name)).unwrap();
+            assert_eq!(object.bytes, data.len() as u64, "{}", object.name);
+            assert_eq!(object.sha256, sha256_hex(&data), "{}", object.name);
+            (object.name.clone(), data)
+        })
+        .collect()
+}
+
+/// A library that is not at the top of the tree, with a name too long for a
+/// header, two members of one name and two names that differ only in case, as
+/// `musl` has them.
+#[test]
+fn the_objects_are_the_members_of_the_library_that_the_recipe_names() {
+    let mut tools = Fake::new(&[
+        ("free.o", b"one".to_vec()),
+        ("an_object_with_a_long_name.o", b"long".to_vec()),
+        ("free.o", b"second".to_vec()),
+        ("_Exit.o", b"upper".to_vec()),
+        ("_exit.o", b"lower".to_vec()),
+    ]);
+    tools.archive = "lib/libpkg.a".to_owned();
+    let spec = spec_with(&[
+        ("configure", support::list(&[])),
+        ("make", support::list(&["make", "lib/libpkg.a"])),
+        ("archive", Value::str("lib/libpkg.a")),
+    ]);
+    let work = tempfile::tempdir().unwrap();
+
+    let compiled = compile_spec(&spec, &source_entries(), &tools, work.path()).unwrap();
+
+    assert_eq!(
+        contents(&compiled),
+        [
+            ("_Exit.o", &b"upper"[..]),
+            ("_exit+2.o", b"lower"),
+            ("an_object_with_a_long_name.o", b"long"),
+            ("free+2.o", b"second"),
+            ("free.o", b"one"),
+        ]
+        .map(|(name, data)| (name.to_owned(), data.to_vec()))
+    );
+    assert_eq!(
+        compiled.object_path("free+2.o"),
+        "/tmp/functiondb-build/pkg-1.0/.fkb-objects/free+2.o"
+    );
+    assert_eq!(tools.programs(), ["tar", "gcc", "make", "ar"]);
+}
+
+#[test]
+fn an_ordinal_that_is_already_a_name_is_rejected() {
+    let tools = Fake::new(&[
+        ("free.o", b"1".to_vec()),
+        ("free+2.o", b"2".to_vec()),
+        ("free.o", b"3".to_vec()),
+    ]);
+    let (error, _) = refusal(&support::spec(), &tools);
+    assert_eq!(error, "libz.a: two members would be named 'free+2.o'");
+}
+
+#[test]
+fn a_member_name_of_the_library_stays_in_the_tree() {
+    let mut tools = two_objects();
+    tools.library = Some(support::library_of(&[(
+        "../../../outside_of_the_tree.o".to_owned(),
+        b"x".to_vec(),
+    )]));
+    tools.listing = Some("a.o\n".to_owned());
+    let (error, _) = refusal(&support::spec(), &tools);
+    assert_eq!(error, "unsafe object name '../../../outside_of_the_tree.o'");
+}
+
+#[test]
+fn ar_and_the_library_have_to_list_the_same_members() {
+    let mut tools = two_objects();
+    tools.listing = Some("a.o\n".to_owned());
+    let (error, _) = refusal(&support::spec(), &tools);
+    assert_eq!(error, "libz.a: ar lists other members than it holds");
+}
+
+#[test]
+fn a_file_that_is_not_a_static_library_is_rejected() {
+    for content in [&b"not a library"[..], b"!<thin>\n", b"!<arch>\nshort"] {
+        let mut tools = two_objects();
+        tools.library = Some(content.to_vec());
+        let (error, _) = refusal(&support::spec(), &tools);
+        assert!(error.starts_with("libz.a: "), "{error}");
+    }
+}
+
+/// The library is read on the host, where a link could lead anywhere.
+#[test]
+fn a_library_behind_a_symbolic_link_is_rejected() {
+    let mut tools = two_objects();
+    tools.archive = "real.a".to_owned();
+    tools.built_links = vec![("libz.a".to_owned(), "real.a".to_owned())];
+    let (error, _) = refusal(&support::spec(), &tools);
+    assert!(error.ends_with("libz.a: is a symbolic link"), "{error}");
+
+    let mut tools = two_objects();
+    tools.archive = "real/libz.a".to_owned();
+    tools.built_links = vec![("lib".to_owned(), "real".to_owned())];
+    let spec = spec_with(&[("archive", Value::str("lib/libz.a"))]);
+    let (error, _) = refusal(&spec, &tools);
+    assert!(error.ends_with("lib: is a symbolic link"), "{error}");
+}
+
+#[test]
+fn a_library_that_make_does_not_leave_is_rejected() {
+    let spec = spec_with(&[("archive", Value::str("liby.a"))]);
+    let (error, _) = refusal(&spec, &two_objects());
+    assert!(error.contains("liby.a"), "{error}");
+}
+
+#[test]
+fn a_build_runs_only_in_the_image_of_its_toolchain() {
+    for (key, value) in [
+        ("toolchain_image", "example.invalid/clang@sha256:0"),
+        ("toolchain_platform", "linux/arm64"),
+    ] {
+        let spec = spec_with(&[(key, Value::str(value))]);
+        let (error, programs) = refusal(&spec, &two_objects());
+        assert!(
+            error.starts_with("functions/pkg/1.0/linux-x86_64-gcc-13.3.0/O2: the toolchain runs "),
+            "{error}"
+        );
+        assert!(programs.is_empty(), "{programs:?}");
+    }
+}
+
+#[test]
+fn a_release_archive_toolchain_is_not_run_yet() {
+    let spec = spec_with(&[("archive_toolchain", Value::Bool(true))]);
+    let (error, programs) = refusal(&spec, &two_objects());
+    assert_eq!(
+        error,
+        "functions/pkg/1.0/linux-x86_64-gcc-13.3.0/O2: gcc-13.3.0 is a release archive, \
+         which this compile stage cannot run yet"
+    );
+    assert!(programs.is_empty());
+}
+
+#[test]
+fn the_recipe_decides_the_commands() {
+    let tools = two_objects();
+    let spec = spec_with(&[
+        ("language", Value::str("c++")),
+        ("configure", support::list(&[])),
+        (
+            "make",
+            support::list(&["make", "-C", "lib", "libz.a", "CFLAGS=-g -O3"]),
+        ),
+    ]);
+    let work = tempfile::tempdir().unwrap();
+    compile_spec(&spec, &source_entries(), &tools, work.path()).unwrap();
+
+    assert_eq!(tools.programs(), ["tar", "gcc", "make", "ar"]);
+    let make = tools.calls.borrow()[2].clone();
+    assert_eq!(
+        make.command,
+        ["make", "-C", "lib", "libz.a", "CFLAGS=-g -O3"]
+    );
+    assert_eq!(
+        make.env,
+        [
+            ("CC", "gcc"),
+            ("AR", "ar"),
+            ("RANLIB", "ranlib"),
+            ("CXX", "g++")
+        ]
+        .map(|(key, value)| (key.to_owned(), value.to_owned()))
+    );
+}
+
+fn with_tests_directory() -> Vec<Entry<'static>> {
+    let mut entries = source_entries();
+    entries.extend([
+        Entry::File("pkg-1.0/tests/bin/zstd", b""),
+        Entry::Symlink("pkg-1.0/tests/bin/unzstd", "zstd"),
+        Entry::HardLink("pkg-1.0/tests/bin/cat", "pkg-1.0/tests/bin/zstd"),
+        Entry::Symlink("pkg-1.0/latest", "tests"),
+    ]);
+    entries
+}
+
+#[test]
+fn links_below_an_excluded_path_are_not_unpacked() {
+    let spec = spec_with(&[("unpack_exclude", support::list(&["tests", "latest"]))]);
+    let tools = two_objects();
+    let work = tempfile::tempdir().unwrap();
+
+    compile_spec(&spec, &with_tests_directory(), &tools, work.path()).unwrap();
+
+    assert_eq!(
+        tools.calls.borrow()[0].command,
+        [
+            "tar",
+            "-xzpf",
+            "/inputs/source.tar.gz",
+            "--no-same-owner",
+            "-C",
+            "/tmp/functiondb-build",
+            "--anchored",
+            "--no-wildcards",
+            "--exclude=pkg-1.0/tests",
+            "--exclude=pkg-1.0/latest",
+        ]
+    );
+}
+
+#[test]
+fn an_exclusion_covers_whole_path_components_and_has_to_match() {
+    for (excluded, message) in [
+        (
+            vec!["test", "latest"],
+            "archive link not allowed: 'pkg-1.0/tests/bin/unzstd'",
+        ),
+        (vec!["tests"], "archive link not allowed: 'pkg-1.0/latest'"),
+        (
+            vec!["tests", "latest", "docs"],
+            "unpack_exclude 'docs' matches nothing in the archive",
+        ),
+    ] {
+        let spec = spec_with(&[("unpack_exclude", support::list(&excluded))]);
+        let tools = two_objects();
+        let work = tempfile::tempdir().unwrap();
+        let error = compile_spec(&spec, &with_tests_directory(), &tools, work.path()).unwrap_err();
+        assert_eq!(error.to_string(), message);
+        assert!(tools.programs().is_empty());
+    }
+}
+
+/// The unpacking tool is not the only guard against links.
+#[test]
+fn a_symbolic_link_in_the_unpacked_tree_is_rejected() {
+    let mut tools = two_objects();
+    tools.unpacked_links = vec![("escape".to_owned(), "/etc".to_owned())];
+    let (error, programs) = refusal(&support::spec(), &tools);
+    assert!(
+        error.ends_with("escape: unpacked a symbolic link"),
+        "{error}"
+    );
+    assert_eq!(programs, ["tar"]);
 }

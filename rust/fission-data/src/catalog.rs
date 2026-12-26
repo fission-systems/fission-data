@@ -348,7 +348,7 @@ pub fn generate(root: &Path, report: &mut dyn FnMut(String)) -> Result<()> {
             provenance.insert(id.clone(), record.clone());
         }
     }
-    let sources = load_toml(&root.join("catalog/sources.toml"))?;
+    let sources = crate::matrix::sources(root)?;
     for (table, directory, label) in [
         (Table::Functions, "functions", "FunctionDB"),
         (Table::Types, "types", "TypeDB"),

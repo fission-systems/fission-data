@@ -25,7 +25,9 @@
     "relocations"
   ],
   "properties": {
-    "schema_version": { "const": 1 },
+    "schema_version": {
+      "const": 1
+    },
     "dataset": {
       "type": "string",
       "pattern": "^functions/[a-z0-9._-]+/[^/]+/[^/]+/[^/]+$"
@@ -38,72 +40,186 @@
     "library": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "version", "license"],
+      "required": [
+        "name",
+        "version",
+        "license"
+      ],
       "properties": {
-        "name": { "type": "string", "minLength": 1 },
-        "version": { "type": "string", "minLength": 1 },
-        "license": { "type": "string", "minLength": 1 }
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1
+        }
       }
     },
     "target": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["architecture", "os", "abi", "endianness", "pointer_bits"],
+      "required": [
+        "architecture",
+        "os",
+        "abi",
+        "endianness",
+        "pointer_bits"
+      ],
       "properties": {
-        "architecture": { "enum": ["x86_64"] },
-        "os": { "enum": ["linux"] },
-        "abi": { "enum": ["sysv"] },
-        "endianness": { "enum": ["little", "big"] },
-        "pointer_bits": { "const": 64 }
+        "architecture": {
+          "type": "string",
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "os": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+$"
+        },
+        "abi": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+$"
+        },
+        "endianness": {
+          "enum": [
+            "little",
+            "big"
+          ]
+        },
+        "pointer_bits": {
+          "enum": [
+            32,
+            64
+          ]
+        }
       }
     },
     "build": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["compiler", "compiler_version", "optimization", "flags"],
+      "required": [
+        "compiler",
+        "compiler_version",
+        "optimization",
+        "flags"
+      ],
       "properties": {
-        "compiler": { "type": "string", "minLength": 1 },
-        "compiler_version": { "type": "string", "minLength": 1 },
-        "optimization": { "enum": ["O0", "O1", "O2", "O3", "Os", "Oz"] },
+        "compiler": {
+          "type": "string",
+          "minLength": 1
+        },
+        "compiler_version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "optimization": {
+          "enum": [
+            "O0",
+            "O1",
+            "O2",
+            "O3",
+            "Os",
+            "Oz"
+          ]
+        },
         "flags": {
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "minLength": 1 }
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
         }
       }
     },
-    "object": { "type": "string", "pattern": "^[A-Za-z0-9._+-]+\\.o$" },
-    "symbol": { "type": "string", "minLength": 1 },
-    "binding": { "enum": ["local", "global", "weak"] },
-    "address": { "type": "integer", "minimum": 0 },
-    "size": { "type": "integer", "minimum": 1 },
+    "object": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._+-]+\\.o$"
+    },
+    "symbol": {
+      "type": "string",
+      "minLength": 1
+    },
+    "binding": {
+      "enum": [
+        "local",
+        "global",
+        "weak"
+      ]
+    },
+    "address": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "size": {
+      "type": "integer",
+      "minimum": 1
+    },
     "source": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["file", "line"],
+      "required": [
+        "file",
+        "line"
+      ],
       "properties": {
-        "file": { "type": "string", "minLength": 1 },
-        "line": { "type": "integer", "minimum": 1 }
+        "file": {
+          "type": "string",
+          "minLength": 1
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 1
+        }
       }
     },
-    "code_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
-    "normalized_code_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "code_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "normalized_code_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
     "normalized_code_sample": {
       "type": "string",
       "pattern": "^[0-9a-f]{16}$",
       "description": "Eight bytes of the code outside every relocation, evenly spaced: byte floor((2i+1)*n/16) of the n such bytes for i in 0..7. Fewer than eight are followed by zeros. Lets a lookup skip most hashes."
     },
-    "relocation_count": { "type": "integer", "minimum": 0 },
+    "relocation_count": {
+      "type": "integer",
+      "minimum": 0
+    },
     "relocations": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
-        "required": ["offset", "type", "width"],
+        "required": [
+          "offset",
+          "type",
+          "width"
+        ],
         "properties": {
-          "offset": { "type": "integer", "minimum": 0 },
-          "type": { "type": "integer", "minimum": 0 },
-          "width": { "enum": [1, 2, 4, 8] }
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "type": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "width": {
+            "enum": [
+              1,
+              2,
+              4,
+              8
+            ]
+          }
         }
       }
     }

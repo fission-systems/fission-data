@@ -6,6 +6,11 @@ Phase 0 core contracts and the Phase 1 zlib slices are in this repository
 packaging and the `fkb-*` release (Phases 5–6) are not implemented. See
 [`STATUS.md`](STATUS.md) for the status of each area.
 
+Two later changes matter for the runtime and release parts of this document:
+FKB has a single-file runtime image, [FPK3](FPK3_SPEC.md), to be shipped per
+target ([ADR 0002](adr/0002-fpk3-distribution.md)), and Fission removed its
+resource installer and its FID engine.
+
 This document combines the earlier nine-database integration design with the
 multi-language Knowledge Base proposal. It defines the target architecture for
 Fission Knowledge Base (FKB): one versioned knowledge product with nine
@@ -88,6 +93,9 @@ can use for those goals, but no claim here implies a decompiler output feature.
 The target layout follows the multi-language proposal. Existing trees are
 migrated incrementally; compatibility is defined in the migration mapping
 below and no empty placeholder directories are committed.
+[ADR 0004](adr/0004-rust-only-tooling.md), accepted later, puts the tooling
+that this layout lists under `tools/` and `packaging/` into
+`rust/fission-data` and `cargo xtask`.
 
 ```text
 fission-data/
@@ -132,7 +140,8 @@ Mapping from the current layout during migration:
 
 The runtime archive keeps the legacy-compatible `signatures/<domain>/...` tree
 and `SHA256SUMS.<domain>` names (section 8). Moving authoring paths is not a
-runtime consumer change.
+runtime consumer change. [ADR 0005](adr/0005-release-contract.md) (proposed)
+replaces that tree with one FPK3 image for FKB releases.
 
 ### Repository scope boundary with FreshBench
 
@@ -209,9 +218,13 @@ Generation/ownership rules (must be a DAG at the release gate):
 - PatternDB references evidence, fixtures and positive/negative entities; its
   matches may target FunctionDB/SymbolDB/TypeDB/LibraryDB entities and
   CompilerDB `compiler` descriptors but never create a canonical identity.
-  Toolchain-detection patterns target a compiler descriptor (family and
-  version line), never a CompilerDB `build`: a detection nominates which
-  toolchain produced an unknown binary, not which pinned build did.
+  Toolchain-detection patterns target one compiler descriptor per family,
+  which names no version, and never a CompilerDB `build`: a detection nominates
+  which toolchain produced an unknown binary, not which pinned build did.
+  Library-detection patterns likewise target one LibraryDB package per library,
+  with the fixed version `any`. A version, when the binary states one, is read
+  from the binary and belongs to the answer, not to an identity
+  ([`DETECTION_RULES.md`](DETECTION_RULES.md)).
 - RuntimeDB references FunctionDB implementations, CompilerDB builds,
   LibraryDB variants and fixtures; it does not reference SemanticDB claims as
   proof of an observation (evidence links go through ProvenanceDB).
@@ -502,6 +515,10 @@ semantic accuracy:
   deterministic function with these precedence rules:
   - `origin`: minimum of valid source/license evidence (`source_verified` >
     `identified` > `unknown`); missing license/source evidence is `unknown`.
+    Only evidence of the upstream source (`source`, `source-archive`) gives
+    `source_verified`: a license or a toolchain does not say which source a
+    claim came from, and `binary` evidence keeps a claim at `identified`
+    whatever else it refers to.
   - `derivation`: record contribution class; a mixed record stores the set in
     payload metadata and uses the least-trusted class for record-level summary
     (`ai_assisted` < `manual`/`measured`/`deterministic_generated`). Derivation
@@ -1041,10 +1058,9 @@ Collection rules:
    in catalog metadata. Full texts of every used license remain in the release
    `NOTICE`, which is always the runtime archive's license-bearing member; the
    metadata archive additionally carries SPDX metadata, per-artifact license
-   mapping and provenance. The Fission installer prerequisite in section 8
-   extends the accepted top-level members with the generation manifest, but
-   does not make `NOTICE` optional or move license texts out of the runtime
-   archive.
+   mapping and provenance. The installer that section 8 requires accepts the
+   generation manifest as a further top-level member, but does not make
+   `NOTICE` optional or move license texts out of the runtime archive.
 3. **Toolchain vs output.** Compiler/container licenses govern the build tools,
    not automatically the generated knowledge; this is recorded as build
    provenance, not as a license for derived data. Derived data licensing is
@@ -1061,6 +1077,9 @@ Collection rules:
 5. **Archive separation.** The runtime archive contains only FPK tables, a
    minimal manifest/notices and checksums. JSONL, stats, schemas, catalogs,
    reports, review records and evidence stay in the metadata archive.
+   [ADR 0005](adr/0005-release-contract.md) (proposed) narrows the runtime
+   tables to the FPK3 image and moves the FPK2 tables to the metadata archive,
+   next to the JSONL that their reader needs.
 6. **Preserve legacy releases.** `fid-1`, `functiondb-1` and their artifacts are
    never overwritten or deleted. Compatibility metadata declares what the
    integrated release provides for them.
@@ -1097,6 +1116,13 @@ Two container formats are distinguished:
   point lookup. Adding a lookup key means a new named index in the registry and
   FPK2 table, not a new kind per key or an overloaded FPK1 key.
 
+A third format was added after this section was written. **FPK3** is a
+single-file, read-only runtime image of one whole generation
+([`FPK3_SPEC.md`](FPK3_SPEC.md)); a release ships it alongside the JSONL and
+FPK2 artifacts, one per target ([ADR 0002](adr/0002-fpk3-distribution.md)). It
+has its own segment types and domain codes and does not use the kind numbers
+below.
+
 The kind registry is the single source of truth at `schemas/fpk-kinds.toml`
 (validated against this table and Fission's full kind audit). Kind identifies
 the domain, not the container version; each registry entry lists allowed
@@ -1107,7 +1133,7 @@ container formats and named indexes:
 | 20 | FunctionDB | existing | symbol | `primary`, `code_sha256`, `normalized_code_sha256`, `size`, `symbol`, `build_ref`, `instance_ref` | FPK1 v1 tables stay valid; v2 uses FPK2 |
 | 21 | TypeDB | existing | `type_id` | `primary` (structural `typedef`/`typeinst`), `typelayout` by type/build, `name`, `symbol` | structural and layout records separated |
 | 22 | SemanticDB | existing | semantic record/fact keys | `entity`, `fact`, `predicate`, trust scope | fact-level trust filtering |
-| 23 | SymbolDB | proposed | n/a | `primary`, `mangled`, `definition`, `instance`, scope | assign after Fission kind audit |
+| 23 | SymbolDB | proposed | n/a | `primary`, `mangled`, `definition`, `instance`, scope | reserved for FKB ([audit](FPK_KINDS.md)) |
 | 24 | LibraryDB | proposed | n/a | `primary`, `name_version`, `component` | |
 | 25 | CompilerDB | proposed | n/a | `primary`, `compiler`, `build`, `library` | |
 | 26 | ProvenanceDB | proposed | n/a | `evidence`, `attestation`, `claim_target` | runtime archive carries trust material needed by consumers |
@@ -1115,9 +1141,10 @@ container formats and named indexes:
 | 28 | PatternDB | proposed | n/a | `primary`, `kind`, `target` | candidate retrieval only |
 | 29 | Compatibility aliases | proposed | n/a | `legacy_id` -> v2 entity (dataset-scoped) | separate table, not embedded in manifest |
 
-Kinds 23–29 are provisional until the Fission repository-wide kind namespace
-audit is completed and recorded; the audit result is frozen in the registry
-before any table ships. Kind numbers are never reused or reassigned. The
+The Fission repository-wide kind namespace audit is recorded in
+[`FPK_KINDS.md`](FPK_KINDS.md): kinds 23–29 are unused outside FKB and reserved
+for it. The registry still marks them `proposed`, which has to change before
+any table ships. Kind numbers are never reused or reassigned. The
 registry records kind, domain, allowed container format versions, schema
 version, named indexes with key type/order/encoding, supported compression,
 whether the table is required in the runtime archive and the consumer minimum
@@ -1157,34 +1184,38 @@ contents). No domain is installed later from a separate URL; all nine belong to
 one generation. Logical pack files may be split within one archive, but the
 installer never mixes versions.
 
+[ADR 0005](adr/0005-release-contract.md) (proposed) replaces the layout above
+with one FPK3 image, `signatures/generation.fpk3`, next to `fission-kb.json`,
+`NOTICE` and `SHA256SUMS`.
+
 ### Installer and reader prerequisites for FKB 1.0.0
 
-The current Fission installer accepts only `signatures/*`, `SHA256SUMS.*` and
-`NOTICE` and the current release flow uses gzip tar archives. Therefore the
-existing installer cannot install a generation containing `fission-kb.json` or
-a `tar.zst` archive, and existing Fission readers for kinds 20/21/22 are not
-guaranteed to parse envelope v2 rows or FPK2. These are blocking prerequisites
-for FKB 1.0.0, not optional follow-ups:
+Fission has no resource installer to extend: its main branch removed
+`resources.lock`, the install scripts and the FID engine (Fission ADR 0040,
+2026-12-24). The installer of releases `v0.7.0` to `v1.2.0` accepts only
+`signatures/*`, `SHA256SUMS.*` and `NOTICE` in gzip tar archives, and those
+releases read neither native datasets nor FKB. The following are therefore
+blocking prerequisites for FKB 1.0.0, not optional follow-ups; who implements
+installation is proposed in [ADR 0005](adr/0005-release-contract.md):
 
-- Fission's installer must accept `tar.zst` runtime archives (or both
-  compression formats with codec selected from the pinned artifact), accept
-  and verify the top-level `fission-kb.json` generation manifest, support the
+- An installer must accept `tar.zst` runtime archives (or both compression
+  formats with the codec selected from the pinned artifact), accept and verify
+  the top-level `fission-kb.json` generation manifest, support the
   manifest/schema/kind/index registry checks, install into an immutable
   generation directory and activate it atomically with rollback and idempotent
-  reinstall. Windows installer specifics: `install-resources.ps1` must not
-  depend on a system `tar.exe` that lacks zstd support; the installer/Rust CLI
-  decodes zstd natively (or bundles the codec). If a platform still requires a
-  gzip variant, the release may publish `fission-kb-X.Y.Z-runtime.tar.gz` as
-  another compression variant of the same internal manifest/content under the
-  single version, listed with its own digest in the distribution manifest;
-  variants are not separate generations and the installer verifies the same
-  internal manifest.
+  reinstall. It decodes zstd itself (or bundles the codec) and never depends on
+  a system `tar.exe` with zstd support. If a platform still requires a gzip
+  variant, the release may publish `fission-kb-X.Y.Z-runtime.tar.gz` as another
+  compression variant of the same internal manifest/content under the single
+  version, listed with its own digest in the distribution manifest; variants
+  are not separate generations and the installer verifies the same internal
+  manifest.
 - The Fission pinned consumer must read FPK2 and envelope v2 for all domain
   kinds while retaining v1/FPK1 readers, or a release must include a separately
   tested legacy projection. No implicit v1-reader compatibility is claimed from
-  reusing a kind number. Old Fission without these changes continues to use
-  `fid-1` and `functiondb-1` and must reject or ignore `fkb-1.0.0` cleanly
-  rather than partially loading it.
+  reusing a kind number. Old Fission without these changes keeps using `fid-1`
+  and must reject or ignore `fkb-1.0.0` cleanly rather than partially loading
+  it.
 - The concrete Fission commit implementing these capabilities is pinned as the
   manifest's `consumer_baseline` (full SHA) and tested before the tag; the
   compatibility matrix separately proves old Fission + old releases keep
@@ -1219,6 +1250,9 @@ Required consumer operations, defined semantically and validated by E2E tests:
    domains/packs and `unavailable_domain`/`unavailable_pack` diagnostics for
    references into disabled tables. The full manifest is never rewritten for
    ablation and consumers never fall back to another resource for masked data.
+   A single FPK3 image has no tables that could be left out; [ADR
+   0005](adr/0005-release-contract.md) (proposed) applies the mask in the
+   resolver instead.
 2. **Lookup and identification.** Query FunctionDB by code hashes
    (raw and relocation-normalized), size, symbol and build; return
    implementation IDs, definition/instance refs, confidence/ambiguity and
@@ -1252,8 +1286,10 @@ Required consumer operations, defined semantically and validated by E2E tests:
    `mismatch`/`missing`/`invalid`), per-domain presence/schema/record counts,
    FPK container version, pack versions, trust counts and, for ablation,
    mask digest/unavailable lookups. The installer/CLI remains able to read
-   legacy `fid-1` and `functiondb-1` resources through the compatibility
-   layer.
+   `functiondb-1` resources through the compatibility layer. It cannot read
+   `fid-1`: Fission has removed its FID engine (section 10). [ADR
+   0005](adr/0005-release-contract.md) (proposed) records what that means for
+   gate 10.
 
 Installation semantics:
 
@@ -1261,17 +1297,18 @@ Installation semantics:
   `knowledge/releases/fkb-X.Y.Z/`) with an atomic activation pointer
   (`current` symlink where supported, or `current.json`/atomic rename on
   Windows).
-- Install sequence: download → outer archive SHA-256 → path traversal/symlink
-  safety → manifest parse → every artifact digest → schema/pack compatibility →
-  reference-integrity quick check → staging → smoke query → atomic activation.
-  Failure leaves the previous generation untouched. Reinstall of the same pin is
-  a no-op. Rollback reactivates the previous immutable generation.
-- `resources.lock` pins one KB generation (tag, archive SHA-256, URL) while
-  retaining old entries where needed for old binaries. The installer keeps
-  double verification: outer archive hash and internal artifact/pack checksums.
-  The Fission installer allowlist and extraction support are extended as a
-  prerequisite for FKB 1.0.0 to accept top-level `fission-kb.json` and `tar.zst`
-  archives (section 8); the legacy allowlist stays valid for old archives.
+- Install sequence: take a local archive (Fission's binary has no network
+  client, so the user downloads it) → outer archive SHA-256 → path
+  traversal/symlink safety → manifest parse → every artifact digest →
+  schema/pack compatibility → reference-integrity quick check → staging → smoke
+  query → atomic activation. Failure leaves the previous generation untouched.
+  Reinstall of the same pin is a no-op. Rollback reactivates the previous
+  immutable generation.
+- The consumer pins one KB generation per target (tag, archive SHA-256, URL);
+  where the pin lives is proposed in [ADR
+  0005](adr/0005-release-contract.md). The installer keeps double verification:
+  outer archive hash and internal artifact/pack checksums. It accepts the
+  top-level `fission-kb.json` and `tar.zst` archives (section 8).
 
 ### Query performance contract
 
@@ -1291,6 +1328,11 @@ large synthetic row counts in addition to the small 1.0.0 corpus:
 | Index storage budget | each FPK2 named index and total index bytes versus the compressed FPK2 row payload (compat table reported separately) | each named index ≤ 40% of compressed row payload; total indexes ≤ 100% of compressed row payload for multi-key FunctionDB and ≤ 60% for other domains; indexes use delta-coded row offsets and canonical compression; exceeding requires an explicit manifest budget update and per-domain justification, not a blanket 25% cap across all indexes |
 | Concurrent lookups | 8 concurrent readers on the standard query mix | no errors/deadlocks; aggregate throughput at least linear within 2× single-reader rate on the reference runner and memory remains bounded |
 | Semantic trust filter | filtered query with blocked facts present | within the warm semantic budget; must not scan all fact rows for a point entity when an entity index exists |
+
+The table was written for FPK2 tables. [ADR
+0005](adr/0005-release-contract.md) (proposed) binds the budgets to the FPK3
+image opened with a pinned root and splits the cold open into an install-time
+verification and a pinned open. The numbers stay.
 
 Budgets are evaluated as release gates and reported as artifacts; a lower
 budget requires a manifest-approved baseline update, not only a benchmark note.
@@ -1313,9 +1355,16 @@ manifest-bound ablation masks against the full manifest verification path.
 ## 10. Legacy FID migration
 
 Context: the Ghidra-derived FID corpus was removed from this repository's main
-branch; `fid-1` remains published and Fission currently pins it in
-`resources.lock`. The FKB target is a native, reproducible knowledge product
-that removes the default FID dependency without breaking existing installations.
+branch; `fid-1` remains published, and Fission `v0.7.0` to `v1.2.0` pin it in
+their `resources.lock`. The FKB target is a native, reproducible knowledge
+product that removes the default FID dependency without breaking existing
+installations.
+
+Since this section was written, Fission's main branch has removed the FID
+reader, the matcher and the installer (Fission ADR 0040). The parts of
+principles 2, 3 and 5 below that need them in new builds no longer apply. What
+remains is that `fid-1` stays published and unchanged and that released
+versions keep working.
 
 Migration principles:
 
@@ -1512,6 +1561,11 @@ fission-kb-X.Y.Z.spdx.json
 fission-kb-X.Y.Z.intoto.jsonl       # detached build provenance attestation
 ```
 
+[ADR 0002](adr/0002-fpk3-distribution.md), accepted after this list was written,
+ships one generation, image and runtime archive per target. [ADR
+0005](adr/0005-release-contract.md) (proposed) puts the target into the archive
+names.
+
 Compression variants (`.tar.zst` and, where needed for a platform, `.tar.gz`)
 contain the same internal manifest and files and are listed as variants of one
 generation in the distribution manifest; they are not separate versions.
@@ -1560,10 +1614,11 @@ domain artifacts
   cycle. Build provenance is attached at the strongest level the hosted build
   supports; it never substitutes for the reproducibility gate.
 
-Installers fetch the pinned archive digest from `resources.lock` (or release
-discovery), verify the archive against the distribution manifest/attestation,
-then verify the internal manifest and all internal artifacts and the compat
-table. No object hashes a file that contains it, directly or transitively.
+Installers take the expected archive digest from the consumer's pin or from
+release discovery, verify the archive against the distribution
+manifest/attestation, then verify the internal manifest and all internal
+artifacts and the compat table. No object hashes a file that contains it,
+directly or transitively.
 The internal `SHA256SUMS` files cover their domain tables and compat table and
 never themselves, sibling checksum files, `fission-kb.json` or the outer
 archive.
@@ -1696,6 +1751,11 @@ schema presence or table existence.
     release identifies exact KB inputs and supports manifest-bound ablation
     masks with explicit unavailable-dependency semantics.
 
+[ADR 0005](adr/0005-release-contract.md) (proposed) says which targets these
+gates bind, records new Fission with `fid-1` (gate 10) as not applicable and
+redefines the cold-open measurement behind gate 8. Until it is accepted the
+gates read as written.
+
 ---
 
 ## 14. Phased implementation plan and test strategy
@@ -1815,7 +1875,8 @@ backbone and current C data migration before adding language depth.
   path independent of system tar.exe, generation manifest, generation install/
   activation/rollback, FPK2 and envelope v2 readers for all kinds) and query
   performance budgets on the pinned reference runner. Keep the FID
-  compatibility/migration matrix and old FID reader path optional.
+  compatibility/migration matrix. (Fission has since removed its FID reader;
+  see section 10.)
 - Compose internal generation manifest and external distribution manifest with
   one-way digest references and no self-referential hashes; the distribution
   manifest contains no `SHA256SUMS`/attestation digests. Verify manifest-bound

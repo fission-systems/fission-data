@@ -1,5 +1,6 @@
-# FPK kind registry for FKB v2 (Phase 0). Kind numbers are provisional for
-# 23..29 until the Fission-wide FPK kind namespace audit is recorded.
+# FPK kind registry for FKB v2 (Phase 0). The Fission-wide kind namespace audit
+# is recorded in docs/FPK_KINDS.md: kinds 23..29 are unused outside FKB and
+# reserved for it. Their status is still "proposed".
 schema_version = 1
 registry_version = "1.0.0"
 

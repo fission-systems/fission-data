@@ -1,0 +1,22 @@
+{
+  "schema": "fission-kb/distribution-manifest/1",
+  "version": "1.0.0",
+  "tag": "fkb-1.0.0",
+  "targets": {
+    "linux-x86_64": {
+      "runtime": {
+        "name": "fission-kb-1.0.0-linux-x86_64-runtime.tar.zst",
+        "bytes": 4096,
+        "sha256": "5555555555555555555555555555555555555555555555555555555555555555"
+      },
+      "metadata": {
+        "name": "fission-kb-1.0.0-linux-x86_64-metadata.tar.zst",
+        "bytes": 8192,
+        "sha256": "6666666666666666666666666666666666666666666666666666666666666666"
+      },
+      "manifest_sha256": "2771a01387a91fca1fc29c682d6070d2545fdac4966ad6de023fd7ad9483954e",
+      "root_sha256": "41affbc44f63eda5bee6c1e1dae4be65f4f0f1dba2f2e02b0ec76be57e22097b"
+    }
+  },
+  "knowledge_breaking_changes": []
+}

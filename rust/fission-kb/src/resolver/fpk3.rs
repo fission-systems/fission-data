@@ -632,12 +632,17 @@ impl Fpk3Backend {
     }
 
     pub(super) fn toolchain_patterns(&self) -> Result<Vec<Candidate>> {
+        self.patterns_of_kind("toolchain-metadata")
+    }
+
+    /// The pattern rules with this `pattern_kind`.
+    pub(super) fn patterns_of_kind(&self, pattern_kind: &str) -> Result<Vec<Candidate>> {
         let mut patterns = Vec::new();
         for index in self.entities_of_kind("pattern", "rule")? {
             let kind = self
                 .payload_as::<Kind>(index)?
                 .and_then(|kind| kind.pattern_kind);
-            if kind.as_deref() == Some("toolchain-metadata") {
+            if kind.as_deref() == Some(pattern_kind) {
                 patterns.push(index);
             }
         }

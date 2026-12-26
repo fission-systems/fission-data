@@ -19,11 +19,20 @@ produced by `fission-data`:
   PatternDB metadata-tier toolchain rules against a binary section
   (`detect_toolchain`), LibraryDB/SymbolDB membership of a symbol
   (`library_membership`) and RuntimeDB observations (`runtime_observations`);
+- toolchain and library detection from facts the caller has read from a binary
+  (`src/detection.rs`, `detect_binary`,
+  [`docs/DETECTION_RULES.md`](../../docs/DETECTION_RULES.md)): a rule file
+  format, a matcher that bounds untrusted input, and candidates with their
+  evidence from PatternDB `binary-detection` records. No rules or records are
+  committed yet;
 - Target Context validation/matching and fail-closed trust
-  projection/policy resolution with shared Python/Rust golden vectors
+  projection/policy resolution with golden vectors
   (`src/target.rs`, `src/trust.rs`, `tests/golden/fkb_trust_vectors.json`);
 - absolute FPK2 parser resource limits (`ResourceLimits`) for file size,
   record count, section count, uncompressed section bytes and index entries.
+- release manifests (`src/release.rs`): strict types for `fission-kb.json`
+  and the distribution manifest, their canonical `manifest_sha256`, and the
+  image entry with its root digest.
 
 FPK3 runtime images (`docs/FPK3_SPEC.md`, FKB-PERF-04) live in `src/fpk3/`:
 
@@ -56,6 +65,28 @@ FPK3 runtime images (`docs/FPK3_SPEC.md`, FKB-PERF-04) live in `src/fpk3/`:
   compares every query with the generation backend
   (`docs/FKB_PERF_05_READER.md`, `docs/FKB_PERF_06_QUERIES.md`,
   `docs/FKB_PERF_07_LAYOUT.md`, `docs/FKB_PERF_07_TYPES.md`).
+
+## Release manifests
+
+`src/release.rs` holds the two manifests of a knowledge base release
+(ADR 0005, `docs/KNOWLEDGE_BASE_DESIGN.md` section 12):
+
+| File | Where | What it digests |
+|---|---|---|
+| `fission-kb.json` | in each runtime archive | every other member: the image, `NOTICE` and `SHA256SUMS` |
+| `fission-kb-X.Y.Z-distribution.json` | beside the archives | the archives, and each release manifest and image root |
+
+Digests go one way, so neither file holds a digest of itself, of a file that
+contains it or of one computed later. Parsing is strict: no duplicate keys or
+floating-point numbers, a known schema, exactly the fields of that schema and
+checked values. A new field needs a new schema version. `manifest_sha256` is
+the SHA-256 of the canonical form ([`docs/CANONICALIZATION.md`](../../docs/CANONICALIZATION.md)),
+so it does not depend on formatting.
+
+The JSON Schemas are `schemas/release-manifest.schema.json` and
+`schemas/distribution-manifest.schema.json`. A domain's `record_count` is the
+number of its entities in the image; for `provenance`, which the image only
+refers to, it is the number of its records in the generation.
 
 ## Names-only images
 
@@ -97,9 +128,9 @@ only for x86-64 C programs on Linux ignore the rest of a Linux image.
   repository publishes no such image.
 
 The crate has no Fission analysis or decompiler code.
-Integration tests consume the committed Python-produced FPK2 tables, canonical
-golden vectors and generation artifacts under the repository root to validate
-cross-language compatibility.
+Integration tests consume the committed FPK2 tables and generation artifacts,
+which `cargo xtask` builds with `rust/fission-data`, and the golden vectors
+under the repository root, so that the builder and the reader stay compatible.
 
 ```sh
 cargo fmt --check

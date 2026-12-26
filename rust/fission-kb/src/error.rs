@@ -17,6 +17,7 @@ pub enum Error {
     Alias(String),
     Target(String),
     Trust(String),
+    Detection(String),
 }
 
 impl fmt::Display for Error {
@@ -31,6 +32,7 @@ impl fmt::Display for Error {
             Self::Alias(message) => write!(f, "alias error: {message}"),
             Self::Target(message) => write!(f, "target context error: {message}"),
             Self::Trust(message) => write!(f, "trust error: {message}"),
+            Self::Detection(message) => write!(f, "detection error: {message}"),
         }
     }
 }

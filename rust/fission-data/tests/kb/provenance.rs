@@ -6,8 +6,8 @@ use fission_data::error::Result;
 use fission_data::kb::authority::AuthorityRegistry;
 use fission_data::kb::common::jcs_sha256;
 use fission_data::kb::provenance::{
-    make_attestation, make_evidence, verify_attestations, verify_evidence, Approval, Verification,
-    VerifiedAttestationSet,
+    derive_origin, make_attestation, make_evidence, verify_attestations, verify_evidence, Approval,
+    Verification, VerifiedAttestationSet,
 };
 use fission_data::value::Value;
 
@@ -311,4 +311,53 @@ fn an_empty_registry_grants_nothing() {
         ..Against::default()
     };
     assert!(verify_against(&[attestation("review")], empty).is_err());
+}
+
+/// The origin of a record whose evidence is of these kinds.
+fn origin_of(kinds: &[&str]) -> &'static str {
+    let evidence: Vec<Value> = kinds
+        .iter()
+        .map(|kind| make_evidence(kind, &value("{}")).unwrap())
+        .collect();
+    let refs = evidence.iter().map(|record| Value::Str(id(record)));
+    let record = Value::table([("evidence_refs", Value::List(refs.collect()))]);
+    derive_origin(&record, &evidence).unwrap()
+}
+
+#[test]
+fn a_license_or_a_toolchain_does_not_verify_the_source() {
+    for kinds in [
+        &["license"][..],
+        &["toolchain"],
+        &["license", "toolchain"],
+        &["binary", "license"],
+        &["binary", "toolchain"],
+        &["binary", "license", "toolchain"],
+    ] {
+        assert_eq!(origin_of(kinds), "identified", "{kinds:?}");
+    }
+}
+
+#[test]
+fn source_evidence_verifies_the_source() {
+    for kinds in [
+        &["source"][..],
+        &["source-archive"],
+        &["source-archive", "toolchain", "license"],
+    ] {
+        assert_eq!(origin_of(kinds), "source_verified", "{kinds:?}");
+    }
+    assert_eq!(origin_of(&[]), "unknown");
+}
+
+#[test]
+fn a_claim_read_from_a_binary_stays_identified() {
+    // Citing the source of the library does not show that the binary was built
+    // from it.
+    for kinds in [
+        &["binary", "source"][..],
+        &["binary", "source-archive", "toolchain", "license"],
+    ] {
+        assert_eq!(origin_of(kinds), "identified", "{kinds:?}");
+    }
 }

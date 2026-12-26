@@ -2,6 +2,7 @@
 
 mod byte_identification;
 pub mod canonical;
+pub mod detection;
 pub mod error;
 pub mod fpk2;
 pub mod fpk3;
@@ -11,6 +12,7 @@ pub mod identity;
 #[cfg(feature = "writer")]
 pub mod names;
 pub mod provenance;
+pub mod release;
 pub mod resolver;
 #[doc(hidden)]
 pub mod synthetic;

@@ -3,15 +3,23 @@
 use std::collections::BTreeSet;
 use std::fs;
 
-use fission_data::kb::common::{jcs_sha256, sha256_hex};
+use fission_data::json::indented;
+use fission_data::kb::common::{canonical_json, jcs_sha256, sha256_hex};
+use fission_data::kb::extractors::extractors_for_kind;
+use fission_data::kb::fpk2::{pack_fpk2, MIN_BLOCK_TARGET};
 use fission_data::kb::generation::{
-    resolve_legacy_alias, shared_content_sha256, write_generation, Generation, Shard, ShardInputs,
-    ValidatedShard,
+    build_generation, resolve_legacy_alias, shared_content_sha256, write_generation, Generation,
+    Shard, ShardInputs, ValidatedShard, Validators,
 };
+use fission_data::kb::registry::{index_row, validate_fpk2_semantics};
+use fission_data::kb::zlib::{alias_row, dataset_id, COMPATIBILITY_KIND};
 use fission_data::value::Value;
+use fission_kb::fpk2::ResourceLimits;
 
+use crate::common::copy_tree;
 use crate::support::{
-    committed, member, member_mut, rows, set, text, value, version_root, GENERATION_ID,
+    committed, member, member_mut, rejects, repository_root, rows, set, text, value, version_root,
+    GENERATION_ID,
 };
 
 fn manifest() -> Value {
@@ -421,4 +429,74 @@ fn a_legacy_id_resolves_only_with_its_dataset() {
         count(&manifest, "legacy_ids_common_all_shards"),
         common.len()
     );
+}
+
+/// A compatibility table that is right in every way but one: with a row block
+/// for each row, the row directory and the index, it has one section more than
+/// the reader accepts by default.
+fn table_over_the_section_limit(validators: &Validators) -> Vec<u8> {
+    let limit = ResourceLimits::default().max_section_count;
+    let extractors = extractors_for_kind(i128::from(COMPATIBILITY_KIND)).unwrap();
+    let records: Vec<_> = (0..limit - 1)
+        .map(|i| {
+            // Two rows of this length do not fit in one of the smallest blocks.
+            let row = alias_row(
+                &format!("function:zlib:{i:064}"),
+                &format!("fnimpl:zlib:1.3.1:sha256:{i:064}"),
+                &dataset_id("O0"),
+            );
+            index_row(&extractors, canonical_json(&row).unwrap()).unwrap()
+        })
+        .collect();
+    let specs = validators.registry[&COMPATIBILITY_KIND].index_specs();
+    let table = pack_fpk2(COMPATIBILITY_KIND, &records, &specs, MIN_BLOCK_TARGET).unwrap();
+    assert_eq!(table[24..28], (limit + 1).to_le_bytes());
+    table
+}
+
+#[test]
+fn a_table_over_the_reader_limits_is_refused_by_the_builders_check() {
+    let validators = &committed().validators;
+    let table = table_over_the_section_limit(validators);
+    let extractors = extractors_for_kind(i128::from(COMPATIBILITY_KIND)).unwrap();
+    rejects(
+        validate_fpk2_semantics(
+            &table,
+            COMPATIBILITY_KIND,
+            &extractors,
+            &validators.registry,
+        ),
+        "FPK2 section_count exceeds resource limit max_section_count",
+    );
+}
+
+#[test]
+fn a_shard_with_a_table_over_the_reader_limits_fails_the_build() {
+    let table = table_over_the_section_limit(&committed().validators);
+    // A domain table and the compatibility table are read by different checks.
+    for (manifest_entry, file) in [
+        (&["domains", "library"][..], "libraries.fpk"),
+        (&["compatibility"][..], "compatibility.fpk"),
+    ] {
+        let out = tempfile::tempdir().unwrap();
+        let shard = out.path().join("O0");
+        copy_tree(&version_root().join("O0"), &shard);
+        fs::write(shard.join(file), &table).unwrap();
+        let path = shard.join("dataset.json");
+        let mut manifest = value(&fs::read_to_string(&path).unwrap());
+        set(
+            member_mut(&mut manifest, manifest_entry),
+            "fpk_sha256",
+            Value::Str(sha256_hex(&table)),
+        );
+        fs::write(&path, indented(&manifest).unwrap()).unwrap();
+
+        let error = build_generation(&repository_root(), out.path(), GENERATION_ID)
+            .unwrap_err()
+            .message;
+        assert!(
+            error.contains(file) && error.contains("max_section_count"),
+            "{file}: {error:?}"
+        );
+    }
 }

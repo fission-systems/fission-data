@@ -23,13 +23,13 @@ docs/reviews/semanticdb-zlib-1.3.1-r1.md   generated review request
   references: `deflateInit`, `deflateInit2`, `inflateInit`, `inflateInit2`,
   `inflateBackInit` (macros expanding to the `*_` symbols) and `gzopen_w`
   (declared only for `_WIN32` without `Z_SOLO`).
-- 16 functions carry detailed facts: `zlibVersion`, `crc32`, `compress`,
-  `deflateInit_`, `deflateEnd` (the review round r1 targets), `adler32`,
-  `crc32_combine`, `compressBound`, `uncompress`, `deflate`, `deflateReset`,
-  `inflateInit_`, `inflateEnd`, `gzopen`, `gzclose`, `zError`.
+- The 88 resolved entries carry 1,406 facts about effects, return values,
+  properties, memory, lifecycle, contracts and aliasing
+  (`semantics.stats.json` counts them). The six unresolved entries carry none
+  (unknown). Review round r1 targets `zlibVersion`, `crc32`, `compress`,
+  `deflateInit_` and `deflateEnd`.
 - Every fact is `ai-assisted` and `unverified`, so every fact's
   `analysis_use` is `blocked` until an independent human review approves it.
-  The remaining 78 entries carry no facts (unknown).
 
 Facts describe the default zlib configuration on `linux-x86_64` unless their
 scope names a build configuration (for example `zlib.dynamic_crc_table`).
@@ -101,12 +101,15 @@ CI: `validate.yml` runs offline validation on every push;
 
 ## Distribution
 
-The `functiondb-*` release bundle carries
-`signatures/semantics/zlib/1.3.1/semantics.fpk` with `SHA256SUMS.semantics`,
-which Fission's `install-resources` accepts without changes. The metadata
-archive adds `databases/semantics`, `catalog/semantics.toml`, the five semantic
-schemas and these docs.
+The release workflow of `functiondb-*` puts
+`signatures/semantics/zlib/1.3.1/semantics.fpk` with `SHA256SUMS.semantics` into
+the bundle, and adds `databases/semantics`, `catalog/semantics.toml`, the five
+semantic schemas and these docs to the metadata archive. `functiondb-1` was
+published before that and carries FunctionDB and TypeDB only, so SemanticDB has
+not been released.
 
 A Fission reader/resolver (FPK kind 22, FactStore integration honoring
 `analysis_use`) and a central FPK kind registry in `fission-signatures` are
-separate Fission pull requests.
+separate Fission pull requests. Fission does not read these tables, and it does
+not call the semantic query of `fission-kb` (`resolve_semantics`), which serves
+the same records from FKB v2.

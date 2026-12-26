@@ -34,6 +34,8 @@ with the schema subset implemented in `rust/fission-data`.
 | [`provenance.schema.json`](provenance.schema.json) | `catalog/provenance.toml` |
 | [`license.schema.json`](license.schema.json) | `catalog/licenses.toml` |
 | [`sources.schema.json`](sources.schema.json) | `catalog/sources.toml` |
+| [`release-manifest.schema.json`](release-manifest.schema.json) | `fission-kb.json` in a knowledge base runtime archive |
+| [`distribution-manifest.schema.json`](distribution-manifest.schema.json) | `fission-kb-<version>-distribution.json` of a knowledge base release |
 
 `schemas/` intentionally contains no runtime data. FreshBench evaluation data
 must not be added here; see [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md).

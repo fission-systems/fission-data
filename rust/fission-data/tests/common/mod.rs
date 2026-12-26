@@ -33,6 +33,20 @@ pub fn copy_tree(from: &Path, to: &Path) {
     }
 }
 
+/// The files of `datasets/` that name the toolchain of a dataset.
+fn copy_toolchain_declarations(from: &Path, to: &Path) {
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let name = entry.file_name();
+        if entry.file_type().unwrap().is_dir() {
+            copy_toolchain_declarations(&entry.path(), &to.join(&name));
+        } else if name == "dataset.json" || name == "compilers.jsonl" {
+            fs::create_dir_all(to).unwrap();
+            fs::copy(entry.path(), to.join(&name)).unwrap();
+        }
+    }
+}
+
 /// A repository in a temporary directory.
 pub struct Repo {
     directory: tempfile::TempDir,
@@ -62,6 +76,8 @@ impl Repo {
         for file in ["LICENSE", "NOTICE"] {
             fs::copy(source.join(file), repo.path(file)).unwrap();
         }
+        copy_tree(&source.join("toolchains"), &repo.path("toolchains"));
+        copy_toolchain_declarations(&source.join("datasets"), &repo.path("datasets"));
         repo
     }
 

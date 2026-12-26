@@ -36,6 +36,7 @@ milestones; nothing from FKB v2 is released before `fkb-1.0.0`.
 | Phase 0 remainder: distribution manifest and coverage ledger schemas | no | no | no | no |
 | Fission FPK kind namespace audit ([`FPK_KINDS.md`](FPK_KINDS.md): kinds 23–29 reserved for FKB; the registry still says `proposed`) | yes | yes | n/a | n/a |
 | Phase 1 zlib slices: nine domains plus compatibility table for `O0`/`O2`/`Os` | yes (`datasets/fkb/`, `docs/PHASE1_ZLIB.md`) | yes | no | no |
+| Compiler toolchain pins and held-out versions (`toolchains/`), checked by `cargo xtask validate` | yes (GCC, Clang, rustc, Go, mingw-w64; MSVC recorded as unpinnable) | no | no | no |
 | Generation assembler and composite alias index | yes (`cargo xtask build-generation`, `generation.json`) | yes | no | no |
 | Rust reference reader and `KnowledgeResolver` (function, type and prototype queries; semantic, toolchain, library-membership and runtime queries) | yes (`rust/fission-kb`) | yes | no (consumed as a git dependency) | n/a |
 | FPK3 runtime image: writer, `Deep` validator and reader (revision 7) | yes (`rust/fission-kb`, `docs/FPK3_SPEC.md`) | yes | no image published | no |
@@ -49,9 +50,10 @@ milestones; nothing from FKB v2 is released before `fkb-1.0.0`.
 
 `datasets/fkb/` is checked by the Rust tests (`rust/fission-data/tests/kb/` and
 `rust/fission-kb/tests/`). `cargo xtask validate` covers
-only the v1 `databases/` tree, and the reproducibility workflow rebuilds only
-v1 from source; the FKB v2 rebuild test re-packages the committed v1 datasets
-and raw fixtures (see `docs/PHASE1_ZLIB.md`).
+the v1 `databases/` tree and the toolchains that every dataset names, and the
+reproducibility workflow rebuilds only v1 from source; the FKB v2 rebuild test
+re-packages the committed v1 datasets and raw fixtures (see
+`docs/PHASE1_ZLIB.md`).
 
 Fission queries FKB only for some targets: C programs on Linux x86-64 (ELF64),
 and C or C++ programs on Windows x86-64 (PE), where the knowledge is names

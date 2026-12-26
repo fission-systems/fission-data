@@ -4,7 +4,8 @@
 //!
 //! Native datasets are built in two stages: [`compile`] builds the pinned
 //! library in the toolchain [`container`], and extraction reads the objects
-//! with [`elf`] ([`functiondb`]).
+//! with [`elf`] ([`functiondb`]) or their DWARF with the toolchain's
+//! `readelf` ([`typedb`]).
 //!
 //! The data rules compare values loosely typed as they were read (TOML and
 //! JSON), so they are written against [`value::Value`] rather than fixed

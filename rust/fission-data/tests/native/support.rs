@@ -269,6 +269,10 @@ pub struct Fake {
     pub failing: Option<String>,
     /// Outputs of `addr2line` by object name.
     pub lines: HashMap<String, String>,
+    /// Outputs of `readelf --debug-dump=<kind>` by object name and kind.
+    pub dumps: HashMap<(String, &'static str), String>,
+    /// Empty files that unpacking the archive leaves in the source tree.
+    pub files: Vec<String>,
     pub calls: RefCell<Vec<Call>>,
     build_directory: RefCell<Option<PathBuf>>,
 }
@@ -283,6 +287,8 @@ impl Fake {
             version_line: "gcc (GCC) 13.3.0".to_owned(),
             failing: None,
             lines: HashMap::new(),
+            dumps: HashMap::new(),
+            files: Vec::new(),
             calls: RefCell::default(),
             build_directory: RefCell::default(),
         }
@@ -322,7 +328,7 @@ impl Toolchain for Fake {
                 .map(|(key, value)| ((*key).to_owned(), (*value).to_owned()))
                 .collect(),
         });
-        if command[0] == "addr2line" {
+        if matches!(command[0].as_str(), "addr2line" | "readelf") {
             // Extraction only reads the source tree.
             let [tree] = invocation.mounts else {
                 panic!("one mount for addr2line: {:?}", invocation.mounts);
@@ -344,6 +350,9 @@ impl Toolchain for Fake {
         Ok(match command[0].as_str() {
             "tar" => {
                 fs::create_dir_all(self.source_directory()).unwrap();
+                for name in &self.files {
+                    fs::write(self.source_directory().join(name), b"").unwrap();
+                }
                 String::new()
             }
             "gcc" => format!("{}\nCopyright (C) 2023\n", self.version_line),
@@ -359,6 +368,19 @@ impl Toolchain for Fake {
                 .iter()
                 .map(|(name, _)| format!("{name}\n"))
                 .collect(),
+            "readelf" => {
+                let object = Path::new(&command[2])
+                    .file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap();
+                let kind = command[1].strip_prefix("--debug-dump=").unwrap();
+                let found = self
+                    .dumps
+                    .iter()
+                    .find(|((name, wanted), _)| name == object && *wanted == kind);
+                found.expect("a dump for the object").1.clone()
+            }
             "addr2line" => {
                 let object = Path::new(&command[3])
                     .file_name()

@@ -9,12 +9,12 @@ use std::process::ExitCode;
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
 use fission_data::compilerdb::{dataset, probe};
-use fission_data::container::Docker;
+use fission_data::container::{Docker, Toolchain};
 use fission_data::error::Result;
 use fission_data::kb::{generation, scale, zlib};
 use fission_data::semantic_commands::{self, Citation, Line, ReviewRequest};
 use fission_data::sources::{self, fetch_sources};
-use fission_data::{catalog, compile, functiondb, validate, Options};
+use fission_data::{catalog, compile, functiondb, typedb, validate, Options};
 
 #[derive(Parser)]
 #[command(name = "xtask", bin_name = "cargo xtask", about)]
@@ -46,7 +46,10 @@ enum Command {
     CompileNative(CompileNativeArgs),
     /// Build the FunctionDB datasets: compile in the toolchain container and
     /// extract from the objects.
-    BuildFunctiondb(BuildFunctiondbArgs),
+    BuildFunctiondb(BuildNativeArgs),
+    /// Build the TypeDB datasets: compile in the toolchain container and read
+    /// the DWARF of the objects. The FunctionDB datasets must be built first.
+    BuildTypedb(BuildNativeArgs),
     /// Probe the pinned toolchains and build the CompilerDB dataset.
     #[command(subcommand)]
     Compilerdb(CompilerdbCommand),
@@ -93,7 +96,7 @@ struct CompilerdbBuildArgs {
 }
 
 #[derive(clap::Args)]
-struct BuildFunctiondbArgs {
+struct BuildNativeArgs {
     /// Repository root [default: the repository this tool was built from].
     #[arg(long, value_name = "DIR")]
     root: Option<PathBuf>,
@@ -405,18 +408,26 @@ fn run_compile_native(args: CompileNativeArgs) -> Result<()> {
     Ok(())
 }
 
-fn run_build_functiondb(args: BuildFunctiondbArgs) -> Result<()> {
+/// The stage of a native dataset, [`functiondb::build`] or [`typedb::build`].
+type NativeBuild =
+    fn(&Path, &compile::Plan, &Path, &Path, &dyn Toolchain, &mut dyn FnMut(&str)) -> Result<()>;
+
+fn run_build_native(
+    args: BuildNativeArgs,
+    plan: fn(&Path) -> Result<compile::Plan>,
+    build: NativeBuild,
+) -> Result<()> {
     let root = repository(args.root);
     let out_root = args
         .out_root
         .as_deref()
         .map_or_else(|| root.clone(), resolve);
-    let plan = compile::plan(&root)?;
+    let plan = plan(&root)?;
     let tools = Docker {
         image: plan.image.clone(),
         platform: plan.platform.clone(),
     };
-    functiondb::build(
+    build(
         &root,
         &plan,
         &resolve(&args.inputs),
@@ -517,7 +528,12 @@ fn main() -> ExitCode {
         Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),
         Command::Bench(args) => run_bench(&args),
         Command::CompileNative(args) => exit(run_compile_native(args)),
-        Command::BuildFunctiondb(args) => exit(run_build_functiondb(args)),
+        Command::BuildFunctiondb(args) => {
+            exit(run_build_native(args, compile::plan, functiondb::build))
+        }
+        Command::BuildTypedb(args) => {
+            exit(run_build_native(args, compile::type_plan, typedb::build))
+        }
         Command::Compilerdb(command) => exit(run_compilerdb(command)),
     }
 }

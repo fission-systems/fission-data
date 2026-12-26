@@ -1,0 +1,10 @@
+{"function_id":"function:odd:1.0:linux-x86_64:z.o:takes_all","symbol":"takes_all"}
+{"function_id":"function:odd:1.0:linux-x86_64:a.o:takes_all","symbol":"takes_all"}
+{"function_id":"function:odd:1.0:linux-x86_64:z.o:declared","symbol":"declared"}
+{"function_id":"function:odd:1.0:linux-x86_64:a.o:declared","symbol":"declared"}
+{"function_id":"function:odd:1.0:linux-x86_64:z.o:no_source","symbol":"no_source"}
+{"function_id":"function:odd:1.0:linux-x86_64:a.o:no_source","symbol":"no_source"}
+{"function_id":"function:odd:1.0:linux-x86_64:z.o:system_call","symbol":"system_call"}
+{"function_id":"function:odd:1.0:linux-x86_64:a.o:system_call","symbol":"system_call"}
+{"function_id":"function:odd:1.0:linux-x86_64:z.o:nothing","symbol":"nothing"}
+{"function_id":"function:odd:1.0:linux-x86_64:a.o:nothing","symbol":"nothing"}

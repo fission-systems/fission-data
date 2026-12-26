@@ -1,7 +1,8 @@
 //! The compile stage of the native datasets. The pinned source archive is
 //! checked here and then unpacked, configured and built in the pinned
 //! toolchain. Extraction reads the objects this stage leaves behind and never
-//! compiles. A port of the first half of `tools/build_functiondb.py`.
+//! compiles. A port of the first half of `tools/build_functiondb.py`, shared
+//! with the type builds.
 
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -25,16 +26,26 @@ const ARCHIVE: &str = "/inputs/source.tar.gz";
 /// The static library whose members are the objects.
 const LIBRARY: &str = "libz.a";
 
-/// The pinned toolchain and the function builds of `catalog/sources.toml`.
+/// The pinned toolchain and the builds of one kind of `catalog/sources.toml`.
 #[derive(Debug)]
 pub struct Plan {
     pub image: String,
     pub platform: String,
-    /// Each `[[function_build]]` with its `[[source]]`, in catalog order.
+    /// Each build entry with its `[[source]]`, in catalog order.
     pub builds: Vec<(Value, Value)>,
 }
 
+/// The plan of the `[[function_build]]` entries.
 pub fn plan(root: &Path) -> Result<Plan> {
+    plan_of(root, "function_build")
+}
+
+/// The plan of the `[[type_build]]` entries.
+pub fn type_plan(root: &Path) -> Result<Plan> {
+    plan_of(root, "type_build")
+}
+
+fn plan_of(root: &Path, kind: &str) -> Result<Plan> {
     let sources = load_toml(&root.join("catalog/sources.toml"))?;
     let toolchain = sources.at("toolchain")?;
     let text = |key: &str| Ok::<_, Error>(toolchain.at(key)?.as_str()?.to_owned());
@@ -43,7 +54,7 @@ pub fn plan(root: &Path) -> Result<Plan> {
         by_id.insert(source.at("id")?.key()?, source);
     }
     let mut builds = Vec::new();
-    for spec in sources.items_of("function_build")? {
+    for spec in sources.items_of(kind)? {
         let id = spec.at("source")?;
         let source = by_id.get(&id.key()?).ok_or_else(|| Error::missing(id))?;
         builds.push((spec, source.clone()));
@@ -209,7 +220,7 @@ fn object_file(source_directory: &Path, name: &str) -> Result<ObjectFile> {
     })
 }
 
-/// Builds the library of one `[[function_build]]` below the empty directory
+/// Builds the library of one build entry below the empty directory
 /// `work` and writes the manifest of its objects there.
 pub fn compile(
     spec: &Value,

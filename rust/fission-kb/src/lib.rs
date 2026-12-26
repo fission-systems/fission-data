@@ -2,6 +2,7 @@
 
 mod byte_identification;
 pub mod canonical;
+pub mod detection;
 pub mod error;
 pub mod fpk2;
 pub mod fpk3;

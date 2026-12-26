@@ -112,6 +112,9 @@ These are local diagnostics, not FreshBench results.
 5. **Install the image** through `resources.lock`, which then pins the root, as
    [ADR 0002](adr/0002-fpk3-distribution.md) describes.
 
+Since these measurements, item 2 is done (Fission PR #2841), and item 5 no
+longer applies as written: Fission has removed `resources.lock`.
+
 ## Reproduce
 
 ```sh

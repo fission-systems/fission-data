@@ -26,7 +26,7 @@ produced by `fission-data`:
   evidence from PatternDB `binary-detection` records. No rules or records are
   committed yet;
 - Target Context validation/matching and fail-closed trust
-  projection/policy resolution with shared Python/Rust golden vectors
+  projection/policy resolution with golden vectors
   (`src/target.rs`, `src/trust.rs`, `tests/golden/fkb_trust_vectors.json`);
 - absolute FPK2 parser resource limits (`ResourceLimits`) for file size,
   record count, section count, uncompressed section bytes and index entries.
@@ -96,9 +96,9 @@ so only for ELF ignore the image.
   repository publishes no such image.
 
 The crate has no Fission analysis or decompiler code.
-Integration tests consume the committed Python-produced FPK2 tables, canonical
-golden vectors and generation artifacts under the repository root to validate
-cross-language compatibility.
+Integration tests consume the committed FPK2 tables and generation artifacts,
+which `cargo xtask` builds with `rust/fission-data`, and the golden vectors
+under the repository root, so that the builder and the reader stay compatible.
 
 ```sh
 cargo fmt --check

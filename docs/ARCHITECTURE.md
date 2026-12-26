@@ -20,9 +20,10 @@ commit benchmark inputs or expected outputs here.
 
 Fission keeps the one-binary policy (ADR 0022). Resources compiled into
 `fission_cli` stay embedded there; `fission-data` holds optional or large
-resources installed into the per-user resource bundle. The FPK file paths and
-archive member layout under `signatures/` are a compatibility contract with
-Fission's `scripts/install-resources.*` and `resources.lock`.
+resources that a user adds. Fission's main branch has no resource installer any
+more (it removed `scripts/install-resources.*` and `resources.lock`), so a user
+names a resource root or an FKB image. The FPK file paths under `signatures/` in
+the `functiondb-*` archives are what that branch reads under a resource root.
 
 ## Current contents
 
@@ -40,9 +41,9 @@ Fission's `scripts/install-resources.*` and `resources.lock`.
   and `docs/PHASE1_ZLIB.md`
 - `fixtures/` — pinned Phase 0/1 fixture sources and captured raw runtime and
   pattern evidence used to build FKB v2 records
-- `rust/fission-kb/` — reference Rust reader for FPK2 tables and FKB
-  generations, with the `KnowledgeResolver` API that Fission's
-  `fission-knowledge` crate consumes
+- `rust/fission-kb/` — reference Rust reader for FPK2 tables, FKB generations
+  and FPK3 images, the FPK3 image writer, and the `KnowledgeResolver` API that
+  Fission's `fission-knowledge` crate consumes
 - `benchmarks/` — data-quality benchmarks (FunctionDB effectiveness, TypeDB
   layout accuracy) kept separate from FreshBench evaluation data
 - `source/semantics/` — SemanticDB annotations and human review records
@@ -50,7 +51,8 @@ Fission's `scripts/install-resources.*` and `resources.lock`.
   provenance, licenses, and pinned source/build records
 - `licenses/` — upstream license texts
 - `schemas/` — public data-model schemas for catalogs and records
-- `rust/fission-data/` — data tooling: catalog, dataset and policy validation
+- `rust/fission-data/` — data tooling: catalog, dataset and policy validation,
+  and the FKB v2 rules and builders
 - `xtask/` — repository automation, including `cargo xtask validate`
 - `tools/` — dependency-free builders, catalog generator and source fetcher
 - `scripts/` — FunctionDB and TypeDB builds in the pinned container
@@ -60,8 +62,8 @@ Fission's `scripts/install-resources.*` and `resources.lock`.
 
 The Ghidra-derived FID corpus (`signatures/fid/`, `source/fid/`,
 `catalog/manifest.toml`) was removed from the main branch; the `fid-1`
-release keeps it available, and Fission keeps its FID reader for
-compatibility. See README "Legacy FID".
+release keeps it available. Fission has since removed its FID engine, so only
+its releases `v0.7.0` to `v1.2.0` use that archive. See README "Legacy FID".
 
 ## Target knowledge databases
 
@@ -100,8 +102,9 @@ Storage layers are chosen per use, not around a single database engine:
 ABIDB is not planned: calling conventions, registers and argument passing are
 Fission's SLEIGH/CSPEC responsibility.
 
-FPK remains the Fission runtime format. Human-maintainable inputs and catalogs
-are the source of truth; packs are derived artifacts.
+FPK remains the Fission runtime format: FPK1 tables for the `databases/` trees
+and one [FPK3](FPK3_SPEC.md) image per generation for FKB. Human-maintainable
+inputs and catalogs are the source of truth; packs are derived artifacts.
 
 ## Layout
 
@@ -114,11 +117,11 @@ databases/types/     native TypeDB JSONL sources and FPK tables
 databases/semantics/ native SemanticDB JSONL sources and FPK tables
 datasets/fkb/        FKB v2 envelope records, FPK2 tables and generation indexes
 fixtures/            pinned fixture sources and captured raw evidence for FKB v2
-rust/fission-kb/     reference Rust reader and resolver for FKB v2
+rust/fission-kb/     reference Rust reader, resolver and FPK3 writer for FKB v2
 catalog/             dataset catalogs, provenance, licenses, pinned sources/toolchains
 schemas/             public data-model schemas
 source/semantics/    SemanticDB annotations and review records
-rust/fission-data/   data tooling: validation
+rust/fission-data/   data tooling: validation, FKB v2 rules and builders
 xtask/               repository automation
 tools/               builders, catalog generator, source fetcher
 scripts/             reproducible container build entry points
@@ -132,5 +135,5 @@ RuntimeDB, CompilerDB, LibraryDB, PatternDB and SymbolDB exist so far only as
 FKB v2 domains under `datasets/fkb/`. The target layout and the migration of
 the v1 `databases/` trees are defined in
 [`KNOWLEDGE_BASE_DESIGN.md`](KNOWLEDGE_BASE_DESIGN.md#target-repository-layout).
-The runtime bundle keeps the `signatures/<kind>/` archive layout that
-Fission's installer accepts.
+The `functiondb-*` bundle keeps the `signatures/<kind>/` archive layout that
+Fission's main branch reads under a resource root.

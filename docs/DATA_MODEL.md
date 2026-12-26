@@ -77,8 +77,10 @@ from member/type rules (`inferred`).
   resource lifecycle and contracts as individually verified facts; references
   FunctionDB `function_id` and TypeDB prototype `type_id` values and never
   copies their content.
-- CompilerDB/RuntimeDB/LibraryDB/PatternDB/SymbolDB: future databases that
-  reuse the common envelope and identity namespaces.
+- CompilerDB/RuntimeDB/LibraryDB/PatternDB/SymbolDB: exist so far only as FKB
+  v2 domains under `datasets/fkb/`, with the envelope and identity namespaces of
+  [`KNOWLEDGE_BASE_DESIGN.md`](KNOWLEDGE_BASE_DESIGN.md); there is no v1
+  `databases/` tree for them.
 - No ABIDB: calling conventions, registers and argument passing are Fission's
   SLEIGH/CSPEC responsibility (`docs/ARCHITECTURE.md`).
 

@@ -100,5 +100,6 @@ symbol filtering, skip reasons, relocation masking widths, omission stats,
 unsupported ELF class/endianness/machine, missing sections and DWARF path
 resolution.
 
-These checks are independent of FreshBench evaluation corpora. Accuracy
-benchmarks against ground-truth binaries remain a separate future step.
+These checks are independent of FreshBench evaluation corpora. Accuracy against
+ground-truth binaries is measured separately by
+`benchmarks/functiondb_effectiveness.py`, which `evaluate.yml` runs.

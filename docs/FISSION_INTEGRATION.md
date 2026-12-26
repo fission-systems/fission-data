@@ -2,11 +2,14 @@
 
 ## Current state
 
-The first FunctionDB and TypeDB consumer paths are implemented in Fission:
+The first FunctionDB and TypeDB consumer paths are implemented on Fission's
+main branch. No Fission release contains them yet. The main branch has since
+removed the FID engine and the resource installer (Fission ADR 0040). Nothing in
+it, and no Fission release, downloads or installs a `functiondb-*` archive.
 
 - `PathConfig::detect` resolves `functions_dir` from an explicit resource root
   (`<root>/databases/functions`), workspace `databases/functions`, an
-  ambient bundle root, or the installed `signatures/functions` directory, and
+  ambient bundle root, or a bundle's `signatures/functions` directory, and
   discovers `*.fpk` recursively. `types_dir` resolves the matching
   `databases/types` or `signatures/types` locations. `resources status`
   reports `functions_dir`/`functions_present` and `types_dir`/`types_present`.
@@ -24,18 +27,16 @@ The first FunctionDB and TypeDB consumer paths are implemented in Fission:
   `functiondb_databases`, `functiondb_functions`, plus
   `functiondb_matched`/`functiondb_matches` on `--function`.
 - `FactStore` ingests FunctionDB name facts with provenance
-  `StrongFunctionDb` (below `StrongFid`, above `BinarySymbol`), so single and
-  batch decompilation automatically restore names; ambiguous code with
-  several symbol names is left unnamed instead of guessing, and PDB/export
+  `StrongFunctionDb` (below PDB and import/export names, above `BinarySymbol`),
+  so single and batch decompilation automatically restore names; ambiguous code
+  with several symbol names is left unnamed instead of guessing, and PDB/export
   names stay authoritative. Decompiled code bodies and `decomp` records use
   the resolved name.
 - `fission_signatures::typedb::TypeDatabase` opens FPK1 kind `21` tables,
   validates `type_id|<json>` records and indexes prototypes by symbol and
   named structs/unions by qualified name.
-- StrongFID and StrongFunctionDb name facts both update generic loader names in
-  `decomp --all` records as well as rendered code signatures, so the O2 FID
-  `gzclose` match no longer appears as a restored-code/unrestored-record miss
-  in the effectiveness benchmark.
+- `StrongFunctionDb` name facts update generic loader names in `decomp --all`
+  records as well as rendered code signatures.
 - The decompiler consumes TypeDB prototypes as function-signature hints for
   FunctionDB-identified functions and library call targets. User and debug
   signatures retain precedence; TypeDB fills missing parameter names/types,
@@ -54,22 +55,35 @@ The first FunctionDB and TypeDB consumer paths are implemented in Fission:
     field-name hints have no visible effect yet; member accesses still render
     as indexing or byte offsets
     ([Fission #2759](https://github.com/fission-systems/Fission/issues/2759)).
+  - [Fission #2784](https://github.com/fission-systems/Fission/pull/2784)
+    (merged 2026-12-23) changed this after the measurement above. By its own
+    `O2` figures `Bytef` is now right in `compress2` and `z_stream` field names
+    appear, while `uLong` and `z_streamp` are still wrong in some functions.
 
 Packaging remains separate: FunctionDB and TypeDB are released together in the
-`functiondb-*` archive under `signatures/functions` and `signatures/types`,
-which Fission's installer handles through its existing `signatures/*` and
-`SHA256SUMS.*` rules. They are not yet pinned in Fission's `resources.lock`,
-which currently pins only the legacy `fid-1` archive, as an optional resource
-that the default install skips.
+`functiondb-*` archive under `signatures/functions` and `signatures/types`.
+Nothing installs that archive. A user unpacks it and passes the directory with
+`--resource-root` (see the [README](../README.md#use-with-fission)).
 
 ## FKB v2 consumer
 
 Fission's `fission-knowledge` crate depends on this repository's
 `rust/fission-kb` crate by git revision and wraps its `KnowledgeResolver`
 (Fission PR #2632). `FISSION_FKB_GENERATION` names a generation directory or,
-since [FKB-PERF-09](FKB_PERF_09_FISSION.md), an FPK3 image, so FKB v2 is opt-in and is not part of any installed
-resource yet. Function identification and type/prototype resolution return
-only candidates whose trust decision is usable for analysis. Fission PR #2648
+since [FKB-PERF-09](FKB_PERF_09_FISSION.md), an FPK3 image, and
+`FISSION_FKB_IMAGE_ROOT` names the root digest that the image must have.
+Without a root the image is `Deep`-validated when it is opened. FKB v2 is
+opt-in: nothing installs it and no image is published. Function identification
+and type/prototype resolution return only candidates whose trust decision is
+usable for analysis.
+
+Fission queries the knowledge base for C programs on Linux x86-64 (ELF64),
+shared libraries included, and for C or C++ programs on Windows x86-64 (PE);
+a program whose language is not detected counts as C (Fission PRs #2832, #2841
+and #2849). The Windows case serves names-only images that users build from
+their own COFF libraries with `fpk3 names`
+([`rust/fission-kb`](../rust/fission-kb/README.md)). Other targets get nothing
+from FKB. Fission PR #2648
 carries the resolver's knowledge provenance (generation manifest digest,
 original shard claims, evidence and attestation refs, trust decision) through
 `FactStore` into `decomp` JSON, and PR #2662 adds an opt-in
@@ -107,9 +121,10 @@ Stripped x86_64 ELF results (same pinned GCC 13.3.0 build):
 | `Os` | 137 | 100% | 0.958 | 0.979 | 6 | 0 | 133 / 133 | 0 | 0 / 148 |
 
 The FID baseline column was measured while this repository still contained the
-legacy FID corpus. Since its removal the benchmark runs Fission with no FID
-tables under the resource root, so it doubles as the regression check for
-environments without FID and reports a FID baseline of zero.
+legacy FID corpus. Since its removal the benchmark runs the pinned Fission
+commit with no FID tables under the resource root and reports a FID baseline of
+zero. The pinned commit (`catalog/sources.toml`) is not on Fission's main branch
+and predates the removal of FID there.
 
 Candidate precision counts every returned candidate record: identical-code
 addresses with two valid symbol names lower strict precision (ambiguous extra
@@ -156,27 +171,25 @@ The TypeDB artifact contract is:
 - Runtime archive path is `signatures/types/**/types.fpk` with sibling
   `SHA256SUMS.types`, alongside `signatures/functions`.
 
-A Fission consumer needs to:
+A Fission consumer:
 
-1. discover FunctionDB tables under the installed resource root (for example a
-   `functiondb` resource entry alongside `fid` in `resources.lock`);
-2. open kind `20` FPK tables through the existing `FpkReader` path;
-3. expose lookup by symbol and, once a stable hash index is defined, by code
-   fingerprint (`code_sha256` / `normalized_code_sha256`);
-4. keep the existing FID path unchanged; FunctionDB is additive.
+1. discovers FunctionDB tables under a resource root;
+2. opens kind `20` FPK tables through the `FpkReader` path;
+3. looks functions up by symbol and by code fingerprint (`code_sha256` /
+   `normalized_code_sha256`).
 
 ## Integration stages
 
 1. **Packaging** — done in the release workflow: FunctionDB and TypeDB ship in
-   the installer-compatible `signatures/functions` and `signatures/types`
-   trees without changing the FID archive layout.
+   the `signatures/functions` and `signatures/types` trees. A user unpacks them;
+   Fission does not install them.
 2. **Reader** — done: Fission-side readers open FPK kind `20` and kind `21`
    tables and resolve symbols, prototypes and named aggregates.
 3. **Matching and type recovery** — partly done: FunctionDB identifies
    library code and restores names, and TypeDB supplies prototype hints
    during decompilation, keeping user and debug info authoritative. Typedef
-   rendering and aggregate field-name recovery do not work yet (Fission
-   #2758, #2759).
+   rendering and aggregate field-name recovery are incomplete (Fission
+   #2758, #2759; partly addressed by #2784).
 4. **Accuracy evaluation** — done for the pinned zlib builds: FunctionDB
    effectiveness and TypeDB C `_Static_assert` layout checks run in independent
    CI jobs (`functiondb-effectiveness` and `typedb-accuracy`), with their JSON
@@ -197,4 +210,5 @@ Fission's rendering.
 
 - FreshBench evaluation corpora must not be imported into FunctionDB.
 - Fission's embedded resource policy (ADR 0022) stays unchanged; FunctionDB is
-  an optional installed resource until a separate decision says otherwise.
+  an optional resource that a user adds until a separate decision says
+  otherwise.

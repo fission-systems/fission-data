@@ -5,9 +5,55 @@ caller has already parsed. The design and its reasons are in
 [`superpowers/specs/2026-12-25-patterndb-detection-design.md`](superpowers/specs/2026-12-25-patterndb-detection-design.md)
 ([issue #45](https://github.com/fission-systems/fission-data/issues/45)).
 
-This describes the rule file, the API and the matcher. The repository holds no
-rules, detection records or embedded image yet, so a query over the committed
-data returns nothing.
+This describes the rules that ship with the crate, the rule file, the API and
+the matcher, and how the rules are tested and built.
+
+## Rules that ship with `fission-kb`
+
+`KnowledgeResolver::embedded_detection()` opens the rules from an image that is
+compiled into the crate. It needs no file and no environment variable, and it
+answers detection queries only.
+
+```rust
+let resolver = KnowledgeResolver::embedded_detection()?;
+let candidates = resolver.detect_binary(&facts)?;
+```
+
+The rules are in `catalog/detection-rules.json`. All of them are for x86_64
+ELF.
+
+| Rule | Reports | Evidence | Version |
+|---|---|---|---|
+| `go-elf` | `go` | ` Go buildinf:` and `go1.` in `.go.buildinfo` | yes |
+| `rust-elf` | `rustc` | `rustc version ` in `.comment` | yes |
+| `clang-elf` | `clang` | `clang version ` in `.comment` | yes |
+| `gcc-elf` | `gcc` | `GCC: (` in `.comment` | yes |
+
+One toolchain is reported for a binary. A Clang, Rust or Go binary on Linux
+also carries the GCC string of the C startup files, so each rule excludes the
+markers of the rules above it. rustc writes its version into `.comment` from
+1.73 on only. What an older release leaves is the source paths of the Rust
+standard library, so the Clang and GCC rules also stop at `library/core/src/`
+in `.rodata`, and no toolchain is named. A GCC version is left out when the
+strings state different ones.
+
+### Where the answer is wrong or missing
+
+These configurations are built as fixtures, and the tests require exactly the
+answer given here (`limit` in `fixtures/detection/cases.toml`).
+
+| Configuration | Answer |
+|---|---|
+| `.comment` removed (GCC, Clang, Rust) | nothing |
+| Clang with `-fno-ident` | `gcc`, wrongly: only the string of the startup files is left |
+| an object of GCC linked by Clang, or of Clang linked by GCC | `clang` only |
+| Rust built with rustc 1.72 or older | no toolchain |
+| a C program that holds a path with `library/core/src/` as data | no toolchain |
+
+A compiler that none of the rules knows, and that links the C startup files of
+GCC, would be reported as `gcc`, and as `clang` when the program also holds
+objects that Clang compiled. The release programs of LDC 1.41.0, a compiler for
+D, get both answers. LDC is not pinned, so no fixture measures that.
 
 ## Rule file
 
@@ -99,6 +145,42 @@ The facts come from an untrusted file, so their sizes are limited
 `MAX_REQUIRED_VERSIONS`, `MAX_VERSION_NAME`). Larger facts are an error rather
 than being cut short, because an exclusion past the cut would be missed. Only
 sections that a rule looks at count towards the byte limits.
+
+## Fixtures and the build
+
+`fixtures/detection/cases.toml` lists the binaries: the pinned toolchain that
+builds each one (`toolchains/toolchains.toml`), the sources, the commands and
+what is true of the result. A fixture in `fixtures/detection/facts/` is what
+detection reads from one such binary, not the binary: its format and
+architecture, the required symbol versions, and of the sections that a rule
+looks at only the strings that a condition can match. It records the image, the
+archives, the commands, the digests of the sources and of the binary, and a
+digest of the conditions of its format that the strings were kept for.
+
+```sh
+cargo xtask capture-detection          # build the binaries again (Docker, downloads)
+cargo xtask capture-detection --check  # ... and compare with the committed fixtures
+cargo xtask build-detection            # rules and fixtures to records and image
+cargo xtask build-detection --check    # ... and compare with the committed files
+```
+
+`build-detection` needs no container. It refuses a fixture that does not match
+the case list, the pins, the sources or the rules; it runs every rule against
+every fixture and fails on a missed positive or a matched negative that is not
+a listed limit; and it checks that the image answers for every fixture as the
+rules do. It writes:
+
+| File | Content |
+|---|---|
+| `datasets/fkb/detection/1.0.0/` | CompilerDB family records, PatternDB rule records and their provenance, as JSONL and FPK2 |
+| `rust/fission-kb/data/detection.fpk3` | the image that `fission-kb` embeds |
+| `rust/fission-kb/data/detection.root` | its root digest, which `fission-kb` pins |
+
+A compiler family record names no version; the version of a binary belongs to
+the answer. The records are attested by the tool authority
+`fkb-detection-builder` with the role `test`: they are tested against the
+fixtures, and nobody has reviewed them. `cargo xtask validate` and the Rust
+tests rebuild the files and compare the bytes.
 
 ## Records and candidates
 

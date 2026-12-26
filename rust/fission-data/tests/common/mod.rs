@@ -88,8 +88,15 @@ impl Repo {
         }
         copy_tree(&source.join("toolchains"), &repo.path("toolchains"));
         copy_declarations(&source.join("datasets"), &repo.path("datasets"));
-        // The FKB datasets are checked and rebuilt from their inputs.
-        for directory in ["fixtures/compilerdb", "fixtures/phase1", "datasets/fkb"] {
+        // The FKB datasets are checked and rebuilt from their inputs, and the
+        // detection dataset and image from the rules and their fixtures.
+        for directory in [
+            "fixtures/compilerdb",
+            "fixtures/phase1",
+            "datasets/fkb",
+            "fixtures/detection",
+            "rust/fission-kb/data",
+        ] {
             if source.join(directory).exists() {
                 copy_tree(&source.join(directory), &repo.path(directory));
             }

@@ -19,6 +19,7 @@ pub mod collect;
 pub mod compile;
 pub mod compilerdb;
 pub mod container;
+pub mod detection;
 pub mod elf;
 pub mod error;
 pub mod fpk;

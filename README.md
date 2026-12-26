@@ -83,6 +83,9 @@ datasets/fkb/<library>/<version>/<target>/<opt>/<domain>.{jsonl,fpk}, dataset.js
 datasets/fkb/<library>/<version>/<target>/generation*.{json,jsonl}
                                              FKB v2 generation manifest, entity and alias indexes
 datasets/fkb/compilerdb/                     FKB v2 compiler records measured with pinned toolchains
+datasets/fkb/detection/                      FKB v2 records of the rules that identify a binary's compiler
+catalog/detection-rules.json                 the detection rules, written by hand
+fixtures/detection/                          fixture programs, cases and the facts captured from their builds
 fixtures/compilerdb/                         compiler probe programs and what they measured
 fixtures/                                    pinned Phase 0/1 fixture sources and captured raw evidence,
                                              and the programs of `cargo xtask names-eval`
@@ -115,7 +118,7 @@ Validation and the builders need the Rust toolchain pinned in
 measurements under `benchmarks/` are still Python scripts.
 
 ```sh
-cargo xtask validate                   # catalogs, native datasets, FPK digests, schemas, toolchain pins, FKB datasets
+cargo xtask validate                   # catalogs, native datasets, FPK digests, schemas, toolchain pins, FKB datasets, detection rules
 cargo xtask validate --release         # also enforces the release policy (licences, provenance, NOTICE)
 cargo xtask validate --inputs upstream/inputs        # also checks SemanticDB citations
 cargo test --locked --all-features     # reader, data tooling and their tests
@@ -173,6 +176,11 @@ The CompilerDB records are rebuilt from committed measurements with
 `cargo xtask compilerdb build`, and measured again in the pinned containers
 with `cargo xtask compilerdb probe --check` (see
 [`docs/COMPILERDB.md`](docs/COMPILERDB.md)).
+
+The detection rules that `fission-kb` embeds are rebuilt from committed fixtures
+with `cargo xtask build-detection`, and the fixtures are captured again in the
+pinned containers with `cargo xtask capture-detection --check` (see
+[`docs/DETECTION_RULES.md`](docs/DETECTION_RULES.md)).
 
 See [`docs/REPRODUCIBILITY.md`](docs/REPRODUCIBILITY.md),
 [`docs/FUNCTIONDB.md`](docs/FUNCTIONDB.md) and

@@ -258,6 +258,7 @@ dependencies = [
  "flate2",
  "indexmap",
  "libz-sys",
+ "object",
  "regex",
  "serde_json",
  "sha2",

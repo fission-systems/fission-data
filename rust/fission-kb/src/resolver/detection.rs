@@ -11,9 +11,15 @@ use crate::detection::{
     check_limits, evaluate, BinaryFacts, DetectionCandidate, DetectionKind, RecordRule,
 };
 use crate::error::{Error, Result};
+use crate::fpk3::reader::{Fpk3Reader, OpenOptions};
 use crate::provenance::KnowledgeProvenance;
 use crate::target::ConsumerContext;
 use crate::trust::{policy_rank, TrustDecision};
+
+/// The image of the detection rules that ship with this crate, and the root
+/// digest it must have. `cargo xtask build-detection` writes both.
+const EMBEDDED_IMAGE: &[u8] = include_bytes!("../../data/detection.fpk3");
+const EMBEDDED_ROOT: &str = include_str!("../../data/detection.root");
 
 /// A detection record that applies to the target, with its target resolved.
 struct Applicable<'a> {
@@ -27,6 +33,21 @@ struct Applicable<'a> {
 }
 
 impl KnowledgeResolver {
+    /// A resolver over the detection rules that ship with this crate
+    /// (`docs/DETECTION_RULES.md`). It needs no file and no environment
+    /// variable. Each call copies and opens the image, so a caller with many
+    /// binaries keeps the resolver.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Fpk3`] if the image is not the one its root digest was
+    /// written for.
+    pub fn embedded_detection() -> Result<Self> {
+        let options = OpenOptions::with_expected_root_hex(EMBEDDED_ROOT.trim())?;
+        let reader = Fpk3Reader::from_bytes(EMBEDDED_IMAGE.to_vec(), &options)?;
+        Ok(Self::from_fpk3(reader))
+    }
+
     /// What the toolchain of a binary, and its libraries, may be.
     ///
     /// The rules are the PatternDB `binary-detection` records that apply to

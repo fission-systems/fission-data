@@ -1,0 +1,58 @@
+{
+  "dataset_id": "detection/1.0.0",
+  "domains": {
+    "compiler": {
+      "container": "compilers",
+      "format": "fpk2",
+      "fpk": "compilers.fpk",
+      "fpk_sha256": "ee685855f5a54f981d78ce26bbec2ba00f9dc02510ab6f90698c6d7f379a9f3c",
+      "jsonl": "compilers.jsonl",
+      "jsonl_sha256": "588cbdd123122ede9934aa8b9031b750580a3268234a53c4dc152e10e5c2aa55",
+      "kind": 25,
+      "record_count": 4
+    },
+    "pattern": {
+      "container": "patterns",
+      "format": "fpk2",
+      "fpk": "patterns.fpk",
+      "fpk_sha256": "ab2f2da348b5efefd0de8857dd1258332f922b9e26353c958d10c9842ec546fd",
+      "jsonl": "patterns.jsonl",
+      "jsonl_sha256": "fa9eed6ea42c91f4e65296d3b40a13834ac931f9df69b9a878ca2885144756c2",
+      "kind": 28,
+      "record_count": 4
+    },
+    "provenance": {
+      "container": "provenance",
+      "format": "fpk2",
+      "fpk": "provenance.fpk",
+      "fpk_sha256": "331ed1d6671f964c1405234ddad854f1b1e173483a651208f1ce1050555c6dee",
+      "jsonl": "provenance.jsonl",
+      "jsonl_sha256": "b6a2f12627a603bd78f08cf274a2fcecd09210e0f1f0e4d3bbb85c918da2f98a",
+      "kind": 26,
+      "record_count": 29
+    }
+  },
+  "rulesets": {
+    "identity_ruleset_version": "1.1.0",
+    "layout_ruleset_version": "1.0.0",
+    "schema_version": "2.0.0",
+    "trust_policy_version": "1.1.0"
+  },
+  "schema": "fission-kb/detection-dataset/1",
+  "toolchains": [
+    "clang-20.1.8",
+    "clang-23.1.8",
+    "gcc-11.5.0",
+    "gcc-13.3.0",
+    "gcc-14.4.0",
+    "gcc-15.3.0",
+    "gcc-16.2.0",
+    "go-1.23.12",
+    "go-1.25.14",
+    "go-1.26.12",
+    "go-1.27.5",
+    "rustc-1.101.0",
+    "rustc-1.72.1",
+    "rustc-1.97.1"
+  ]
+}

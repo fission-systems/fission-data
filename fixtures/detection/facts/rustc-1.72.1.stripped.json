@@ -1,0 +1,86 @@
+{
+  "binary": "stripped",
+  "bytes": 387360,
+  "case": "rustc-1.72.1",
+  "commands": [
+    [
+      "rustc",
+      "-C",
+      "opt-level=2",
+      "-o",
+      "unstripped",
+      "hello.rs"
+    ],
+    [
+      "rustc",
+      "-C",
+      "opt-level=2",
+      "-C",
+      "strip=symbols",
+      "-o",
+      "stripped",
+      "hello.rs"
+    ]
+  ],
+  "facts": {
+    "architecture": "x86_64",
+    "format": "elf",
+    "linker_version": null,
+    "required_versions": [
+      "GLIBC_2.3",
+      "GCC_4.2.0",
+      "GCC_3.0",
+      "GCC_3.3",
+      "GLIBC_2.28",
+      "GLIBC_2.14",
+      "GLIBC_2.3",
+      "GLIBC_2.33",
+      "GLIBC_2.3.4",
+      "GLIBC_2.18",
+      "GLIBC_2.32",
+      "GLIBC_2.34",
+      "GLIBC_2.2.5"
+    ],
+    "rich_header": null,
+    "sections": [
+      {
+        "name": ".rodata",
+        "strings": [
+          "called `Option::unwrap()` on a `None` value/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/alloc/src/collections/btree/navigate.rs/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/core/src/slice/iter.rsIndex out of bounds()/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/core/src/str/pattern.rs",
+          "attempt to divide by zeroassertion failed: mid <= self.len()/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/core/src/slice/sort.rsassertion failed: end >= start && end <= lenassertion failed: offset != 0 && offset <= lenassertion failed: offset != 0 && offset <= len && len >= 2called `Result::unwrap()` on an `Err` value",
+          "attempt to calculate the remainder with a divisor of zero/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/core/src/num/mod.rs/cargo/registry/src/index.crates.io-6f17d22bba15001f/gimli-0.28.0/src/read/dwarf.rs/cargo/registry/src/index.crates.io-6f17d22bba15001f/gimli-0.28.0/src/read/index.rs",
+          "/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/core/src/ops/function.rs/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/core/src/str/pattern.rs/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/core/src/escape.rscalled `Result::unwrap()` on an `Err` value__ZN) = boolchari128u128for<shim as mut dyn  -> true/cargo/registry/src/index.crates.io-6f17d22bba15001f/rustc-demangle-0.1.23/src/legacy.rscalled `Option::unwrap()` on a `None` value::C,)(><&*@./cargo/registry/src/index.crates.io-6f17d22bba15001f/rustc-demangle-0.1.23/src/v0.rs`fmt::Error`s should b",
+          "/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/core/src/ops/function.rs/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/core/src/str/pattern.rs/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/core/src/escape.rscalled `Result::unwrap()` on an `Err` value__ZN) = boolchari128u128for<shim as mut dyn  -> true/cargo/registry/src/index.crates.io-6f17d22bba15001f/rustc-demangle-0.1.23/src/legacy.rscalled `Option::unwrap()` on a `None` value::C,)(><&*@./cargo/registry/src/index.crates.io-6f17d22bba15001f/rustc-demangle-0.1.23/src/v0.rs`fmt::Error`s should be impossible without a `fmt::Formatter`punycode{-}0internal error: entered unrea",
+          "/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/core/src/ops/function.rs/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/core/src/str/pattern.rs/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/core/src/escape.rscalled `Result::unwrap()` on an `Err` value__ZN) = boolchari128u128for<shim as mut dyn  -> true/cargo/registry/src/index.crates.io-6f17d22bba15001f/rustc-demangle-0.1.23/src/legacy.rscalled `Option::unwrap()` on a `None` value::C,)(><&*@./cargo/registry/src/index.crates.io-6f17d22bba15001f/rustc-demangle-0.1.23/src/v0.rs`fmt::Error`s should be impossible without a `fmt::Formatter`punycode{-}0internal error: entered unreachable codeinternal error: entered unreachable code: str::from_utf8( was expect",
+          "dest is out of boundsassertion failed: mid <= self.len()/rustc/d5c2e9c342b358556da91d61ed4133f6f50fc0c3/library/core/src/slice/index.rs/cargo/registry/src/index.crates.io-6f17d22bba15001f/miniz_oxide-0.7.1/src/inflate/core.rs",
+          "called `Option::unwrap()` on a `None` valuelibrary/core/src/num/mod.rsfrom_str_radix_int: must lie in the range `[2, 36]` - found )library/core/src/fmt/mod.rs..could not convert slice to arraylibrary/core/src/char/methods.rsindex out of bounds: the len is library/core/src/fmt/builders.rslibrary/core/src/slice/memchr.rsBorrowMutError:[panicked at '', library/core/src/panicking.rs but the index is panic in a function that cannot unwind==!=matchesassertion failed: `(left  right)`"
+        ]
+      },
+      {
+        "name": ".comment",
+        "strings": [
+          "GCC: (GNU) 14.4.0"
+        ]
+      }
+    ]
+  },
+  "image": "docker.io/library/gcc@sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b",
+  "needles_sha256": "66023ec2cf66bbc3deeb0898b39cd4ef30bd6a634a32269884388a2de0578369",
+  "platform": "linux/amd64",
+  "schema": "fission-data/detection-fixture/1",
+  "sha256": "2a543c66868776f097d4488003b9c3f638e1edf370cd51bc74c3c7333bccf202",
+  "sources": {
+    "hello.rs": "4dcbd40ad9668e8087e06695bd3df4bbd9a4aefda6261707586c380a89e5af76"
+  },
+  "toolchains": [
+    {
+      "archives": [
+        "df30342d3cc16c9688b6121301397489f2f07c2c8cbd074c74857cc70e61281b",
+        "35d7f3099c801fc0899453318a538ec55b9a4641279943479912d7784236338b"
+      ],
+      "family": "rustc",
+      "id": "rustc-1.72.1",
+      "version": "1.72.1"
+    }
+  ]
+}

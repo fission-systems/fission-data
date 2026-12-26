@@ -17,6 +17,7 @@ use indexmap::IndexMap;
 
 use crate::catalog::{self, Table, SCHEMA_VERSION};
 use crate::compilerdb::dataset;
+use crate::detection::{dataset as detection, RULES};
 use crate::error::{Error, Kind, Result};
 use crate::fpk::{self, sha256_hex};
 use crate::json::{self, canonical};
@@ -1753,6 +1754,37 @@ impl Validator<'_> {
         Ok(())
     }
 
+    /// That the detection rules hold on their fixtures, and that the dataset
+    /// and the embedded image are their rebuild.
+    fn detection(&mut self) -> Result<()> {
+        self.enter(RULES);
+        if !self.root.join(RULES).exists() {
+            self.error(format!("missing {RULES}"));
+            return Ok(());
+        }
+        let shard = self.root.join(detection::DATASET_ROOT);
+        let checked = detection::check(self.root).and_then(|differences| {
+            if differences.is_empty() {
+                Validators::load(self.root)?.load_shard(&shard)?;
+            }
+            Ok(differences)
+        });
+        match checked {
+            Ok(differences) => {
+                for difference in differences {
+                    self.error(difference);
+                }
+            }
+            // A broken rule, case or fixture is reported, and the other
+            // checks still run.
+            Err(error) if error.kind == Kind::Os || error.is_value() => {
+                self.error(format!("detection: {error}"));
+            }
+            Err(error) => return Err(error),
+        }
+        Ok(())
+    }
+
     fn repository(&mut self, options: &Options) -> Result<()> {
         let licenses = self.licenses()?;
         let provenance = self.provenance(&licenses)?;
@@ -1760,6 +1792,7 @@ impl Validator<'_> {
         self.sources(&provenance)?;
         self.knowledge_base()?;
         self.toolchains()?;
+        self.detection()?;
         self.named_files()?;
         // The catalog builders look provenance records up by name.
         let named = by_name(&provenance);

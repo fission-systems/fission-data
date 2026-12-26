@@ -1,0 +1,55 @@
+{
+  "binary": "nocomment",
+  "bytes": 15872,
+  "case": "clang-20.1.8-nocomment",
+  "commands": [
+    [
+      "clang",
+      "-O2",
+      "-o",
+      "unstripped",
+      "hello.c"
+    ],
+    [
+      "objcopy",
+      "-R",
+      ".comment",
+      "unstripped",
+      "nocomment"
+    ]
+  ],
+  "facts": {
+    "architecture": "x86_64",
+    "format": "elf",
+    "linker_version": null,
+    "required_versions": [
+      "GLIBC_2.2.5",
+      "GLIBC_2.34"
+    ],
+    "rich_header": null,
+    "sections": [
+      {
+        "name": ".rodata",
+        "strings": []
+      }
+    ]
+  },
+  "image": "docker.io/library/gcc@sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b",
+  "needles_sha256": "66023ec2cf66bbc3deeb0898b39cd4ef30bd6a634a32269884388a2de0578369",
+  "platform": "linux/amd64",
+  "schema": "fission-data/detection-fixture/1",
+  "sha256": "400cb07c9e45d722c28e3c05654f06c44b7554067fffde588e886632dc933ae4",
+  "sources": {
+    "hello.c": "6c9c15584f97616d4faf43700652c537ec4167ab31406b97d576bba9fa71e98f"
+  },
+  "toolchains": [
+    {
+      "archives": [
+        "1ead36b3dfcb774b57be530df42bec70ab2d239fbce9889447c7a29a4ddc1ae6"
+      ],
+      "family": "clang",
+      "id": "clang-20.1.8",
+      "version": "20.1.8"
+    }
+  ]
+}

@@ -1,0 +1,89 @@
+{
+  "binary": "unstripped",
+  "bytes": 4612688,
+  "case": "rustc-1.101.0",
+  "commands": [
+    [
+      "rustc",
+      "-C",
+      "opt-level=2",
+      "-o",
+      "unstripped",
+      "hello.rs"
+    ],
+    [
+      "rustc",
+      "-C",
+      "opt-level=2",
+      "-C",
+      "strip=symbols",
+      "-o",
+      "stripped",
+      "hello.rs"
+    ]
+  ],
+  "facts": {
+    "architecture": "x86_64",
+    "format": "elf",
+    "linker_version": null,
+    "required_versions": [
+      "GCC_3.0",
+      "GCC_3.3",
+      "GCC_4.2.0",
+      "GLIBC_2.2.5",
+      "GLIBC_2.3",
+      "GLIBC_2.3.4",
+      "GLIBC_2.14",
+      "GLIBC_2.16",
+      "GLIBC_2.18",
+      "GLIBC_2.28",
+      "GLIBC_2.30",
+      "GLIBC_2.32",
+      "GLIBC_2.33",
+      "GLIBC_2.34",
+      "GLIBC_2.3"
+    ],
+    "rich_header": null,
+    "sections": [
+      {
+        "name": ".rodata",
+        "strings": [
+          "/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core/src/str/pattern.rs",
+          "/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core/src/io/write.rs",
+          "/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core/src/ops/function.rs",
+          "/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core/src/num/wrapping.rs",
+          "/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core/src/slice/sort/shared/smallsort.rs",
+          "/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core/src/fmt/mod.rs",
+          "/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core/src/str/lossy.rs",
+          "/rustc/4fe83d837d4fb63f0c49e9bf5c74ea07cb8ced25/library/core/src/byte_str/mod.rs"
+        ]
+      },
+      {
+        "name": ".comment",
+        "strings": [
+          "GCC: (GNU) 14.4.0",
+          "rustc version 1.101.0 (4fe83d837 2026-12-22)"
+        ]
+      }
+    ]
+  },
+  "image": "docker.io/library/gcc@sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b",
+  "needles_sha256": "66023ec2cf66bbc3deeb0898b39cd4ef30bd6a634a32269884388a2de0578369",
+  "platform": "linux/amd64",
+  "schema": "fission-data/detection-fixture/1",
+  "sha256": "d56f2468e9ef8eed29dfe8e8c16b7d783317d6851ca41d977748a22f46b43185",
+  "sources": {
+    "hello.rs": "4dcbd40ad9668e8087e06695bd3df4bbd9a4aefda6261707586c380a89e5af76"
+  },
+  "toolchains": [
+    {
+      "archives": [
+        "e4b015cbd2cc8abd44ab79e97f813e9f6053069ef1cb3093829d2f25e1a6baed",
+        "6114df92459b012144a6cdefd7779549344a115cb145d55541a51cba7719b3b4"
+      ],
+      "family": "rustc",
+      "id": "rustc-1.101.0",
+      "version": "1.101.0"
+    }
+  ]
+}

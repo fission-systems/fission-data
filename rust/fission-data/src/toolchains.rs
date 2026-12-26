@@ -598,6 +598,14 @@ fn records(path: &Path) -> Result<Vec<Value>> {
         .collect()
 }
 
+/// Whether a compiler record names a family and no release of it, as the
+/// records that detection rules point at do. No data is built with a family,
+/// so there is no pin to check, and a build cannot name such a record.
+fn names_no_release(record: &Value) -> Result<bool> {
+    let descriptor = record.at("payload")?.at("descriptor")?;
+    Ok(*descriptor == Value::table([("scope", Value::str("family"))]))
+}
+
 /// The compilers that the records of `paths` name, and the images that builds
 /// ran in. A build may name a compiler that another file describes.
 fn record_uses(root: &Path, paths: &BTreeSet<PathBuf>, uses: &mut Vec<Use>) -> Result<()> {
@@ -607,7 +615,7 @@ fn record_uses(root: &Path, paths: &BTreeSet<PathBuf>, uses: &mut Vec<Use>) -> R
         let records = records(path)?;
         let mut here = BTreeMap::new();
         for record in &records {
-            if record.at("record_kind")?.as_str()? == "compiler" {
+            if record.at("record_kind")?.as_str()? == "compiler" && !names_no_release(record)? {
                 let id = text(record, "entity_id")?;
                 let compiler = described(record)?;
                 everywhere.insert(id.clone(), compiler.clone());
@@ -622,7 +630,7 @@ fn record_uses(root: &Path, paths: &BTreeSet<PathBuf>, uses: &mut Vec<Use>) -> R
             let location = format!("{shown}: {id}");
             match record.at("record_kind")?.as_str()? {
                 // Its own description, not that of another record of its id.
-                "compiler" => {
+                "compiler" if !names_no_release(record)? => {
                     let own = described(record)?;
                     uses.push(Use {
                         location,

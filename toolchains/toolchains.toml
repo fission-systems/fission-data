@@ -231,6 +231,31 @@ sha256 = "958455419baa6365f0cf410432cc909787a39a23ad36a94b1feef65fef7f5b2b"
 bytes = 1828407308
 checksum_origin = "github-asset-digest"
 
+# The last release that writes no version into `.comment`, pinned for the
+# detection fixture that shows what is then reported (docs/DETECTION_RULES.md).
+[[toolchain]]
+id = "rustc-1.72.1"
+family = "rustc"
+version = "1.72.1"
+license = "MIT OR Apache-2.0"
+environment = "gcc-14.4.0"
+
+[[toolchain.platform]]
+platform = "linux/amd64"
+target = "x86_64-unknown-linux-gnu"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2023-09-19/rustc-1.72.1-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "df30342d3cc16c9688b6121301397489f2f07c2c8cbd074c74857cc70e61281b"
+bytes = 67370096
+checksum_origin = "publisher-manifest"
+
+[[toolchain.platform.archive]]
+url = "https://static.rust-lang.org/dist/2023-09-19/rust-std-1.72.1-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "35d7f3099c801fc0899453318a538ec55b9a4641279943479912d7784236338b"
+bytes = 28253688
+checksum_origin = "publisher-manifest"
+
 [[toolchain]]
 id = "rustc-1.97.1"
 family = "rustc"

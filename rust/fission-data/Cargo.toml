@@ -12,7 +12,8 @@ publish = false
 # Unicode case folding for the reviewer/author self-approval check.
 caseless = "0.2"
 # The reader: canonical JSON, the FPK2 reader, target contexts and trust rules;
-# `writer` for the names-only images that `collect build` makes.
+# `writer` for the names-only images that `collect build` makes and for the
+# embedded detection image.
 fission-kb = { path = "../fission-kb", features = ["writer"] }
 # `collect`: the XZ archives in Debian packages and Rust distributions.
 lzma-rust2 = { version = "0.15", default-features = false, features = ["std", "xz"] }
@@ -24,6 +25,8 @@ flate2 = { workspace = true, features = ["zlib"] }
 # Build the bundled zlib so that the bytes do not depend on the system's.
 libz-sys = { version = "1", default-features = false, features = ["static"] }
 indexmap = "2"
+# Reads the binaries that detection fixtures are captured from.
+object = { version = "0.37", default-features = false, features = ["read_core", "elf", "pe", "std"] }
 regex = "1"
 serde_json = "1.0"
 sha2.workspace = true

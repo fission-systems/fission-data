@@ -23,8 +23,10 @@ produced by `fission-data`:
   (`src/detection.rs`, `detect_binary`,
   [`docs/DETECTION_RULES.md`](../../docs/DETECTION_RULES.md)): a rule file
   format, a matcher that bounds untrusted input, and candidates with their
-  evidence from PatternDB `binary-detection` records. No rules or records are
-  committed yet;
+  evidence from PatternDB `binary-detection` records. Rules for GCC, Clang, Go
+  and Rust on x86_64 ELF are compiled into the crate
+  (`KnowledgeResolver::embedded_detection`), so they need no file and no
+  environment variable;
 - Target Context validation/matching and fail-closed trust
   projection/policy resolution with pinned golden vectors
   (`src/target.rs`, `src/trust.rs`, `tests/golden/fkb_trust_vectors.json`);

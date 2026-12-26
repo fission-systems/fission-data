@@ -156,6 +156,11 @@
           "type": "string",
           "pattern": ".*@sha256:[0-9a-f]{64}$"
         },
+        "archive": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Static library that the build leaves, relative to the source tree; defaults to libz.a."
+        },
         "jsonl": {
           "type": "string",
           "pattern": "^databases/types/.+/types\\.jsonl$"
@@ -203,6 +208,11 @@
         "toolchain_image": {
           "type": "string",
           "pattern": ".*@sha256:[0-9a-f]{64}$"
+        },
+        "archive": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Static library that the build leaves, relative to the source tree; defaults to libz.a."
         },
         "jsonl": {
           "type": "string",

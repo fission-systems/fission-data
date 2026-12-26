@@ -107,14 +107,22 @@ pub fn functions(data: &[u8]) -> Result<Corpus> {
         .rela_by_section()?
         .into_iter()
         .map(|(section, entries)| {
-            let mut entries: Vec<(u64, u64)> = entries
-                .into_iter()
-                .map(|entry| (entry.offset, relocation_width(entry.kind)))
-                .collect();
-            entries.sort_unstable();
-            (section, entries)
+            let mut found: Vec<(u64, u64)> = Vec::new();
+            for entry in entries {
+                let Some(width) = relocation_width(entry.kind) else {
+                    return Err(Error::value(format!(
+                        "unknown relocation type {}",
+                        entry.kind
+                    )));
+                };
+                if width > 0 {
+                    found.push((entry.offset, width));
+                }
+            }
+            found.sort_unstable();
+            Ok((section, found))
         })
-        .collect();
+        .collect::<Result<HashMap<usize, Vec<(u64, u64)>>>>()?;
     for function in functions {
         let entries = relocations.entry(function.section).or_default();
         let end = function.start.saturating_add(function.size);

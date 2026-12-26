@@ -307,6 +307,46 @@ fn the_commands_of_the_python_builder_are_run() {
 }
 
 #[test]
+fn duplicate_long_and_case_colliding_members_are_written_separately() {
+    let tools = Fake::new(&[
+        ("free.o", b"one".to_vec()),
+        ("an_object_with_a_long_name.o", b"long".to_vec()),
+        ("free.o", b"second".to_vec()),
+        ("_Exit.o", b"upper".to_vec()),
+        ("_exit.o", b"lower".to_vec()),
+    ]);
+    let data = support::archive(&source_entries());
+    let work = tempfile::tempdir().unwrap();
+    let compiled = compile_archive(&data, &tools, work.path()).unwrap();
+    assert_eq!(
+        compiled
+            .objects
+            .iter()
+            .map(|object| object.name.as_str())
+            .collect::<Vec<_>>(),
+        [
+            "_Exit.o",
+            "_exit+2.o",
+            "an_object_with_a_long_name.o",
+            "free+2.o",
+            "free.o",
+        ]
+    );
+    for (name, expected) in [
+        ("_Exit.o", &b"upper"[..]),
+        ("_exit+2.o", b"lower"),
+        ("an_object_with_a_long_name.o", b"long"),
+        ("free+2.o", b"second"),
+        ("free.o", b"one"),
+    ] {
+        assert_eq!(
+            fs::read(compiled.host_directory.join(name)).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
 fn the_objects_are_exported_with_a_digest_manifest() {
     let data = support::archive(&source_entries());
     let work = tempfile::tempdir().unwrap();

@@ -17,7 +17,6 @@
     "binding",
     "address",
     "size",
-    "source",
     "code_sha256",
     "normalized_code_sha256",
     "normalized_code_sample",
@@ -79,6 +78,7 @@
     "size": { "type": "integer", "minimum": 1 },
     "source": {
       "type": "object",
+      "description": "Source file and line of the function, omitted when the object has no DWARF line information for it.",
       "additionalProperties": false,
       "required": ["file", "line"],
       "properties": {

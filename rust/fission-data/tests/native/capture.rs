@@ -204,7 +204,13 @@ impl Toolchain for Fake {
                 fs::write(host(linked), linked_program(b"", "linked")).unwrap();
                 String::new()
             }
-            ["./configure", ..] | ["make", ..] | ["ar", ..] => String::new(),
+            ["./configure", ..] | ["ar", ..] => String::new(),
+            ["make", ..] => {
+                let root = build.host.join("zlib-1.3.1");
+                fs::create_dir_all(&root).unwrap();
+                fs::write(root.join("libz.a"), b"!<arch>\n").unwrap();
+                String::new()
+            }
             ["uname", "-s"] => "Linux\n".to_owned(),
             ["uname", "-m"] => "x86_64\n".to_owned(),
             ["getconf", "LONG_BIT"] => "64\n".to_owned(),

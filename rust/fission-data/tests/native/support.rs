@@ -34,6 +34,8 @@ pub struct Elf<'a> {
     pub data: u8,
     /// The contents of a `.comment` section; none is written without them.
     pub comment: &'a [u8],
+    /// Whether a `.debug_line` section is written.
+    pub debug_line: bool,
 }
 
 impl Default for Elf<'_> {
@@ -48,6 +50,7 @@ impl Default for Elf<'_> {
             class: 2,
             data: 1,
             comment: b"",
+            debug_line: false,
         }
     }
 }
@@ -77,6 +80,9 @@ impl Elf<'_> {
         });
         if !self.comment.is_empty() {
             names.push(".comment");
+        }
+        if self.debug_line {
+            names.push(".debug_line");
         }
         let index_of: HashMap<&str, u32> = names.iter().copied().zip(1..).collect();
 
@@ -130,6 +136,7 @@ impl Elf<'_> {
                 ".rela.text" => (&rela, SHT_RELA, 0x40, 8),
                 ".shstrtab" => (&shstrtab, SHT_STRTAB, 0, 1),
                 ".comment" => (self.comment, SHT_PROGBITS, 0, 1),
+                ".debug_line" => (&[0], SHT_PROGBITS, 0, 1),
                 _ => (b"", SHT_STRTAB, 0, 1),
             };
             pad(&mut body, alignment);
@@ -180,6 +187,272 @@ impl Elf<'_> {
         body[62..64].copy_from_slice(&(index_of[".shstrtab"] as u16).to_le_bytes());
         body
     }
+}
+
+/// A symbol of [`Sections`], by the name of its section; `""` is undefined.
+pub struct NamedSym<'a> {
+    pub name: &'a str,
+    pub kind: u8,
+    pub binding: u8,
+    pub section: &'a str,
+    pub value: u64,
+    pub size: u64,
+}
+
+/// A section of [`Sections`] with its relocations.
+pub struct SectionSpec<'a> {
+    pub name: &'a str,
+    pub kind: u32,
+    pub flags: u64,
+    pub data: &'a [u8],
+    pub relocations: &'a [Rela<'a>],
+}
+
+/// A relocatable ELF64 object with arbitrary sections, for the cases that
+/// need more than one executable section or non-executable sections.
+pub struct Sections<'a> {
+    pub sections: &'a [SectionSpec<'a>],
+    pub symbols: &'a [NamedSym<'a>],
+}
+
+impl Sections<'_> {
+    pub fn build(&self) -> Vec<u8> {
+        let mut names: Vec<String> = self
+            .sections
+            .iter()
+            .map(|section| section.name.to_owned())
+            .collect();
+        for name in [".strtab", ".symtab", ".shstrtab"] {
+            names.push(name.to_owned());
+        }
+        let section_index: HashMap<&str, u32> = self
+            .sections
+            .iter()
+            .map(|section| section.name)
+            .zip(1..)
+            .collect();
+        for section in self.sections {
+            if !section.relocations.is_empty() {
+                names.push(format!(".rela{}", section.name));
+            }
+        }
+        let index_of: HashMap<&str, u32> = names
+            .iter()
+            .enumerate()
+            .map(|(index, name)| (name.as_str(), index as u32 + 1))
+            .collect();
+
+        let mut strtab = vec![0];
+        let mut name_offsets: HashMap<&str, u32> = HashMap::new();
+        for symbol in self.symbols {
+            name_offsets
+                .entry(symbol.name)
+                .or_insert_with(|| add_string(&mut strtab, symbol.name));
+        }
+        let symbol_indices: HashMap<&str, u64> = self
+            .symbols
+            .iter()
+            .map(|symbol| symbol.name)
+            .zip(1..)
+            .collect();
+        let mut symtab = vec![0; 24];
+        for symbol in self.symbols {
+            let section = if symbol.section.is_empty() {
+                0
+            } else {
+                u16::try_from(section_index[symbol.section]).unwrap()
+            };
+            symtab.extend(name_offsets[symbol.name].to_le_bytes());
+            symtab.extend([(symbol.binding << 4) | symbol.kind, 0]);
+            symtab.extend(section.to_le_bytes());
+            symtab.extend(symbol.value.to_le_bytes());
+            symtab.extend(symbol.size.to_le_bytes());
+        }
+        let mut rela: HashMap<&str, Vec<u8>> = HashMap::new();
+        for section in self.sections {
+            if section.relocations.is_empty() {
+                continue;
+            }
+            let mut bytes = Vec::new();
+            for &(offset, kind, symbol, addend) in section.relocations {
+                bytes.extend(offset.to_le_bytes());
+                bytes.extend(((symbol_indices[symbol] << 32) | u64::from(kind)).to_le_bytes());
+                bytes.extend(addend.to_le_bytes());
+            }
+            rela.insert(section.name, bytes);
+        }
+
+        let mut shstrtab = vec![0];
+        let section_names: HashMap<&str, u32> = names
+            .iter()
+            .map(|name| (name.as_str(), add_string(&mut shstrtab, name)))
+            .collect();
+
+        let mut body = vec![0; 64];
+        body[..4].copy_from_slice(b"\x7fELF");
+        body[4] = 2;
+        body[5] = 1;
+        body[6] = 1;
+
+        let mut headers = vec![[0_u64; 9]];
+        let emit = |body: &mut Vec<u8>,
+                    headers: &mut Vec<[u64; 9]>,
+                    name: &str,
+                    kind: u32,
+                    flags: u64,
+                    content: &[u8],
+                    link: u64,
+                    info: u64,
+                    entry: u64| {
+            let alignment = if entry == 0 { 1 } else { 8 };
+            pad(body, alignment);
+            headers.push([
+                u64::from(section_names[name]),
+                u64::from(kind),
+                flags,
+                body.len() as u64,
+                content.len() as u64,
+                link,
+                info,
+                alignment as u64,
+                entry,
+            ]);
+            if kind != 8 {
+                body.extend(content);
+            }
+        };
+        for section in self.sections {
+            emit(
+                &mut body,
+                &mut headers,
+                section.name,
+                section.kind,
+                section.flags,
+                section.data,
+                0,
+                0,
+                0,
+            );
+        }
+        let symtab_index = u64::from(index_of[".symtab"]);
+        let strtab_index = u64::from(index_of[".strtab"]);
+        emit(
+            &mut body,
+            &mut headers,
+            ".strtab",
+            SHT_STRTAB,
+            0,
+            &strtab,
+            0,
+            0,
+            0,
+        );
+        emit(
+            &mut body,
+            &mut headers,
+            ".symtab",
+            SHT_SYMTAB,
+            0,
+            &symtab,
+            strtab_index,
+            1,
+            24,
+        );
+        emit(
+            &mut body,
+            &mut headers,
+            ".shstrtab",
+            SHT_STRTAB,
+            0,
+            &shstrtab,
+            0,
+            0,
+            0,
+        );
+        for section in self.sections {
+            if let Some(bytes) = rela.get(section.name) {
+                let name = format!(".rela{}", section.name);
+                emit(
+                    &mut body,
+                    &mut headers,
+                    &name,
+                    SHT_RELA,
+                    0x40,
+                    bytes,
+                    symtab_index,
+                    u64::from(section_index[section.name]),
+                    24,
+                );
+            }
+        }
+        pad(&mut body, 8);
+        let table = body.len() as u64;
+        for [name, kind, flags, offset, size, link, info, alignment, entry] in &headers {
+            body.extend((*name as u32).to_le_bytes());
+            body.extend((*kind as u32).to_le_bytes());
+            body.extend(flags.to_le_bytes());
+            body.extend(0_u64.to_le_bytes());
+            body.extend(offset.to_le_bytes());
+            body.extend(size.to_le_bytes());
+            body.extend((*link as u32).to_le_bytes());
+            body.extend((*info as u32).to_le_bytes());
+            body.extend(alignment.to_le_bytes());
+            body.extend(entry.to_le_bytes());
+        }
+
+        body[16..18].copy_from_slice(&1_u16.to_le_bytes());
+        body[18..20].copy_from_slice(&62_u16.to_le_bytes());
+        body[20..24].copy_from_slice(&1_u32.to_le_bytes());
+        body[40..48].copy_from_slice(&table.to_le_bytes());
+        body[52..54].copy_from_slice(&64_u16.to_le_bytes());
+        body[58..60].copy_from_slice(&64_u16.to_le_bytes());
+        body[60..62].copy_from_slice(&(headers.len() as u16).to_le_bytes());
+        body[62..64].copy_from_slice(&(index_of[".shstrtab"] as u16).to_le_bytes());
+        body
+    }
+}
+
+/// A GNU `ar` archive of `members`, with a long-name table when a member name
+/// needs one. Member names need not be unique.
+pub fn library_of(members: &[(String, Vec<u8>)]) -> Vec<u8> {
+    let mut long = Vec::new();
+    let mut fields = Vec::new();
+    for (name, _) in members {
+        let field = if name.len() <= 15 && !name.contains('/') {
+            format!("{name}/")
+        } else {
+            let offset = long.len();
+            long.extend(name.as_bytes());
+            long.push(b'/');
+            long.push(b'\n');
+            format!("/{offset}")
+        };
+        fields.push(field);
+    }
+    let push = |out: &mut Vec<u8>, field: &str, data: &[u8]| {
+        let header = format!(
+            "{field:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+            0,
+            0,
+            0,
+            644,
+            data.len()
+        );
+        assert_eq!(header.len(), 60);
+        out.extend(header.as_bytes());
+        out.extend(data);
+        if data.len() % 2 == 1 {
+            out.push(b'\n');
+        }
+    };
+    let mut out = b"!<arch>\n".to_vec();
+    if !long.is_empty() {
+        push(&mut out, "//", &long);
+    }
+    for ((_, data), field) in members.iter().zip(fields) {
+        push(&mut out, &field, data);
+    }
+    out
 }
 
 /// One entry of a source archive.
@@ -368,6 +641,8 @@ impl Toolchain for Fake {
                 for (name, data) in &self.objects {
                     fs::write(self.source_directory().join(name), data).unwrap();
                 }
+                let library = library_of(&self.objects);
+                fs::write(self.source_directory().join("libz.a"), library).unwrap();
                 String::new()
             }
             "ar" => self

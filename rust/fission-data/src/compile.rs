@@ -3,17 +3,18 @@
 //! toolchain. Extraction reads the objects this stage leaves behind and never
 //! compiles. The type builds share it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use regex::Regex;
 
+use crate::ar;
 use crate::container::{Invocation, Mount, Toolchain};
 use crate::error::{Error, Result};
 use crate::fpk::sha256_hex;
 use crate::json::indented;
 use crate::repr::repr_str;
-use crate::text::{is_space, join, load_toml, read_bytes, split_lines};
+use crate::text::{join, load_toml, read_bytes, split_lines};
 use crate::value::{Key, Value};
 
 /// Where the sources are built in the container. Objects record it as their
@@ -194,29 +195,127 @@ fn check_compiler_version(version_output: &str, expected: &Value) -> Result<()> 
     Ok(())
 }
 
-/// The member `name` of the library in the source tree. Its name becomes a
-/// host path, so it must stay in the tree.
-fn object_file(source_directory: &Path, name: &str) -> Result<ObjectFile> {
-    if matches!(name, "." | "..") || name.contains(['/', '\\']) {
+/// A member name becomes a host path, so it must stay in one directory.
+fn check_object_name(name: &str) -> Result<()> {
+    if matches!(name, "" | "." | "..") || name.contains(['/', '\\']) {
         return Err(Error::value(format!(
             "unsafe object name {}",
             repr_str(name)
         )));
     }
-    let path = source_directory.join(name);
-    let metadata = std::fs::symlink_metadata(&path).map_err(|error| Error::os(&error, &path))?;
-    if !metadata.is_file() {
+    Ok(())
+}
+
+/// The name of the `ordinal`th member called `name`.
+fn numbered(name: &str, ordinal: usize) -> String {
+    match name.rsplit_once('.') {
+        Some((stem, extension)) => format!("{stem}+{ordinal}.{extension}"),
+        None => format!("{name}+{ordinal}"),
+    }
+}
+
+/// The file `relative` of the tree, reached through no symbolic link.
+fn file_in_tree(tree: &Path, relative: &str) -> Result<PathBuf> {
+    let mut path = tree.to_path_buf();
+    let mut is_file = false;
+    for part in relative.split('/') {
+        if part.is_empty() || part == "." || part == ".." || part.contains('\\') {
+            return Err(Error::value(format!(
+                "unsafe library path {}",
+                repr_str(relative)
+            )));
+        }
+        path.push(part);
+        let metadata =
+            std::fs::symlink_metadata(&path).map_err(|error| Error::os(&error, &path))?;
+        if metadata.is_symlink() {
+            return Err(Error::value(format!(
+                "{}: is a symbolic link",
+                path.display()
+            )));
+        }
+        is_file = metadata.is_file();
+    }
+    if !is_file {
         return Err(Error::value(format!(
             "{}: is not a regular file",
             path.display()
         )));
     }
-    let data = read_bytes(&path)?;
-    Ok(ObjectFile {
-        name: name.to_owned(),
-        bytes: data.len() as u64,
-        sha256: sha256_hex(&data),
-    })
+    Ok(path)
+}
+
+/// Writes each member of the library to a file of its own and lists them by
+/// name. Members may share a name, or differ only in case, which a host file
+/// system may not tell apart: the later ones are numbered in archive order.
+fn write_objects(
+    library: &str,
+    members: &[(String, &[u8])],
+    directory: &Path,
+) -> Result<Vec<ObjectFile>> {
+    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
+    let mut taken = BTreeSet::new();
+    let mut objects = Vec::new();
+    for (name, data) in members {
+        let ordinal = seen.entry(name.to_lowercase()).or_default();
+        *ordinal += 1;
+        let unique = if *ordinal == 1 {
+            name.clone()
+        } else {
+            numbered(name, *ordinal)
+        };
+        if !taken.insert(unique.to_lowercase()) {
+            return Err(Error::value(format!(
+                "{library}: two members would be named {}",
+                repr_str(&unique)
+            )));
+        }
+        let path = directory.join(&unique);
+        if let Ok(metadata) = std::fs::symlink_metadata(&path) {
+            if metadata.is_symlink() {
+                return Err(Error::value(format!(
+                    "{}: is a symbolic link",
+                    path.display()
+                )));
+            }
+        }
+        std::fs::write(&path, data).map_err(|error| Error::os(&error, &path))?;
+        objects.push(ObjectFile {
+            name: unique,
+            bytes: data.len() as u64,
+            sha256: sha256_hex(data),
+        });
+    }
+    objects.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(objects)
+}
+
+/// The members of the static library `relative` of the tree, written into the
+/// tree, once `ar` of the toolchain has listed the same ones.
+fn library_objects(tree: &Path, relative: &str, listing: &str) -> Result<Vec<ObjectFile>> {
+    let mut listed: Vec<&str> = listing
+        .split(|c: char| c.is_ascii_whitespace())
+        .filter(|name| !name.is_empty())
+        .collect();
+    for name in &listed {
+        check_object_name(name)?;
+    }
+    let data = read_bytes(&file_in_tree(tree, relative)?)?;
+    let members =
+        ar::library(&data).map_err(|error| Error::value(format!("{relative}: {error}")))?;
+    let mut held = Vec::new();
+    for (name, _) in &members {
+        check_object_name(name)?;
+        held.push(name.as_str());
+    }
+    listed.sort_unstable();
+    held.sort_unstable();
+    if listed != held {
+        return Err(Error::value(format!(
+            "{relative}: ar lists other members than it holds"
+        )));
+    }
+    write_objects(relative, &members, tree)
 }
 
 /// Builds the library of one build entry below the empty directory
@@ -286,13 +385,12 @@ pub fn compile(
     let cflags = format!("CFLAGS={}", flag_texts.join(" "));
     run(cwd, &env, &["make", "-j1", LIBRARY, &cflags])?;
 
-    let listing = run(cwd, &[], &["ar", "t", LIBRARY])?;
-    let mut names: Vec<&str> = listing.split(is_space).filter(|n| !n.is_empty()).collect();
-    names.sort_unstable();
-    let objects: Vec<ObjectFile> = names
-        .into_iter()
-        .map(|name| object_file(&host_directory, name))
-        .collect::<Result<_>>()?;
+    let library = match spec.entry("archive")? {
+        Some(value) => value.as_str()?,
+        None => LIBRARY,
+    };
+    let listing = run(cwd, &[], &["ar", "t", library])?;
+    let objects = library_objects(&host_directory, library, &listing)?;
 
     let listed = objects
         .iter()

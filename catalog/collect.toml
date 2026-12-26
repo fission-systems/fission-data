@@ -9,7 +9,10 @@
 #
 # "members" are exact paths inside the .deb data archive or the .tar.xz.
 # "license" is what the package's own files state for the code in those members.
-# No entry has been approved for redistribution.
+# Redistribution approved by the sole repository maintainer on 2026-12-26.
+# Note: includes LGPL-2.1-or-later and GPL-3.0-or-later WITH GCC-exception-3.1
+# packages alongside permissive licenses; preserve copyright notices and any
+# applicable license obligations when distributing derived artifacts.
 #
 # Compilers (Debian buildinfo and object markers; the .a files carry no .comment):
 # bookworm builds most of these with GCC 12, a line toolchains/toolchains.toml holds
@@ -27,7 +30,7 @@ version = "2.36-9+deb12u14"
 platform = "linux-x86_64"
 license = "LGPL-2.1-or-later AND BSD-3-Clause AND ISC AND SunPro AND Inner-Net-2.0 AND LicenseRef-DEC"
 license_source = "usr/share/doc/libc6-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libBrokenLocale.a",
     "usr/lib/x86_64-linux-gnu/libc.a",
@@ -48,7 +51,7 @@ version = "1.2.3-1"
 platform = "linux-x86_64"
 license = "MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND SunPro AND LicenseRef-public-domain"
 license_source = "usr/share/doc/musl-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-musl/libc.a",
 ]
@@ -68,7 +71,7 @@ version = "12.2.0-14+deb12u1"
 platform = "linux-x86_64"
 license = "GPL-3.0-or-later WITH GCC-exception-3.1"
 license_source = "usr/share/doc/gcc-12-base/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/gcc/x86_64-linux-gnu/12/libstdc++.a",
     "usr/lib/gcc/x86_64-linux-gnu/12/libstdc++fs.a",
@@ -85,7 +88,7 @@ version = "1:14.0.6-12"
 platform = "linux-x86_64"
 license = "Apache-2.0 WITH LLVM-exception"
 license_source = "usr/share/doc/libc++-14-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/llvm-14/lib/libc++.a",
     "usr/lib/llvm-14/lib/libc++experimental.a",
@@ -102,7 +105,7 @@ version = "1:14.0.6-12"
 platform = "linux-x86_64"
 license = "Apache-2.0 WITH LLVM-exception"
 license_source = "usr/share/doc/libc++abi-14-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/llvm-14/lib/libc++abi.a",
 ]
@@ -118,7 +121,7 @@ version = "1:1.2.13.dfsg-1"
 platform = "linux-x86_64"
 license = "Zlib"
 license_source = "usr/share/doc/zlib1g-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libz.a",
 ]
@@ -134,7 +137,7 @@ version = "1.5.4+dfsg2-5"
 platform = "linux-x86_64"
 license = "(BSD-3-Clause OR GPL-2.0-only) AND MIT"
 license_source = "usr/share/doc/libzstd-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libzstd.a",
 ]
@@ -150,7 +153,7 @@ version = "1.9.4-1"
 platform = "linux-x86_64"
 license = "BSD-2-Clause"
 license_source = "usr/share/doc/liblz4-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/liblz4.a",
 ]
@@ -166,7 +169,7 @@ version = "1.0.9-2+b6"
 platform = "linux-x86_64"
 license = "MIT"
 license_source = "usr/share/doc/libbrotli-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libbrotlicommon.a",
     "usr/lib/x86_64-linux-gnu/libbrotlidec.a",
@@ -184,7 +187,7 @@ version = "3.0.20-1~deb12u2"
 platform = "linux-x86_64"
 license = "Apache-2.0"
 license_source = "usr/share/doc/libssl-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libcrypto.a",
     "usr/lib/x86_64-linux-gnu/libssl.a",
@@ -201,7 +204,7 @@ version = "1.0.18-1+deb12u1"
 platform = "linux-x86_64"
 license = "ISC AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-public-domain"
 license_source = "usr/share/doc/libsodium-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libsodium.a",
 ]
@@ -217,7 +220,7 @@ version = "2.28.3-1"
 platform = "linux-x86_64"
 license = "Apache-2.0"
 license_source = "usr/share/doc/libmbedtls-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libmbedcrypto.a",
     "usr/lib/x86_64-linux-gnu/libmbedtls.a",
@@ -236,7 +239,7 @@ version = "3.40.1-2+deb12u2"
 platform = "linux-x86_64"
 license = "blessing"
 license_source = "usr/include/sqlite3.h"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libsqlite3.a",
 ]
@@ -252,7 +255,7 @@ version = "7.88.1-10+deb12u15"
 platform = "linux-x86_64"
 license = "curl AND ISC AND BSD-3-Clause"
 license_source = "usr/share/doc/libcurl4-openssl-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libcurl.a",
 ]
@@ -268,7 +271,7 @@ version = "1.44.2-1+deb12u1"
 platform = "linux-x86_64"
 license = "MIT AND ISC AND BSD-2-Clause"
 license_source = "usr/share/doc/libuv1-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libuv_a.a",
 ]
@@ -284,7 +287,7 @@ version = "2.36-9+deb12u14"
 platform = "linux-aarch64"
 license = "LGPL-2.1-or-later AND BSD-3-Clause AND ISC AND SunPro AND Inner-Net-2.0 AND LicenseRef-DEC"
 license_source = "usr/share/doc/libc6-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libBrokenLocale.a",
     "usr/lib/aarch64-linux-gnu/libc.a",
@@ -304,7 +307,7 @@ version = "1.2.3-1"
 platform = "linux-aarch64"
 license = "MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND SunPro AND LicenseRef-public-domain"
 license_source = "usr/share/doc/musl-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-musl/libc.a",
 ]
@@ -324,7 +327,7 @@ version = "12.2.0-14+deb12u1"
 platform = "linux-aarch64"
 license = "GPL-3.0-or-later WITH GCC-exception-3.1"
 license_source = "usr/share/doc/gcc-12-base/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/gcc/aarch64-linux-gnu/12/libstdc++.a",
     "usr/lib/gcc/aarch64-linux-gnu/12/libstdc++fs.a",
@@ -341,7 +344,7 @@ version = "1:14.0.6-12"
 platform = "linux-aarch64"
 license = "Apache-2.0 WITH LLVM-exception"
 license_source = "usr/share/doc/libc++-14-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/llvm-14/lib/libc++.a",
     "usr/lib/llvm-14/lib/libc++experimental.a",
@@ -358,7 +361,7 @@ version = "1:14.0.6-12"
 platform = "linux-aarch64"
 license = "Apache-2.0 WITH LLVM-exception"
 license_source = "usr/share/doc/libc++abi-14-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/llvm-14/lib/libc++abi.a",
 ]
@@ -374,7 +377,7 @@ version = "1:1.2.13.dfsg-1"
 platform = "linux-aarch64"
 license = "Zlib"
 license_source = "usr/share/doc/zlib1g-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libz.a",
 ]
@@ -390,7 +393,7 @@ version = "1.5.4+dfsg2-5"
 platform = "linux-aarch64"
 license = "(BSD-3-Clause OR GPL-2.0-only) AND MIT"
 license_source = "usr/share/doc/libzstd-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libzstd.a",
 ]
@@ -406,7 +409,7 @@ version = "1.9.4-1"
 platform = "linux-aarch64"
 license = "BSD-2-Clause"
 license_source = "usr/share/doc/liblz4-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/liblz4.a",
 ]
@@ -422,7 +425,7 @@ version = "1.0.9-2+b6"
 platform = "linux-aarch64"
 license = "MIT"
 license_source = "usr/share/doc/libbrotli-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libbrotlicommon.a",
     "usr/lib/aarch64-linux-gnu/libbrotlidec.a",
@@ -440,7 +443,7 @@ version = "3.0.20-1~deb12u2"
 platform = "linux-aarch64"
 license = "Apache-2.0"
 license_source = "usr/share/doc/libssl-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libcrypto.a",
     "usr/lib/aarch64-linux-gnu/libssl.a",
@@ -457,7 +460,7 @@ version = "1.0.18-1+deb12u1"
 platform = "linux-aarch64"
 license = "ISC AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-public-domain"
 license_source = "usr/share/doc/libsodium-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libsodium.a",
 ]
@@ -473,7 +476,7 @@ version = "2.28.3-1"
 platform = "linux-aarch64"
 license = "Apache-2.0"
 license_source = "usr/share/doc/libmbedtls-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libmbedcrypto.a",
     "usr/lib/aarch64-linux-gnu/libmbedtls.a",
@@ -492,7 +495,7 @@ version = "3.40.1-2+deb12u2"
 platform = "linux-aarch64"
 license = "blessing"
 license_source = "usr/include/sqlite3.h"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libsqlite3.a",
 ]
@@ -508,7 +511,7 @@ version = "7.88.1-10+deb12u15"
 platform = "linux-aarch64"
 license = "curl AND ISC AND BSD-3-Clause"
 license_source = "usr/share/doc/libcurl4-openssl-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libcurl.a",
 ]
@@ -524,7 +527,7 @@ version = "1.44.2-1+deb12u1"
 platform = "linux-aarch64"
 license = "MIT AND ISC AND BSD-2-Clause"
 license_source = "usr/share/doc/libuv1-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libuv_a.a",
 ]
@@ -544,7 +547,7 @@ version = "12.2.0-14+deb12u1+25.2+b1"
 platform = "windows-x86_64"
 license = "GPL-3.0-or-later WITH GCC-exception-3.1"
 license_source = "usr/share/doc/gcc-mingw-w64-base/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/gcc/x86_64-w64-mingw32/12-posix/libstdc++.a",
     "usr/lib/gcc/x86_64-w64-mingw32/12-posix/libstdc++fs.a",
@@ -565,7 +568,7 @@ version = "12.2.0-14+deb12u1+25.2+b1"
 platform = "windows-x86_64"
 license = "GPL-3.0-or-later WITH GCC-exception-3.1"
 license_source = "usr/share/doc/gcc-mingw-w64-base/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/gcc/x86_64-w64-mingw32/12-win32/libstdc++.a",
     "usr/lib/gcc/x86_64-w64-mingw32/12-win32/libstdc++fs.a",
@@ -582,7 +585,7 @@ version = "1.2.13+dfsg-1"
 platform = "windows-x86_64"
 license = "Zlib"
 license_source = "usr/share/doc/libz-mingw-w64-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/x86_64-w64-mingw32/lib/libz.a",
 ]
@@ -598,7 +601,7 @@ version = "2.41-12+deb13u5"
 platform = "linux-x86_64"
 license = "LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND ISC AND MIT AND SunPro AND Inner-Net-2.0 AND LicenseRef-DEC AND LicenseRef-Univ-Coimbra"
 license_source = "usr/share/doc/libc6-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libBrokenLocale.a",
     "usr/lib/x86_64-linux-gnu/libc.a",
@@ -619,7 +622,7 @@ version = "1.2.5-3.1~deb13u1"
 platform = "linux-x86_64"
 license = "MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND SunPro AND LicenseRef-public-domain"
 license_source = "usr/share/doc/musl-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-musl/libc.a",
 ]
@@ -639,7 +642,7 @@ version = "14.2.0-19"
 platform = "linux-x86_64"
 license = "GPL-3.0-or-later WITH GCC-exception-3.1 AND BSD-3-Clause"
 license_source = "usr/share/doc/gcc-14-base/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/gcc/x86_64-linux-gnu/14/libstdc++.a",
     "usr/lib/gcc/x86_64-linux-gnu/14/libstdc++exp.a",
@@ -657,7 +660,7 @@ version = "1:19.1.7-3+b1"
 platform = "linux-x86_64"
 license = "Apache-2.0 WITH LLVM-exception"
 license_source = "usr/share/doc/libc++-19-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/llvm-19/lib/libc++.a",
     "usr/lib/llvm-19/lib/libc++experimental.a",
@@ -674,7 +677,7 @@ version = "1:19.1.7-3+b1"
 platform = "linux-x86_64"
 license = "Apache-2.0 WITH LLVM-exception"
 license_source = "usr/share/doc/libc++abi-19-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/llvm-19/lib/libc++abi.a",
 ]
@@ -690,7 +693,7 @@ version = "1:1.3.dfsg+really1.3.1-1+deb13u1"
 platform = "linux-x86_64"
 license = "Zlib"
 license_source = "usr/share/doc/zlib1g-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libz.a",
 ]
@@ -706,7 +709,7 @@ version = "1.5.7+dfsg-1"
 platform = "linux-x86_64"
 license = "(BSD-3-Clause OR GPL-2.0-only) AND MIT"
 license_source = "usr/share/doc/libzstd-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libzstd.a",
 ]
@@ -722,7 +725,7 @@ version = "1.10.0-4"
 platform = "linux-x86_64"
 license = "BSD-2-Clause"
 license_source = "usr/share/doc/liblz4-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/liblz4.a",
 ]
@@ -738,7 +741,7 @@ version = "1.1.0-2+deb13u1"
 platform = "linux-x86_64"
 license = "MIT"
 license_source = "usr/share/doc/libbrotli-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libbrotlicommon.a",
     "usr/lib/x86_64-linux-gnu/libbrotlidec.a",
@@ -756,7 +759,7 @@ version = "3.5.9-1~deb13u1"
 platform = "linux-x86_64"
 license = "Apache-2.0"
 license_source = "usr/share/doc/libssl-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libcrypto.a",
     "usr/lib/x86_64-linux-gnu/libssl.a",
@@ -773,7 +776,7 @@ version = "1.0.18-1+deb13u1"
 platform = "linux-x86_64"
 license = "ISC AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-public-domain"
 license_source = "usr/share/doc/libsodium-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libsodium.a",
 ]
@@ -789,7 +792,7 @@ version = "3.6.6-0.1~deb13u1"
 platform = "linux-x86_64"
 license = "(Apache-2.0 OR GPL-2.0-or-later) AND Apache-2.0"
 license_source = "usr/share/doc/libmbedtls-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libmbedcrypto.a",
     "usr/lib/x86_64-linux-gnu/libmbedtls.a",
@@ -808,7 +811,7 @@ version = "3.46.1-7+deb13u2"
 platform = "linux-x86_64"
 license = "blessing"
 license_source = "usr/include/sqlite3.h"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libsqlite3.a",
 ]
@@ -824,7 +827,7 @@ version = "8.14.1-2+deb13u7"
 platform = "linux-x86_64"
 license = "curl AND ISC AND BSD-3-Clause"
 license_source = "usr/share/doc/libcurl4-openssl-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libcurl.a",
 ]
@@ -840,7 +843,7 @@ version = "1.50.0-2"
 platform = "linux-x86_64"
 license = "MIT AND ISC AND BSD-2-Clause"
 license_source = "usr/share/doc/libuv1-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/x86_64-linux-gnu/libuv.a",
 ]
@@ -856,7 +859,7 @@ version = "2.41-12+deb13u5"
 platform = "linux-aarch64"
 license = "LGPL-2.1-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND ISC AND MIT AND SunPro AND Inner-Net-2.0 AND LicenseRef-DEC AND LicenseRef-Univ-Coimbra"
 license_source = "usr/share/doc/libc6-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libBrokenLocale.a",
     "usr/lib/aarch64-linux-gnu/libc.a",
@@ -877,7 +880,7 @@ version = "1.2.5-3.1~deb13u1"
 platform = "linux-aarch64"
 license = "MIT AND BSD-2-Clause AND BSD-3-Clause AND ISC AND SunPro AND LicenseRef-public-domain"
 license_source = "usr/share/doc/musl-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-musl/libc.a",
 ]
@@ -897,7 +900,7 @@ version = "14.2.0-19"
 platform = "linux-aarch64"
 license = "GPL-3.0-or-later WITH GCC-exception-3.1 AND BSD-3-Clause"
 license_source = "usr/share/doc/gcc-14-base/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/gcc/aarch64-linux-gnu/14/libstdc++.a",
     "usr/lib/gcc/aarch64-linux-gnu/14/libstdc++exp.a",
@@ -915,7 +918,7 @@ version = "1:19.1.7-3+b1"
 platform = "linux-aarch64"
 license = "Apache-2.0 WITH LLVM-exception"
 license_source = "usr/share/doc/libc++-19-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/llvm-19/lib/libc++.a",
     "usr/lib/llvm-19/lib/libc++experimental.a",
@@ -932,7 +935,7 @@ version = "1:19.1.7-3+b1"
 platform = "linux-aarch64"
 license = "Apache-2.0 WITH LLVM-exception"
 license_source = "usr/share/doc/libc++abi-19-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/llvm-19/lib/libc++abi.a",
 ]
@@ -948,7 +951,7 @@ version = "1:1.3.dfsg+really1.3.1-1+deb13u1"
 platform = "linux-aarch64"
 license = "Zlib"
 license_source = "usr/share/doc/zlib1g-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libz.a",
 ]
@@ -964,7 +967,7 @@ version = "1.5.7+dfsg-1"
 platform = "linux-aarch64"
 license = "(BSD-3-Clause OR GPL-2.0-only) AND MIT"
 license_source = "usr/share/doc/libzstd-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libzstd.a",
 ]
@@ -980,7 +983,7 @@ version = "1.10.0-4"
 platform = "linux-aarch64"
 license = "BSD-2-Clause"
 license_source = "usr/share/doc/liblz4-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/liblz4.a",
 ]
@@ -996,7 +999,7 @@ version = "1.1.0-2+deb13u1"
 platform = "linux-aarch64"
 license = "MIT"
 license_source = "usr/share/doc/libbrotli-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libbrotlicommon.a",
     "usr/lib/aarch64-linux-gnu/libbrotlidec.a",
@@ -1014,7 +1017,7 @@ version = "3.5.9-1~deb13u1"
 platform = "linux-aarch64"
 license = "Apache-2.0"
 license_source = "usr/share/doc/libssl-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libcrypto.a",
     "usr/lib/aarch64-linux-gnu/libssl.a",
@@ -1031,7 +1034,7 @@ version = "1.0.18-1+deb13u1"
 platform = "linux-aarch64"
 license = "ISC AND BSD-2-Clause AND CC0-1.0 AND LicenseRef-public-domain"
 license_source = "usr/share/doc/libsodium-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libsodium.a",
 ]
@@ -1047,7 +1050,7 @@ version = "3.6.6-0.1~deb13u1"
 platform = "linux-aarch64"
 license = "(Apache-2.0 OR GPL-2.0-or-later) AND Apache-2.0"
 license_source = "usr/share/doc/libmbedtls-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libmbedcrypto.a",
     "usr/lib/aarch64-linux-gnu/libmbedtls.a",
@@ -1066,7 +1069,7 @@ version = "3.46.1-7+deb13u2"
 platform = "linux-aarch64"
 license = "blessing"
 license_source = "usr/include/sqlite3.h"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libsqlite3.a",
 ]
@@ -1082,7 +1085,7 @@ version = "8.14.1-2+deb13u7"
 platform = "linux-aarch64"
 license = "curl AND ISC AND BSD-3-Clause"
 license_source = "usr/share/doc/libcurl4-openssl-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libcurl.a",
 ]
@@ -1098,7 +1101,7 @@ version = "1.50.0-2"
 platform = "linux-aarch64"
 license = "MIT AND ISC AND BSD-2-Clause"
 license_source = "usr/share/doc/libuv1-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/aarch64-linux-gnu/libuv.a",
 ]
@@ -1118,7 +1121,7 @@ version = "14.2.0-19+27+b1"
 platform = "windows-x86_64"
 license = "GPL-3.0-or-later WITH GCC-exception-3.1 AND BSD-3-Clause"
 license_source = "usr/share/doc/gcc-mingw-w64-base/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/gcc/x86_64-w64-mingw32/14-posix/libstdc++.a",
     "usr/lib/gcc/x86_64-w64-mingw32/14-posix/libstdc++exp.a",
@@ -1140,7 +1143,7 @@ version = "14.2.0-19+27+b1"
 platform = "windows-x86_64"
 license = "GPL-3.0-or-later WITH GCC-exception-3.1 AND BSD-3-Clause"
 license_source = "usr/share/doc/gcc-mingw-w64-base/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/lib/gcc/x86_64-w64-mingw32/14-win32/libstdc++.a",
     "usr/lib/gcc/x86_64-w64-mingw32/14-win32/libstdc++exp.a",
@@ -1158,7 +1161,7 @@ version = "1.3.1+dfsg-2"
 platform = "windows-x86_64"
 license = "Zlib"
 license_source = "usr/share/doc/libz-mingw-w64-dev/copyright"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "usr/x86_64-w64-mingw32/lib/libz.a",
     "usr/x86_64-w64-mingw32ucrt/lib/libz.a",
@@ -1178,7 +1181,7 @@ version = "1.100.1"
 platform = "linux-x86_64"
 license = "MIT OR Apache-2.0"
 license_source = "rust-std-1.100.1-x86_64-unknown-linux-gnu/COPYRIGHT"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "rust-std-1.100.1-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib/liballoc-9bca7f26d7d58ece.rlib",
     "rust-std-1.100.1-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib/libcompiler_builtins-71eea97a2e2810b5.rlib",
@@ -1200,7 +1203,7 @@ version = "1.100.1"
 platform = "linux-aarch64"
 license = "MIT OR Apache-2.0"
 license_source = "rust-std-1.100.1-aarch64-unknown-linux-gnu/COPYRIGHT"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "rust-std-1.100.1-aarch64-unknown-linux-gnu/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/aarch64-unknown-linux-gnu/lib/liballoc-0559fca8ec4e9224.rlib",
     "rust-std-1.100.1-aarch64-unknown-linux-gnu/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/aarch64-unknown-linux-gnu/lib/libcompiler_builtins-ac290128ca42ff1e.rlib",
@@ -1222,7 +1225,7 @@ version = "1.100.1"
 platform = "windows-x86_64"
 license = "MIT OR Apache-2.0"
 license_source = "rust-std-1.100.1-x86_64-pc-windows-gnu/COPYRIGHT"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "rust-std-1.100.1-x86_64-pc-windows-gnu/rust-std-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/lib/liballoc-3fc8ec20adf1505e.rlib",
     "rust-std-1.100.1-x86_64-pc-windows-gnu/rust-std-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/lib/libcompiler_builtins-b1ec0ddf261434e9.rlib",
@@ -1244,7 +1247,7 @@ version = "1.100.1"
 platform = "windows-x86_64"
 license = "MIT OR Apache-2.0"
 license_source = "rust-std-1.100.1-x86_64-pc-windows-msvc/COPYRIGHT"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "rust-std-1.100.1-x86_64-pc-windows-msvc/rust-std-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/liballoc-7ab2e46ca103edec.rlib",
     "rust-std-1.100.1-x86_64-pc-windows-msvc/rust-std-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libcompiler_builtins-381506dbab81a555.rlib",
@@ -1266,7 +1269,7 @@ version = "1.98.1"
 platform = "linux-x86_64"
 license = "MIT OR Apache-2.0"
 license_source = "rust-std-1.98.1-x86_64-unknown-linux-gnu/COPYRIGHT"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "rust-std-1.98.1-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib/liballoc-1ad4f876c768bda9.rlib",
     "rust-std-1.98.1-x86_64-unknown-linux-gnu/rust-std-x86_64-unknown-linux-gnu/lib/rustlib/x86_64-unknown-linux-gnu/lib/libcompiler_builtins-2d2ab9fb0fe1def5.rlib",
@@ -1288,7 +1291,7 @@ version = "1.98.1"
 platform = "linux-aarch64"
 license = "MIT OR Apache-2.0"
 license_source = "rust-std-1.98.1-aarch64-unknown-linux-gnu/COPYRIGHT"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "rust-std-1.98.1-aarch64-unknown-linux-gnu/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/aarch64-unknown-linux-gnu/lib/liballoc-5ed91a8779ad9241.rlib",
     "rust-std-1.98.1-aarch64-unknown-linux-gnu/rust-std-aarch64-unknown-linux-gnu/lib/rustlib/aarch64-unknown-linux-gnu/lib/libcompiler_builtins-bd0d6dc1a63d46e8.rlib",
@@ -1310,7 +1313,7 @@ version = "1.98.1"
 platform = "windows-x86_64"
 license = "MIT OR Apache-2.0"
 license_source = "rust-std-1.98.1-x86_64-pc-windows-gnu/COPYRIGHT"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "rust-std-1.98.1-x86_64-pc-windows-gnu/rust-std-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/lib/liballoc-28312b8350e088b2.rlib",
     "rust-std-1.98.1-x86_64-pc-windows-gnu/rust-std-x86_64-pc-windows-gnu/lib/rustlib/x86_64-pc-windows-gnu/lib/libcompiler_builtins-384e83f60adf8210.rlib",
@@ -1332,7 +1335,7 @@ version = "1.98.1"
 platform = "windows-x86_64"
 license = "MIT OR Apache-2.0"
 license_source = "rust-std-1.98.1-x86_64-pc-windows-msvc/COPYRIGHT"
-redistribution = "unconfirmed"
+redistribution = "confirmed"
 members = [
     "rust-std-1.98.1-x86_64-pc-windows-msvc/rust-std-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/liballoc-e70c1e2d2d692bb9.rlib",
     "rust-std-1.98.1-x86_64-pc-windows-msvc/rust-std-x86_64-pc-windows-msvc/lib/rustlib/x86_64-pc-windows-msvc/lib/libcompiler_builtins-d2ba6b5d33df79c1.rlib",

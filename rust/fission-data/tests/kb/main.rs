@@ -7,6 +7,7 @@ mod envelope;
 mod fpk2;
 mod generation;
 mod identity;
+mod ledger;
 mod phase0;
 mod provenance;
 mod registry;

@@ -5,7 +5,11 @@ use std::process::ExitCode;
 
 use clap::builder::PossibleValuesParser;
 use clap::{Parser, Subcommand};
-use fission_data::error::Result;
+use fission_data::error::{Error, Result};
+use fission_data::kb::ledger::{
+    build_ledger, check_committed_ledger, coverage_gate, load_release_descriptor, render_ledger,
+    unsupported_cells, LEDGER_PATH,
+};
 use fission_data::kb::{generation, scale, zlib};
 use fission_data::{validate, Options};
 
@@ -26,6 +30,11 @@ enum Command {
     BuildGeneration(BuildGenerationArgs),
     /// Build a synthetic generation for the read-path benchmarks.
     BuildScaleGeneration(BuildScaleGenerationArgs),
+    /// Generate, check or gate the coverage/readiness ledger.
+    #[command(visible_alias = "coverage", visible_alias = "release-ledger")]
+    Ledger(LedgerArgs),
+    /// Dry-run the release prepublish checks; stops at the coverage gate.
+    Release(ReleaseArgs),
 }
 
 #[derive(clap::Args)]
@@ -41,6 +50,37 @@ struct ValidateArgs {
     /// SemanticDB citation and public-API checks.
     #[arg(long, value_name = "DIR")]
     inputs: Option<PathBuf>,
+}
+
+#[derive(clap::Args)]
+struct LedgerArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Write the regenerated ledger to catalog/coverage.toml.
+    #[arg(long, conflicts_with = "check")]
+    write: bool,
+    /// Check that the committed ledger matches regeneration [default].
+    #[arg(long)]
+    check: bool,
+    /// Fail unless every domain/language cell is supported; names all
+    /// unsupported cells.
+    #[arg(long)]
+    require_supported: bool,
+}
+
+#[derive(clap::Args)]
+struct ReleaseArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Validate the descriptor and ledger and stop at the coverage gate
+    /// without writing any release artifacts.
+    #[arg(long)]
+    dry_run: bool,
+    /// Require every coverage cell to be supported.
+    #[arg(long)]
+    require_supported: bool,
 }
 
 #[derive(clap::Args)]
@@ -163,6 +203,86 @@ fn run_build_scale_generation(args: BuildScaleGenerationArgs) -> Result<()> {
     scale::build_scale_generation(&root, &options, &mut |line| println!("{line}"))
 }
 
+fn run_ledger(args: LedgerArgs) -> Result<()> {
+    let _ = args.check;
+    let root = repository(args.root);
+    let ledger =
+        if args.write {
+            let ledger = build_ledger(&root)?;
+            let text = render_ledger(&ledger);
+            let path = root.join(LEDGER_PATH);
+            std::fs::write(&path, text.as_bytes()).map_err(|error| Error::os(&error, &path))?;
+            println!(
+                "wrote {LEDGER_PATH}: {} supported, {} unsupported",
+                fission_kb::release::DOMAINS
+                    .iter()
+                    .flat_map(|domain| fission_kb::release::LANGUAGES
+                        .iter()
+                        .map(move |language| (*domain, *language)))
+                    .filter(|(domain, language)| ledger
+                        .cell(domain, language)
+                        .is_some_and(|cell| cell.support_claim
+                            == fission_kb::release::SupportClaim::Supported))
+                    .count(),
+                unsupported_cells(&ledger).len(),
+            );
+            ledger
+        } else {
+            let ledger = check_committed_ledger(&root)?;
+            println!(
+                "ok: {LEDGER_PATH} matches regeneration ({} domains x {} languages)",
+                fission_kb::release::DOMAINS.len(),
+                fission_kb::release::LANGUAGES.len(),
+            );
+            ledger
+        };
+    if args.require_supported {
+        coverage_gate(&ledger)?;
+        println!("ok: every coverage cell is supported");
+    } else {
+        let unsupported = unsupported_cells(&ledger);
+        if !unsupported.is_empty() {
+            println!(
+                "coverage: {} supported, {} unsupported (use --require-supported to fail and list them)",
+                36 - unsupported.len(),
+                unsupported.len(),
+            );
+        }
+    }
+    Ok(())
+}
+
+fn run_release(args: ReleaseArgs) -> Result<()> {
+    let root = repository(args.root);
+    let descriptor = load_release_descriptor(&root)?;
+    let ledger = check_committed_ledger(&root)?;
+    println!(
+        "release {} ({}) target={} generation={} consumer_baseline={} registry_version={}",
+        descriptor.version,
+        descriptor.tag,
+        descriptor.target,
+        descriptor.generation,
+        descriptor.consumer_baseline,
+        descriptor.registry_version,
+    );
+    if !args.dry_run {
+        return Err(Error::value(
+            "release archive build is not implemented in this milestone; use `cargo xtask release --dry-run`",
+        ));
+    }
+    println!(
+        "dry run: descriptor validated and {} matches regeneration; checking coverage gate",
+        LEDGER_PATH
+    );
+    // A dry run or prepublish check stops at the coverage gate. The explicit
+    // flag is accepted for symmetry with `ledger`.
+    let gate = coverage_gate(&ledger);
+    let _ = args.require_supported;
+    gate?;
+    println!("ok: dry run cleared the coverage gate");
+    Ok(())
+}
+
 /// Reports the failure of a builder.
 fn exit(result: Result<()>) -> ExitCode {
     match result {
@@ -207,5 +327,7 @@ fn main() -> ExitCode {
         Command::BuildZlib(args) => exit(run_build_zlib(args)),
         Command::BuildGeneration(args) => exit(run_build_generation(args)),
         Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),
+        Command::Ledger(args) => exit(run_ledger(args)),
+        Command::Release(args) => exit(run_release(args)),
     }
 }

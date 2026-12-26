@@ -221,8 +221,9 @@ impl Toolchain for Fake {
             }
             ["./configure", ..] | ["ar", ..] => String::new(),
             ["make", ..] => {
-                let library = build.host.join("zlib-1.3.1").join("libz.a");
-                fs::write(library, b"!<arch>\n").unwrap();
+                let root = build.host.join("zlib-1.3.1");
+                fs::create_dir_all(&root).unwrap();
+                fs::write(root.join("libz.a"), b"!<arch>\n").unwrap();
                 String::new()
             }
             ["uname", "-s"] => "Linux\n".to_owned(),

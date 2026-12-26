@@ -11,8 +11,10 @@ use fission_data::functiondb::{
     build, extract, normalized_code_sample, resolve_sources, Fixup, Function, Omission,
 };
 use fission_data::json::{canonical, indented, parse};
+use fission_data::schema;
+use fission_data::text::load_json;
 
-use crate::support::{self, Elf, Entry, Fake};
+use crate::support::{self, Elf, Entry, Fake, NamedSym, SectionSpec, Sections};
 
 fn zeroed(code: &[u8], ranges: &[std::ops::Range<usize>]) -> String {
     let mut normalized = code.to_vec();
@@ -135,7 +137,6 @@ fn each_relocation_type_has_its_width() {
         (24, 8),
         (41, 4),
         (42, 4),
-        (9999, 4),
     ] {
         let data = Elf {
             text: &[0xaa; 12],
@@ -276,6 +277,7 @@ fn at(address: u64, name: &str) -> Function {
     Function {
         name: name.to_owned(),
         binding: "global".to_owned(),
+        section: 1,
         address,
         size: 1,
         code_sha256: String::new(),
@@ -361,6 +363,506 @@ configure = ["./configure", "--static"]
 make = ["make", "-j1", "libz.a", "CFLAGS={flags}"]
 archive = "libz.a"
 "#;
+
+#[test]
+fn unknown_relocation_type_is_rejected() {
+    let data = Elf {
+        text: &[0xaa; 8],
+        symbols: &[("f", 2, 1, 1, 0, 8)],
+        relocations: &[(0, 9999, "f", 0)],
+        ..Elf::default()
+    }
+    .build();
+    assert_eq!(
+        extract(&data, "w.o").unwrap_err().to_string(),
+        "w.o: unknown relocation type 9999"
+    );
+}
+
+#[test]
+fn extracts_functions_from_every_executable_progbits_section() {
+    let text = [0x11; 8];
+    let hot = [0x22; 8];
+    let init = [0x33; 4];
+    let data = [0x44; 8];
+    let note = [0x55; 4];
+    let sections = [
+        SectionSpec {
+            name: ".text",
+            kind: 1,
+            flags: 0x6,
+            data: &text,
+            relocations: &[],
+        },
+        SectionSpec {
+            name: ".text.hot",
+            kind: 1,
+            flags: 0x6,
+            data: &hot,
+            relocations: &[(2, 4, "plain", -4)],
+        },
+        SectionSpec {
+            name: ".init",
+            kind: 1,
+            flags: 0x6,
+            data: &init,
+            relocations: &[],
+        },
+        SectionSpec {
+            name: ".data",
+            kind: 1,
+            flags: 0x3,
+            data: &data,
+            relocations: &[],
+        },
+        SectionSpec {
+            name: ".bss.exec",
+            kind: 8,
+            flags: 0x6,
+            data: &[],
+            relocations: &[],
+        },
+        SectionSpec {
+            name: ".note.exec",
+            kind: 7,
+            flags: 0x6,
+            data: &note,
+            relocations: &[],
+        },
+    ];
+    let symbols = [
+        NamedSym {
+            name: "plain",
+            kind: 2,
+            binding: 1,
+            section: ".text",
+            value: 0,
+            size: 8,
+        },
+        NamedSym {
+            name: "hot",
+            kind: 2,
+            binding: 1,
+            section: ".text.hot",
+            value: 0,
+            size: 8,
+        },
+        NamedSym {
+            name: "init_fn",
+            kind: 2,
+            binding: 1,
+            section: ".init",
+            value: 0,
+            size: 4,
+        },
+        NamedSym {
+            name: "data_fn",
+            kind: 2,
+            binding: 1,
+            section: ".data",
+            value: 0,
+            size: 8,
+        },
+        NamedSym {
+            name: "nobits_fn",
+            kind: 2,
+            binding: 1,
+            section: ".bss.exec",
+            value: 0,
+            size: 4,
+        },
+        NamedSym {
+            name: "note_fn",
+            kind: 2,
+            binding: 1,
+            section: ".note.exec",
+            value: 0,
+            size: 4,
+        },
+    ];
+    let data = Sections {
+        sections: &sections,
+        symbols: &symbols,
+    }
+    .build();
+    let (functions, stats) = extract(&data, "sections.o").unwrap();
+    let names: Vec<&str> = functions.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(names, ["plain", "hot", "init_fn"]);
+    assert_eq!(
+        functions[1].relocations,
+        [Fixup {
+            offset: 2,
+            kind: 4,
+            width: 4
+        }]
+    );
+    assert_eq!(functions[1].code_sha256, sha256_hex(&hot));
+    assert_eq!(functions[2].code_sha256, sha256_hex(&init));
+    assert_eq!(stats.text_bytes, 20);
+    assert_eq!(stats.functions_emitted, 3);
+    assert_eq!(stats.skipped_non_text, 3);
+    assert_eq!(stats.relocations_total, 1);
+    assert_eq!(stats.relocations_in_functions, 1);
+    assert_eq!(
+        stats.omissions,
+        [
+            Omission {
+                object: "sections.o".to_owned(),
+                symbol: "data_fn".to_owned(),
+                reason: "non_text",
+            },
+            Omission {
+                object: "sections.o".to_owned(),
+                symbol: "nobits_fn".to_owned(),
+                reason: "non_text",
+            },
+            Omission {
+                object: "sections.o".to_owned(),
+                symbol: "note_fn".to_owned(),
+                reason: "non_text",
+            },
+        ]
+    );
+}
+
+#[test]
+fn aliases_and_weak_symbols_are_emitted_separately() {
+    let code = [0xaa; 16];
+    let sections = [SectionSpec {
+        name: ".text.foo",
+        kind: 1,
+        flags: 0x6,
+        data: &code,
+        relocations: &[(4, 4, "other", -4)],
+    }];
+    let symbols = [
+        NamedSym {
+            name: "foo",
+            kind: 2,
+            binding: 1,
+            section: ".text.foo",
+            value: 0,
+            size: 12,
+        },
+        NamedSym {
+            name: "foo_alias",
+            kind: 2,
+            binding: 2,
+            section: ".text.foo",
+            value: 0,
+            size: 12,
+        },
+        NamedSym {
+            name: "other",
+            kind: 0,
+            binding: 1,
+            section: "",
+            value: 0,
+            size: 0,
+        },
+    ];
+    let data = Sections {
+        sections: &sections,
+        symbols: &symbols,
+    }
+    .build();
+    let (functions, stats) = extract(&data, "alias.o").unwrap();
+    assert_eq!(functions.len(), 2);
+    assert_eq!(functions[0].name, "foo");
+    assert_eq!(functions[0].binding, "global");
+    assert_eq!(functions[1].name, "foo_alias");
+    assert_eq!(functions[1].binding, "weak");
+    assert_eq!(functions[0].code_sha256, functions[1].code_sha256);
+    assert_eq!(
+        functions[0].normalized_code_sha256,
+        functions[1].normalized_code_sha256
+    );
+    assert_eq!(
+        functions[0].relocations,
+        [Fixup {
+            offset: 4,
+            kind: 4,
+            width: 4
+        }]
+    );
+    assert_eq!(functions[0].relocations, functions[1].relocations);
+    assert_eq!(stats.functions_global, 1);
+    assert_eq!(stats.functions_weak, 1);
+    assert_eq!(stats.relocations_total, 1);
+    assert_eq!(stats.relocations_in_functions, 2);
+}
+
+#[test]
+fn a_libcore_like_member_extracts_subsections_and_relocations() {
+    let hot = [0x11; 16];
+    let cold = [0x22; 8];
+    let sections = [
+        SectionSpec {
+            name: ".text",
+            kind: 1,
+            flags: 0x6,
+            data: &[],
+            relocations: &[],
+        },
+        SectionSpec {
+            name: ".text._RNvNtCsiNekjdl96nZ_4core3fmt5write",
+            kind: 1,
+            flags: 0x6,
+            data: &hot,
+            relocations: &[(4, 2, "callee", -4), (8, 10, "callee", 0)],
+        },
+        SectionSpec {
+            name: ".text.unlikely._RNvNtCsiNekjdl96nZ_4core9panicking5panic",
+            kind: 1,
+            flags: 0x6,
+            data: &cold,
+            relocations: &[(0, 1, "callee", 0)],
+        },
+        SectionSpec {
+            name: ".llvmbc",
+            kind: 1,
+            flags: 0x80000000,
+            data: &[0x33],
+            relocations: &[],
+        },
+    ];
+    let symbols = [
+        NamedSym {
+            name: "_RNvNtCsiNekjdl96nZ_4core3fmt5write",
+            kind: 2,
+            binding: 1,
+            section: ".text._RNvNtCsiNekjdl96nZ_4core3fmt5write",
+            value: 0,
+            size: 16,
+        },
+        NamedSym {
+            name: "_RINvNtCsiNekjdl96nZ_4core3fmt5writeC3f16E",
+            kind: 2,
+            binding: 2,
+            section: ".text._RNvNtCsiNekjdl96nZ_4core3fmt5write",
+            value: 0,
+            size: 16,
+        },
+        NamedSym {
+            name: "_RNvNtCsiNekjdl96nZ_4core9panicking5panic",
+            kind: 2,
+            binding: 0,
+            section: ".text.unlikely._RNvNtCsiNekjdl96nZ_4core9panicking5panic",
+            value: 0,
+            size: 8,
+        },
+        NamedSym {
+            name: "not_code",
+            kind: 2,
+            binding: 1,
+            section: ".llvmbc",
+            value: 0,
+            size: 1,
+        },
+        NamedSym {
+            name: "callee",
+            kind: 0,
+            binding: 1,
+            section: "",
+            value: 0,
+            size: 0,
+        },
+    ];
+    let data = Sections {
+        sections: &sections,
+        symbols: &symbols,
+    }
+    .build();
+    let (functions, stats) = extract(&data, "core.rcgu.o").unwrap();
+    let names: Vec<&str> = functions.iter().map(|f| f.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "_RNvNtCsiNekjdl96nZ_4core3fmt5write",
+            "_RINvNtCsiNekjdl96nZ_4core3fmt5writeC3f16E",
+            "_RNvNtCsiNekjdl96nZ_4core9panicking5panic",
+        ]
+    );
+    assert_eq!(functions[0].binding, "global");
+    assert_eq!(functions[1].binding, "weak");
+    assert_eq!(functions[2].binding, "local");
+    assert_eq!(functions[0].code_sha256, functions[1].code_sha256);
+    assert_eq!(
+        functions[0].relocations,
+        [
+            Fixup {
+                offset: 4,
+                kind: 2,
+                width: 4
+            },
+            Fixup {
+                offset: 8,
+                kind: 10,
+                width: 4
+            }
+        ]
+    );
+    assert_eq!(
+        functions[2].relocations,
+        [Fixup {
+            offset: 0,
+            kind: 1,
+            width: 8
+        }]
+    );
+    assert_eq!(stats.text_bytes, 24);
+    assert_eq!(stats.functions_emitted, 3);
+    assert_eq!(stats.skipped_non_text, 1);
+    assert_eq!(stats.relocations_total, 3);
+    assert_eq!(stats.relocations_in_functions, 5);
+}
+
+fn assert_record_schema(record: &fission_data::value::Value) {
+    let schema = load_json(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../schemas/function.schema.json"),
+    )
+    .unwrap();
+    assert_eq!(
+        schema::validate(record, &schema, "line 1").unwrap(),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+fn an_object_without_debug_line_omits_the_source_and_runs_no_addr2line() {
+    let repository = Repository::new();
+    let out = tempfile::tempdir().unwrap();
+    let data = Elf {
+        text: &[0x90; 8],
+        symbols: &[("asm_fn", 2, 1, 1, 0, 8)],
+        ..Elf::default()
+    }
+    .build();
+    let tools = Fake::new(&[("a.o", data)]);
+    repository.build(out.path(), &tools).unwrap();
+    let jsonl =
+        fs::read_to_string(out.path().join("databases/functions/pkg/functions.jsonl")).unwrap();
+    let record = parse(jsonl.trim()).unwrap();
+    assert!(record.entry("source").unwrap().is_none());
+    assert_record_schema(&record);
+    assert!(!tools.programs().contains(&"addr2line".to_owned()));
+}
+
+#[test]
+fn a_missing_line_location_omits_the_source() {
+    let repository = Repository::new();
+    let out = tempfile::tempdir().unwrap();
+    let data = Elf {
+        text: &[0x90; 8],
+        symbols: &[("asm_fn", 2, 1, 1, 0, 8)],
+        debug_line: true,
+        ..Elf::default()
+    }
+    .build();
+    let mut tools = Fake::new(&[("a.o", data)]);
+    tools
+        .lines
+        .insert("a.o".to_owned(), "asm_fn\n??:0\n".to_owned());
+    repository.build(out.path(), &tools).unwrap();
+    let jsonl =
+        fs::read_to_string(out.path().join("databases/functions/pkg/functions.jsonl")).unwrap();
+    let record = parse(jsonl.trim()).unwrap();
+    assert!(record.entry("source").unwrap().is_none());
+    assert_record_schema(&record);
+}
+
+#[test]
+fn a_dwarf_less_libc_like_member_extracts_weak_alias_in_a_subsection() {
+    let code = [0x90; 32];
+    let sections = [
+        SectionSpec {
+            name: ".text",
+            kind: 1,
+            flags: 0x6,
+            data: &[],
+            relocations: &[],
+        },
+        SectionSpec {
+            name: ".text.__crypt_r",
+            kind: 1,
+            flags: 0x6,
+            data: &code,
+            relocations: &[
+                (0, 1, "ext", 0),
+                (10, 4, "ext", -4),
+                (16, 10, "ext", 0),
+                (20, 11, "ext", 0),
+                (24, 2, "ext", -4),
+            ],
+        },
+    ];
+    let symbols = [
+        NamedSym {
+            name: "__crypt_r",
+            kind: 2,
+            binding: 1,
+            section: ".text.__crypt_r",
+            value: 0,
+            size: 32,
+        },
+        NamedSym {
+            name: "crypt_r",
+            kind: 2,
+            binding: 2,
+            section: ".text.__crypt_r",
+            value: 0,
+            size: 32,
+        },
+        NamedSym {
+            name: "ext",
+            kind: 0,
+            binding: 1,
+            section: "",
+            value: 0,
+            size: 0,
+        },
+    ];
+    let data = Sections {
+        sections: &sections,
+        symbols: &symbols,
+    }
+    .build();
+    let repository = Repository::new();
+    let out = tempfile::tempdir().unwrap();
+    let tools = Fake::new(&[("crypt_r.o", data)]);
+    repository.build(out.path(), &tools).unwrap();
+    let jsonl =
+        fs::read_to_string(out.path().join("databases/functions/pkg/functions.jsonl")).unwrap();
+    let records: Vec<_> = jsonl.lines().map(|line| parse(line).unwrap()).collect();
+    assert_eq!(records.len(), 2);
+    let names: Vec<&str> = records
+        .iter()
+        .map(|record| record.at("symbol").unwrap().as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["__crypt_r", "crypt_r"]);
+    assert_eq!(
+        records[0].at("binding").unwrap().as_str().unwrap(),
+        "global"
+    );
+    assert_eq!(records[1].at("binding").unwrap().as_str().unwrap(), "weak");
+    for record in &records {
+        assert!(record.entry("source").unwrap().is_none());
+        assert_record_schema(record);
+        assert_eq!(record.at("relocations").unwrap().items().unwrap().len(), 5);
+    }
+    assert!(!tools.programs().contains(&"addr2line".to_owned()));
+    let stats = parse(
+        &fs::read_to_string(
+            out.path()
+                .join("databases/functions/pkg/functions.stats.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(stats.at("functions_emitted").unwrap().to_string(), "2");
+    assert_eq!(stats.at("functions_global").unwrap().to_string(), "1");
+    assert_eq!(stats.at("functions_weak").unwrap().to_string(), "1");
+}
 
 /// A repository whose only build is that of [`support::spec`], with its
 /// inputs.
@@ -471,12 +973,14 @@ fn library() -> Fake {
         text: &text,
         symbols: &[("beta", 2, 0, 1, 0, 8), ("alpha", 2, 1, 1, 8, 24)],
         relocations: &[(10, 4, "beta", -4)],
+        debug_line: true,
         ..Elf::default()
     }
     .build();
     let a = Elf {
         text: &text,
         symbols: &[("beta", 2, 1, 1, 16, 8)],
+        debug_line: true,
         ..Elf::default()
     }
     .build();

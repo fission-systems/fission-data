@@ -2,14 +2,14 @@
 //! digests, relocations and source lines, written as JSONL, FPK1 and
 //! statistics.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use regex::Regex;
 
 use crate::compile::{self, Compiled, Plan};
 use crate::container::{Invocation, Mount, Toolchain};
-use crate::elf::Object;
+use crate::elf::{Object, Relocation};
 use crate::error::{Error, Result};
 use crate::fpk::{pack_records, sha256_hex};
 use crate::json::{canonical, indented};
@@ -20,17 +20,26 @@ use crate::value::{repr_tuple, Key, Value};
 const FPK_KIND: u16 = 20;
 /// The symbol type of a function.
 const STT_FUNC: u8 = 2;
+/// A section that holds bytes, and may hold code.
+const SHT_PROGBITS: u32 = 1;
+/// The section flag of executable code.
+const SHF_EXECINSTR: u64 = 4;
 const PLATFORM: &str = "linux-x86_64";
 const STATS_NAME: &str = "functions.stats.json";
 
-/// The bytes that an x86-64 relocation of type `kind` patches; 4 for every
-/// type that is not 8, 2 or 1 bytes wide.
-pub(crate) fn relocation_width(kind: u32) -> u64 {
+/// The bytes that an x86-64 relocation of type `kind` patches, or `None` for
+/// a type this extractor does not know. `R_X86_64_NONE` patches nothing.
+pub(crate) fn relocation_width(kind: u32) -> Option<u64> {
     match kind {
-        1 | 24 => 8,  // R_X86_64_64, R_X86_64_PC64
-        12 | 13 => 2, // R_X86_64_16, R_X86_64_PC16
-        14 | 15 => 1, // R_X86_64_8, R_X86_64_PC8
-        _ => 4,
+        0 => Some(0), // R_X86_64_NONE
+        1 | 5 | 6 | 7 | 8 | 16 | 17 | 18 | 24 | 25 | 27 | 28 | 29 | 30 | 31 | 33 | 36 | 37 => {
+            Some(8)
+        }
+        12 | 13 => Some(2), // R_X86_64_16, R_X86_64_PC16
+        14 | 15 => Some(1), // R_X86_64_8, R_X86_64_PC8
+        2 | 3 | 4 | 9 | 10 | 11 | 19 | 20 | 21 | 22 | 23 | 26 | 32 | 34 | 35 | 41 | 42 | 43
+        | 44 | 45 | 50 => Some(4),
+        _ => None,
     }
 }
 
@@ -46,7 +55,9 @@ pub struct Fixup {
 pub struct Function {
     pub name: String,
     pub binding: String,
-    /// Offset in `.text`.
+    /// The section index that holds the code.
+    pub section: usize,
+    /// Offset in that section.
     pub address: u64,
     pub size: u64,
     pub code_sha256: String,
@@ -109,24 +120,54 @@ pub fn normalized_code_sample(code: &[u8], relocated: &[(u64, u64)]) -> String {
     kept.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// The functions of `.text` in one object, in symbol table order, and the
-/// statistics of the object.
+/// The functions of all executable sections in one object, in symbol table
+/// order, and the statistics of the object.
 pub fn extract(data: &[u8], object_name: &str) -> Result<(Vec<Function>, Stats)> {
     let object = Object::parse(data, object_name)?;
     let mut stats = Stats {
         object: object_name.to_owned(),
         ..Stats::default()
     };
-    let Some((text_index, text)) = object.section(".text") else {
+    let executable: Vec<usize> = object
+        .sections()
+        .iter()
+        .enumerate()
+        .filter(|(_, section)| section.kind == SHT_PROGBITS && section.flags & SHF_EXECINSTR != 0)
+        .map(|(index, _)| index)
+        .collect();
+    if executable.is_empty() {
         return Ok((Vec::new(), stats));
-    };
+    }
     let symbols = object.symbols()?;
-    let mut relocations = object.relocations(text_index)?;
-    stats.relocations_total = relocations.len() as u64;
-    // Stable: relocations of one offset stay in table order.
-    relocations.sort_by_key(|relocation| relocation.offset);
-    let text = object.contents(text);
-    stats.text_bytes = text.len() as u64;
+    struct Code<'a> {
+        contents: &'a [u8],
+        relocations: Vec<Relocation>,
+    }
+    let mut code_sections: HashMap<usize, Code<'_>> = HashMap::new();
+    for index in executable {
+        let section = &object.sections()[index];
+        let contents = object.contents(section);
+        stats.text_bytes += contents.len() as u64;
+        let mut relocations = object.relocations(index)?;
+        for relocation in &relocations {
+            if relocation_width(relocation.kind).is_none() {
+                return Err(Error::value(format!(
+                    "{object_name}: unknown relocation type {}",
+                    relocation.kind
+                )));
+            }
+        }
+        stats.relocations_total += relocations.len() as u64;
+        // Stable: relocations of one offset stay in table order.
+        relocations.sort_by_key(|relocation| relocation.offset);
+        code_sections.insert(
+            index,
+            Code {
+                contents,
+                relocations,
+            },
+        );
+    }
 
     let mut functions = Vec::new();
     for symbol in symbols.into_iter().filter(|symbol| symbol.kind == STT_FUNC) {
@@ -142,37 +183,53 @@ pub fn extract(data: &[u8], object_name: &str) -> Result<(Vec<Function>, Stats)>
             continue;
         }
         stats.named_function_symbols += 1;
-        if usize::from(symbol.section) != text_index {
+        let section_index = usize::from(symbol.section);
+        let Some(section) = code_sections.get(&section_index) else {
             stats.skipped_non_text += 1;
             stats.omissions.push(omitted(&symbol.name, "non_text"));
             continue;
-        }
+        };
         if symbol.size == 0 {
             stats.skipped_zero_size += 1;
             stats.omissions.push(omitted(&symbol.name, "zero_size"));
             continue;
         }
         let (start, size) = (symbol.value, symbol.size);
+        let section_name = &object.sections()[section_index].name;
         let code = usize::try_from(start)
             .ok()
             .zip(usize::try_from(size).ok())
-            .and_then(|(start, size)| text.get(start..start.checked_add(size)?))
+            .and_then(|(start, size)| section.contents.get(start..start.checked_add(size)?))
             .ok_or_else(|| {
-                Error::value(format!("{object_name}:{} extends past .text", symbol.name))
+                Error::value(format!(
+                    "{object_name}:{} extends past {section_name}",
+                    symbol.name
+                ))
             })?;
-        let first = relocations.partition_point(|relocation| relocation.offset < start);
+        let end = start.checked_add(size).ok_or_else(|| {
+            Error::value(format!(
+                "{object_name}:{} extends past {section_name}",
+                symbol.name
+            ))
+        })?;
+        let first = section
+            .relocations
+            .partition_point(|relocation| relocation.offset < start);
         let mut normalized = code.to_vec();
         let mut relocated = Vec::new();
         let mut fixups = Vec::new();
-        for relocation in relocations[first..]
+        for relocation in section.relocations[first..]
             .iter()
-            .take_while(|relocation| relocation.offset - start < size)
+            .take_while(|relocation| relocation.offset < end)
         {
-            let width = relocation_width(relocation.kind);
+            let width = relocation_width(relocation.kind).expect("validated above");
+            if width == 0 {
+                continue;
+            }
             let offset = relocation.offset - start;
-            let end = (offset + width).min(size);
-            normalized[offset as usize..end as usize].fill(0);
-            relocated.push((offset, end));
+            let mask_end = (offset + width).min(size);
+            normalized[offset as usize..mask_end as usize].fill(0);
+            relocated.push((offset, mask_end));
             fixups.push(Fixup {
                 offset,
                 kind: relocation.kind,
@@ -200,6 +257,7 @@ pub fn extract(data: &[u8], object_name: &str) -> Result<(Vec<Function>, Stats)>
         functions.push(Function {
             name: symbol.name,
             binding,
+            section: section_index,
             address: start,
             size,
             code_sha256: sha256_hex(code),
@@ -250,6 +308,110 @@ pub fn resolve_sources(
     Ok(resolved)
 }
 
+/// The source file and line of each function, when `addr2line` gives one;
+/// `None` when the object or address has no line information.
+fn parse_optional_sources(
+    output: &str,
+    object_path: &str,
+    functions: &[&Function],
+    source_directory: &str,
+) -> Result<Vec<Option<(String, u64)>>> {
+    let lines = split_lines(output);
+    if lines.len() != 2 * functions.len() {
+        return Err(Error::value(format!(
+            "addr2line returned {} lines for {} functions",
+            lines.len(),
+            functions.len()
+        )));
+    }
+    let pattern = Regex::new(r"^(.*):(\d+)(?:\s+\(discriminator\s+\d+\))?$")
+        .expect("the location pattern compiles");
+    let below = format!("{source_directory}/");
+    let mut resolved = Vec::with_capacity(functions.len());
+    for (function, location) in functions.iter().zip(lines.iter().skip(1).step_by(2)) {
+        let parsed = pattern
+            .captures(location)
+            .and_then(|found| Some((found.get(1)?.as_str(), found.get(2)?.as_str().parse().ok()?)));
+        let Some((path, line)) = parsed else {
+            return Err(Error::value(format!(
+                "{object_path}:{}: cannot parse addr2line output {}",
+                function.name,
+                repr_str(location)
+            )));
+        };
+        if path == "??" || line == 0 {
+            resolved.push(None);
+            continue;
+        }
+        let file = path.strip_prefix(&below).unwrap_or_else(|| file_name(path));
+        resolved.push(Some((file.to_owned(), line)));
+    }
+    Ok(resolved)
+}
+
+/// Resolves the source of each function of one object, skipping `addr2line`
+/// when the object has no DWARF line table. Functions in sections other than
+/// `.text` are looked up section-relative.
+fn function_sources(
+    data: &[u8],
+    object_name: &str,
+    functions: &[Function],
+    compiled: &Compiled,
+    tools: &dyn Toolchain,
+    mounts: &[Mount<'_>],
+) -> Result<Vec<Option<(String, u64)>>> {
+    let object = Object::parse(data, object_name)?;
+    let has_line_info = object.sections().iter().any(|section| {
+        section.name == ".debug_line"
+            || section.name == ".zdebug_line"
+            || section.name.starts_with(".debug_line.")
+            || section.name.starts_with(".zdebug_line.")
+    });
+    if !has_line_info {
+        return Ok(vec![None; functions.len()]);
+    }
+    let object_path = format!("{}/{object_name}", compiled.source_directory);
+    let mut groups: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (index, function) in functions.iter().enumerate() {
+        groups.entry(function.section).or_default().push(index);
+    }
+    let plain_text = groups.len() == 1
+        && groups
+            .keys()
+            .next()
+            .and_then(|index| object.sections().get(*index))
+            .is_some_and(|section| section.name == ".text");
+    let mut sources = vec![None; functions.len()];
+    for (section_index, indices) in groups {
+        let section = object.sections().get(section_index).ok_or_else(|| {
+            Error::value(format!("{object_name}: missing section {section_index}"))
+        })?;
+        let group: Vec<&Function> = indices.iter().map(|&index| &functions[index]).collect();
+        let addresses: Vec<String> = group
+            .iter()
+            .map(|function| format!("0x{:x}", function.address))
+            .collect();
+        let mut command: Vec<&str> = vec!["addr2line"];
+        if !plain_text {
+            command.extend(["-j", &section.name]);
+        }
+        command.extend(["-f", "-e", &object_path]);
+        command.extend(addresses.iter().map(String::as_str));
+        let output = tools.run(&Invocation {
+            mounts,
+            cwd: &compiled.source_directory,
+            env: &[],
+            command: &command,
+        })?;
+        let resolved =
+            parse_optional_sources(&output, &object_path, &group, &compiled.source_directory)?;
+        for (position, source) in indices.into_iter().zip(resolved) {
+            sources[position] = source;
+        }
+    }
+    Ok(sources)
+}
+
 fn count(value: u64) -> Value {
     Value::Int(i128::from(value))
 }
@@ -259,7 +421,7 @@ fn build_record(
     license: &Value,
     object_name: &str,
     function: &Function,
-    source: &(String, u64),
+    source: Option<&(String, u64)>,
 ) -> Result<Value> {
     let platform = spec.at("platform")?;
     if platform.as_str().ok() != Some(PLATFORM) {
@@ -285,7 +447,7 @@ fn build_record(
             ])
         })
         .collect();
-    Ok(Value::table([
+    let mut record = Value::table([
         ("schema_version", Value::Int(1)),
         ("dataset", spec.at("id")?.clone()),
         ("function_id", Value::Str(function_id)),
@@ -312,10 +474,6 @@ fn build_record(
         ("binding", Value::str(&function.binding)),
         ("address", count(function.address)),
         ("size", count(function.size)),
-        (
-            "source",
-            Value::table([("file", Value::str(&source.0)), ("line", count(source.1))]),
-        ),
         ("code_sha256", Value::str(&function.code_sha256)),
         (
             "normalized_code_sha256",
@@ -327,7 +485,16 @@ fn build_record(
         ),
         ("relocation_count", count(function.relocations.len() as u64)),
         ("relocations", Value::List(fixups)),
-    ]))
+    ]);
+    if let Some(source) = source {
+        if let Value::Dict(fields) = &mut record {
+            fields.insert(
+                "source".to_owned(),
+                Value::table([("file", Value::str(&source.0)), ("line", count(source.1))]),
+            );
+        }
+    }
+    Ok(record)
 }
 
 /// The statistics file of a dataset.
@@ -436,27 +603,9 @@ fn build_dataset(
         if functions.is_empty() {
             continue;
         }
-        let object_path = compiled.object_path(name);
-        let addresses: Vec<String> = functions
-            .iter()
-            .map(|function| format!("0x{:x}", function.address))
-            .collect();
-        let mut command = vec!["addr2line", "-f", "-e", &object_path];
-        command.extend(addresses.iter().map(String::as_str));
-        let output = tools.run(&Invocation {
-            mounts: &mounts,
-            cwd: &compiled.source_directory,
-            env: &[],
-            command: &command,
-        })?;
-        let sources = resolve_sources(
-            &output,
-            &object_path,
-            &functions,
-            &compiled.source_directory,
-        )?;
-        for function in &functions {
-            let record = build_record(spec, license, name, function, &sources[&function.address])?;
+        let sources = function_sources(&data, name, &functions, compiled, tools, &mounts)?;
+        for (function, source) in functions.iter().zip(&sources) {
+            let record = build_record(spec, license, name, function, source.as_ref())?;
             records.push((
                 (function.name.clone(), name.to_owned(), function.address),
                 record,

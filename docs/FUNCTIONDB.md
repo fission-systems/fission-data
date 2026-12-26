@@ -2,7 +2,10 @@
 
 FunctionDB is the first native knowledge dataset in `fission-data`: functions
 extracted from a pinned, permissively licensed source library and compiled with
-a pinned Linux x86_64 GCC toolchain.
+a pinned Linux x86_64 GCC toolchain. Extraction reads every executable section
+(`SHF_EXECINSTR`, `SHT_PROGBITS`) and every member of the library archive, so
+objects with `.init`/`.fini`, function-sections (`.text.*`), cold sections
+(`.text.unlikely.*`) or duplicate archive member names are covered too.
 
 ## First corpus: zlib 1.3.1
 
@@ -22,11 +25,16 @@ a pinned Linux x86_64 GCC toolchain.
 - dataset identity, cross-database `function_id`
   (`function:<library>:<version>:<platform>:<object>:<symbol>`), library
   name/version/license, target and build metadata;
-- ELF object file, symbol name, binding, `.text` offset and size;
-- DWARF source file and line resolved through `addr2line`;
+- ELF object file (archive member name; repeated or case-colliding member names
+  are numbered in archive order, e.g. `free+2.o`), symbol name, binding, section
+  offset and size;
+- optional DWARF source file and line resolved through `addr2line`; the field
+  is omitted when the object has no line table or the address has no line
+  information, such as assembly objects built without `-g`;
 - raw code SHA-256;
-- normalized code SHA-256, with bytes covered by `.rela.text` relocations
-  zeroed so link-time offsets do not change the hash;
+- normalized code SHA-256, with bytes covered by relocations of the function's
+  section zeroed so link-time offsets do not change the hash; unknown x86-64
+  relocation types are rejected instead of being given a guessed width;
 - normalized code sample (`normalized_code_sample`): eight evenly spaced bytes
   among those that no relocation covers, as 16 hex digits. A lookup by bytes
   compares it first and skips most hashes
@@ -66,9 +74,12 @@ cargo xtask validate --release
 ```
 
 The builder verifies the source archive digest, compiles `libz.a` in the pinned
-`gcc:13.3.0` container at a fixed path, parses ELF symbols, sections and
-relocations on the host, resolves DWARF lines with `addr2line` from the image,
-and writes the JSONL and FPK outputs. The reproducibility workflow reruns this
+`gcc:13.3.0` container at a fixed path, reads every archive member on the host
+(after checking it against `ar t`), parses ELF symbols, executable sections and
+relocations, resolves DWARF lines with `addr2line` from the image when debug
+line information exists, and writes the JSONL and FPK outputs. An alternate
+static library name can be named by the build's `archive` key; `libz.a` is the
+default. The reproducibility workflow reruns this
 build and fails on any byte difference (see
 [`REPRODUCIBILITY.md`](REPRODUCIBILITY.md)).
 
@@ -97,9 +108,12 @@ zero wrong names (details in [`FISSION_INTEGRATION.md`](FISSION_INTEGRATION.md))
   the JSONL source records.
 
 `rust/fission-data/tests/native/` covers the builder with synthetic ELF64
-objects: symbol filtering, skip reasons, relocation masking widths, omission
-stats, unsupported ELF class/endianness/machine, missing sections and DWARF path
-resolution.
+objects: symbol filtering, skip reasons, relocation masking widths and unknown
+relocation rejection, omission stats, unsupported ELF
+class/endianness/machine, missing sections, DWARF path resolution, executable
+`.text.*`/`.text.unlikely.*` sections, aliases and weak symbols, archive
+members (including duplicate and long names), and objects without DWARF line
+information.
 
 These checks are independent of FreshBench evaluation corpora. Accuracy against
 ground-truth binaries is measured separately by

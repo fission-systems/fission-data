@@ -93,6 +93,11 @@ impl Repo {
                 copy_tree(&source.join(directory), &repo.path(directory));
             }
         }
+        // The phase-1 zlib shards are validated as full datasets.
+        let zlib = "datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0";
+        if source.join(zlib).exists() {
+            copy_tree(&source.join(zlib), &repo.path(zlib));
+        }
         repo
     }
 

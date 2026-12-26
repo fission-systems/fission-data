@@ -10,6 +10,7 @@ mod fpk2;
 mod generation;
 mod identity;
 mod phase0;
+mod policies;
 mod provenance;
 mod registry;
 mod scale;

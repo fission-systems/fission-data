@@ -1654,6 +1654,66 @@ impl Validator<'_> {
         Ok(())
     }
 
+    /// That every FKB dataset in `datasets/fkb` passes the shard checks,
+    /// including the reference-edge policies.
+    fn fkb_datasets(&mut self) -> Result<()> {
+        let base = self.root.join("datasets/fkb");
+        if !base.is_dir() {
+            return Ok(());
+        }
+        let mut directories = vec![PathBuf::from("datasets/fkb")];
+        let mut shards = Vec::new();
+        while let Some(relative) = directories.pop() {
+            let host = self.root.join(&relative);
+            let entries = match std::fs::read_dir(&host) {
+                Ok(entries) => entries,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) => return Err(Error::os(&error, &host)),
+            };
+            for entry in entries {
+                let entry = entry.map_err(|error| Error::os(&error, &host))?;
+                let path = entry.path();
+                if !path.is_dir() {
+                    continue;
+                }
+                let next = relative.join(entry.file_name());
+                let manifest = path.join("dataset.json");
+                if manifest.is_file() {
+                    let is_fkb = std::fs::read_to_string(&manifest)
+                        .ok()
+                        .and_then(|text| crate::json::parse(&text).ok())
+                        .is_some_and(|value| {
+                            matches!(
+                                value.get("schema").ok(),
+                                Some(Value::Str(schema)) if schema.starts_with("fission-kb/")
+                            ) && matches!(value.get("domains").ok(), Some(Value::Dict(_)))
+                        });
+                    if is_fkb {
+                        shards.push(next.clone());
+                    }
+                }
+                directories.push(next);
+            }
+        }
+        shards.sort();
+        if shards.is_empty() {
+            return Ok(());
+        }
+        let validators = Validators::load(self.root)?;
+        for directory in &shards {
+            let shown = format!("{}/dataset.json", directory.display());
+            self.enter(shown);
+            match validators.load_shard(&self.root.join(directory)) {
+                Ok(_) => {}
+                Err(error) if error.kind == Kind::Os || error.is_value() => {
+                    self.error(format!("{}: {error}", directory.display()));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
     /// That the files the knowledge base names are there with the digests
     /// stated for them.
     fn named_files(&mut self) -> Result<()> {
@@ -1711,6 +1771,7 @@ impl Validator<'_> {
         self.sources(&provenance)?;
         self.toolchains()?;
         self.compilerdb()?;
+        self.fkb_datasets()?;
         self.named_files()?;
         // The catalog builders look provenance records up by name.
         let named = by_name(&provenance);

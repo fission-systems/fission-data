@@ -24,6 +24,7 @@ pub mod elf;
 pub mod error;
 pub mod fpk;
 pub mod functiondb;
+pub mod go;
 pub mod json;
 pub mod kb;
 pub mod matrix;

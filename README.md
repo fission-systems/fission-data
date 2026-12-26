@@ -84,7 +84,8 @@ datasets/fkb/<library>/<version>/<target>/generation*.{json,jsonl}
                                              FKB v2 generation manifest, entity and alias indexes
 datasets/fkb/compilerdb/                     FKB v2 compiler records measured with pinned toolchains
 fixtures/compilerdb/                         compiler probe programs and what they measured
-fixtures/                                    pinned Phase 0/1 fixture sources and captured raw evidence
+fixtures/                                    pinned Phase 0/1 fixture sources and captured raw evidence,
+                                             and the programs of `cargo xtask names-eval`
 rust/fission-kb/                             reference Rust reader, resolver and FPK3 image writer
 source/semantics/                            SemanticDB annotations and human review records
 catalog/functions.toml                       generated FunctionDB dataset inventory with hashes
@@ -98,6 +99,7 @@ licenses/                                    upstream license texts
 schemas/                                     public JSON Schemas for catalogs and records
 rust/fission-data/                           data tooling: validation, FKB v2 rules and builders
 xtask/                                       repository automation (`cargo xtask`)
+scripts/musl-names-build.sh                  builds what `cargo xtask names-eval` measures
 tests/golden/                                golden vectors that the Rust tests check
 docs/                                        architecture, data model, per-database docs, policy, reproducibility, roadmap
 benchmarks/                                  FunctionDB effectiveness and TypeDB accuracy evaluations
@@ -127,8 +129,10 @@ the builders (`cargo xtask build-zlib`, `build-generation` and
 is rejected even when all its digests are consistent (see
 [`docs/PHASE1_ZLIB.md`](docs/PHASE1_ZLIB.md)). With `--release` it also applies
 the release policy of the knowledge base datasets (see
-[`docs/DATA_POLICY.md`](docs/DATA_POLICY.md)). The Rust reader is checked
-against the same committed tables:
+[`docs/DATA_POLICY.md`](docs/DATA_POLICY.md)). `cargo xtask names-eval` (needs
+Docker) measures what a names-only image of musl names in stripped static
+programs ([`docs/FKB_NAMES_ELF.md`](docs/FKB_NAMES_ELF.md)). The Rust reader is
+checked against the same committed tables:
 
 ```sh
 cd rust/fission-kb

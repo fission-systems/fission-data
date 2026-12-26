@@ -17,6 +17,8 @@ use fission_data::semantic_commands::{self, Citation, Line, ReviewRequest};
 use fission_data::sources::{self, fetch_sources};
 use fission_data::{catalog, compile, functiondb, typedb, validate, Options};
 
+mod names_eval;
+
 #[derive(Parser)]
 #[command(name = "xtask", bin_name = "cargo xtask", about)]
 struct Cli {
@@ -40,6 +42,9 @@ enum Command {
     BuildGeneration(BuildGenerationArgs),
     /// Build a synthetic generation for the read-path benchmarks.
     BuildScaleGeneration(BuildScaleGenerationArgs),
+    /// Measure what a names-only image of musl names in stripped static
+    /// programs (needs Docker).
+    NamesEval(NamesEvalArgs),
     /// Measure the knowledge base read path and compare it with a baseline.
     Bench(bench::BenchArgs),
     /// Compile the pinned libraries in the toolchain container and print the
@@ -354,6 +359,26 @@ struct BuildScaleGenerationArgs {
     force: bool,
 }
 
+#[derive(clap::Args)]
+struct NamesEvalArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Directory of the builds and reports [default: target/names-eval].
+    #[arg(long, value_name = "DIR")]
+    work: Option<PathBuf>,
+    /// Architecture to measure; repeat for more [default: all of them].
+    #[arg(
+        long = "arch",
+        value_name = "ARCH",
+        value_parser = PossibleValuesParser::new(names_eval::ARCHITECTURES),
+    )]
+    architectures: Vec<String>,
+    /// Measure what a previous run built, without Docker.
+    #[arg(long)]
+    no_build: bool,
+}
+
 /// An absolute path with symbolic links resolved as far as they exist.
 fn resolve(path: &Path) -> PathBuf {
     path.canonicalize()
@@ -458,6 +483,24 @@ fn run_build_scale_generation(args: BuildScaleGenerationArgs) -> Result<()> {
         options.block_target = block_target;
     }
     scale::build_scale_generation(&root, &options, &mut |line| println!("{line}"))
+}
+
+fn run_names_eval(args: NamesEvalArgs) -> Result<()> {
+    let root = repository(args.root);
+    let work = args
+        .work
+        .map_or_else(|| root.join("target/names-eval"), |work| resolve(&work));
+    let architectures = if args.architectures.is_empty() {
+        names_eval::ARCHITECTURES.map(str::to_owned).to_vec()
+    } else {
+        args.architectures
+    };
+    let options = names_eval::Options {
+        work,
+        architectures,
+        build: !args.no_build,
+    };
+    names_eval::run(&root, &options)
 }
 
 fn run_compile_native(args: CompileNativeArgs) -> Result<()> {
@@ -642,6 +685,7 @@ fn main() -> ExitCode {
         Command::BuildZlib(args) => exit(run_build_zlib(args)),
         Command::BuildGeneration(args) => exit(run_build_generation(args)),
         Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),
+        Command::NamesEval(args) => exit(run_names_eval(args)),
         Command::Bench(args) => run_bench(&args),
         Command::CompileNative(args) => exit(run_compile_native(args)),
         Command::BuildFunctiondb(args) => {

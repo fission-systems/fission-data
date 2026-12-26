@@ -15,15 +15,7 @@ use crate::error::{Error, Result};
 
 const INT3: u8 = 0xcc;
 
-/// One field that the linker fills in.
-#[derive(Debug, Clone, Copy)]
-pub struct Relocation {
-    /// From the start of the function.
-    pub offset: u32,
-    /// `IMAGE_REL_AMD64_*`.
-    pub kind: u16,
-    pub width: u8,
-}
+pub use super::Relocation;
 
 #[derive(Debug, Clone)]
 pub struct CoffFunction {

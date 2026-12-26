@@ -293,6 +293,21 @@ fn leaves_out_functions_with_too_little_code() {
     assert!(!text.contains("tiny"));
 }
 
+/// Objects of link-time code generation hold no code. They start as import
+/// entries do, with a header that names no machine.
+#[test]
+fn a_library_of_link_time_code_generation_holds_no_coff_to_read() {
+    let mut anonymous = vec![0, 0, 0xff, 0xff, 1, 0];
+    anonymous.resize(64, 0);
+
+    let message = build(&[input(archive(&[anonymous]))])
+        .err()
+        .expect("nothing to identify")
+        .to_string();
+
+    assert!(message.contains("not_coff: 1"), "{message}");
+}
+
 #[test]
 fn identifiers_follow_the_python_identity_rules() {
     let built = built(&[

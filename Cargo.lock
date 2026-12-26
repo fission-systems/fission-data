@@ -939,6 +939,7 @@ dependencies = [
  "fission-data",
  "fission-kb",
  "flate2",
+ "object",
  "rustix",
  "serde",
  "serde_json",

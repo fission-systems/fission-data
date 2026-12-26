@@ -1,0 +1,2 @@
+# Digests cover these bytes, so a checkout must not convert line endings.
+datasets/** -text

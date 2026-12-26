@@ -128,7 +128,7 @@ fn is_hex(text: &str, bytes: usize) -> bool {
 }
 
 fn check_sha256(field: &str, text: &str) -> Result<()> {
-    if is_hex(text, 32) {
+    if is_sha256(text) {
         Ok(())
     } else {
         Err(invalid(field, "expected 64 lowercase hex characters"))
@@ -157,6 +157,10 @@ fn check_size(field: &str, bytes: u64) -> Result<()> {
     } else {
         Ok(())
     }
+}
+
+pub(crate) fn is_sha256(text: &str) -> bool {
+    is_hex(text, 32)
 }
 
 /// Whether `text` is a release version, `MAJOR.MINOR.PATCH` in plain numbers.

@@ -30,8 +30,8 @@ type Counts = BTreeMap<String, u64>;
 
 /// Where the licence of a package was read.
 struct Licence {
-    /// `None` if the text is in a package that the manifest does not list: the
-    /// package links to it, so where it is is known, but it was not read.
+    /// `None` if the manifest does not list the package that holds the text:
+    /// the package links to it, so where it is is known, but it was not read.
     sha256: Option<String>,
     member: String,
     /// Another package of the manifest, if the text is not in this one.
@@ -156,6 +156,8 @@ fn below<'a>(path: &'a str, directory: &str) -> Option<&'a str> {
 /// Reads the licence of one package. Debian links the documentation of some
 /// packages to that of another one. Only such a link lets the text be in
 /// another package, and it is read only if the manifest lists that package.
+/// The directory has one name in every release and architecture, so the other
+/// package has to have the version and the platform of this one.
 fn licence(index: usize, packages: &[&Package], contents: &[Members]) -> Result<Licence> {
     let source = packages[index].license_source.as_str();
     let mut own = vec![source.to_owned()];
@@ -191,15 +193,17 @@ fn licence(index: usize, packages: &[&Package], contents: &[Members]) -> Result<
             package: None,
         });
     }
+    let this = packages[index];
     for (other, members) in contents.iter().enumerate() {
-        if other == index {
+        let lender = packages[other];
+        if other == index || lender.version != this.version || lender.platform != this.platform {
             continue;
         }
         if let Some((member, sha256)) = found(members, &borrowed) {
             return Ok(Licence {
                 sha256: Some(sha256),
                 member,
-                package: Some(packages[other].id.clone()),
+                package: Some(lender.id.clone()),
             });
         }
     }
@@ -498,7 +502,7 @@ pub fn build(
     for (package, licence) in packages.iter().zip(&licences) {
         if licence.sha256.is_none() {
             report(format!(
-                "{}: the licence text is in a package that the manifest does not list: not read",
+                "{}: the manifest does not list the package of this version and platform that holds the licence text: not read",
                 package.id
             ));
         }

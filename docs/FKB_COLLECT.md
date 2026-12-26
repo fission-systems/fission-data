@@ -50,8 +50,10 @@ members = ["usr/lib/x86_64-linux-musl/libc.a"]
 Debian links the documentation of some packages to the directory of another one
 (`usr/share/doc/libstdc++-14-dev` to `gcc-14-base`). `license_source` then names
 a file of that other package. The tool accepts this only if the package links
-there. List the other package too, with `members = []`, to have the text read:
-without it the report says `license_read: false`.
+there. List the other package too, with `members = []` and the same `version`
+and `platform`, to have the text read: without it the report says
+`license_read: false`. The same directory name exists in other releases and for
+other architectures, so no other package is read.
 
 The tool checks that a licence is stated and where its text is, and records the
 digest of each text that it read. It does not interpret the text, and does not

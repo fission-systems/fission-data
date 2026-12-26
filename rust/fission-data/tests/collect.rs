@@ -927,6 +927,72 @@ fn a_licence_of_another_package_is_read_from_that_package() {
     );
 }
 
+/// Two releases of a compiler link to a directory of the same name, and so do
+/// its packages for two architectures. A package borrows the text of the one
+/// that has its version and platform, and of no other.
+#[test]
+fn a_licence_is_borrowed_from_the_package_of_the_same_release() {
+    let linked = |id: &str, version: &str, platform: &str| {
+        Package::new(
+            id,
+            &format!("{id}.deb"),
+            deb_of(&[
+                Entry::Link("./usr/share/doc/demo-dev", "demo-base"),
+                Entry::File("./usr/share/demo/name", id.as_bytes()),
+            ]),
+            &[],
+        )
+        .set("version", version)
+        .set("platform", platform)
+        .set("license_source", "usr/share/doc/demo-base/copyright")
+    };
+    let text = |id: &str| format!("License: MIT\nFor: {id}\n");
+    let base = |id: &str, version: &str, platform: &str| {
+        Package::new(
+            id,
+            &format!("{id}.deb"),
+            deb_of(&[Entry::File(
+                "./usr/share/doc/demo-base/copyright",
+                text(id).as_bytes(),
+            )]),
+            &[],
+        )
+        .set("version", version)
+        .set("platform", platform)
+        .set("license_source", "usr/share/doc/demo-base/copyright")
+    };
+    // The ids sort the wrong text first.
+    let packages = [
+        base("demo-base-a", "2-1", "linux-x86_64"),
+        base("demo-base-b", "1-1", "linux-aarch64"),
+        base("demo-base-c", "1-1", "linux-x86_64"),
+        linked("demo-dev-old-x86", "1-1", "linux-x86_64"),
+        linked("demo-dev-old-arm", "1-1", "linux-aarch64"),
+        linked("demo-dev-new-x86", "2-1", "linux-x86_64"),
+        // No package of its version and platform is listed.
+        linked("demo-dev-new-arm", "2-1", "linux-aarch64"),
+    ];
+
+    let built = built(&packages).unwrap();
+
+    for (borrower, lender) in [
+        ("demo-dev-old-x86", "demo-base-c"),
+        ("demo-dev-old-arm", "demo-base-b"),
+        ("demo-dev-new-x86", "demo-base-a"),
+    ] {
+        let demo = built.package(borrower);
+        assert_eq!(demo["license_package"], lender, "{borrower}");
+        assert_eq!(
+            demo["license_sha256"],
+            sha256_hex(text(lender).as_bytes()),
+            "{borrower}"
+        );
+    }
+    let demo = built.package("demo-dev-new-arm");
+    assert_eq!(demo["license_read"], false);
+    assert_eq!(demo["license_package"], Value::Null);
+}
+
 #[test]
 fn an_archive_that_leaves_its_directory_is_refused() {
     let package = Package::new(

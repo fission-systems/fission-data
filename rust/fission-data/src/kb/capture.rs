@@ -15,6 +15,7 @@ use crate::error::{Error, Result};
 use crate::fpk::sha256_hex;
 use crate::functiondb;
 use crate::json::indented;
+use crate::kb::layout_probe;
 use crate::kb::self_identification::Code;
 use crate::kb::zlib::{self, VARIANTS};
 use crate::text::{decode, join, load_toml, read_bytes, split_lines};
@@ -423,6 +424,18 @@ pub struct Capture {
     /// The code of the functions of each variant, for the self-identification
     /// check.
     pub code: BTreeMap<&'static str, Code>,
+    /// Which layout probes of each variant passed, by v1 `type_id`.
+    pub layout_probes: BTreeMap<&'static str, BTreeMap<String, bool>>,
+}
+
+/// The rows of the v1 type dataset of a build.
+fn type_rows(root: &Path, build: &Value) -> Result<Vec<Value>> {
+    let data = read_bytes(&root.join(build.at("jsonl")?.as_str()?))?;
+    split_lines(decode(&data)?)
+        .into_iter()
+        .filter(|line| !line.is_empty())
+        .map(crate::json::parse)
+        .collect()
 }
 
 /// Builds each variant of the library, runs the fixture linked with it twice
@@ -443,6 +456,7 @@ pub fn capture(
 
     let mut files = BTreeMap::new();
     let mut code = BTreeMap::new();
+    let mut layout_probes = BTreeMap::new();
     let mut comments = Vec::new();
     let mut pattern = None;
     let mut version = None;
@@ -470,6 +484,17 @@ pub fn capture(
                 read_only: true,
             },
         ];
+        let type_build = zlib::pinned_type_build(root, variant)?;
+        let probes = layout_probe::probes(&type_rows(root, &type_build)?)?;
+        let outcomes = layout_probe::execute(
+            tools,
+            &mounts,
+            &compiled.source_directory,
+            &compiled.host_directory,
+            &probes,
+        )?;
+        layout_probes.insert(variant, outcomes);
+
         let name = format!("zlib_fixture-{variant}");
         let program = format!("{BUILD_DIRECTORY}/{name}");
         let fixture = format!("{SOURCES}/zlib_fixture.c");
@@ -608,7 +633,11 @@ pub fn capture(
         ("section", Value::str(".comment")),
     ]);
     files.insert(COMMENT_PATH.to_owned(), document(toolchain)?);
-    Ok(Capture { files, code })
+    Ok(Capture {
+        files,
+        code,
+        layout_probes,
+    })
 }
 
 /// The pattern functions linked into a program.

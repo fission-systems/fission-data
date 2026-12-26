@@ -17,14 +17,16 @@ use crate::support::{
 };
 
 /// The record kinds that need a check, and its name.
-const CHECKS: [(&str, &str, &str); 4] = [
+const CHECKS: [(&str, &str, &str); 5] = [
     ("function", "implementation", "function-self-identification"),
     ("pattern", "rule", "pattern-match"),
     ("runtime", "plan", "runtime-contract-replay"),
     ("runtime", "observation", "runtime-contract-replay"),
+    ("type", "layout", "type-layout-probe"),
 ];
 
 const SELF_IDENTIFICATION: &str = "fixtures/phase1/checks/function_self_identification.json";
+const LAYOUT_PROBES: &str = "fixtures/phase1/checks/type_layout_probes.json";
 const PATTERN: &str = "fixtures/phase1/pattern/pattern_fixture.raw.json";
 const COMMENT: &str = "fixtures/phase1/pattern/toolchain_comment.raw.json";
 const REPLAY: &str = "fixtures/phase1/observations/zlib_compress_roundtrip.O2.replay.json";
@@ -90,7 +92,32 @@ fn a_committed_record_is_tested_only_with_a_passing_result_of_its_check() {
             }
         }
     }
-    assert_eq!(checked.len(), 3, "{checked:?}");
+    assert_eq!(checked.len(), 4, "{checked:?}");
+}
+
+#[test]
+fn records_without_an_executed_check_are_unverified_and_unattested() {
+    for shard in &committed().shards {
+        let shard = shard.shard();
+        for record in &shard.records {
+            if check_of(record).is_some() {
+                continue;
+            }
+            let id = text(record, &["entity_id"]);
+            assert!(
+                member(record, &["attestation_refs"])
+                    .items()
+                    .unwrap()
+                    .is_empty(),
+                "{id}: a record without an executed check has a test attestation"
+            );
+            assert!(!tested(record), "{id}");
+            for scope in member(record, &["trust", "scopes"]).items().unwrap() {
+                assert_eq!(text(&scope, &["verification"]), "unverified", "{id}");
+                assert_eq!(text(&scope, &["consumer_policy"]), "blocked", "{id}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -262,8 +289,91 @@ fn an_implementation_without_a_self_identification_result_is_unverified() {
     let (tested, unverified) = by_outcome(&records, "implementation");
     assert_eq!(tested, BTreeSet::new());
     assert_eq!(unverified.len(), 130);
-    // Kinds without a check of their own keep their attestation.
-    assert_eq!(by_outcome(&records, "definition").0.len(), 130);
+    // Kinds without a check of their own are unverified too.
+    let (tested_definitions, unverified_definitions) = by_outcome(&records, "definition");
+    assert_eq!(tested_definitions, BTreeSet::new());
+    assert_eq!(unverified_definitions.len(), 130);
+}
+
+/// The layout record of the O2 type `name`.
+fn o2_layout(name: &str) -> String {
+    let records = &committed().shards[1].shard().rows_by_domain["type"];
+    records
+        .iter()
+        .find(|record| {
+            text(record, &["record_kind"]) == "layout"
+                && text(record, &["payload", "names", "0"]) == name
+        })
+        .unwrap_or_else(|| panic!("no O2 layout of {name}"))
+        .get("entity_id")
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn a_type_layout_without_a_probe_result_is_unverified() {
+    let records = build_after(|repo| repo.remove(LAYOUT_PROBES), "types");
+    let (tested, unverified) = by_outcome(&records, "layout");
+    assert_eq!(tested, BTreeSet::new());
+    assert_eq!(unverified.len(), 178);
+    let (tested_structural, unverified_structural) = by_outcome(&records, "structural");
+    assert_eq!(tested_structural, BTreeSet::new());
+    assert_eq!(unverified_structural.len(), 178);
+}
+
+#[test]
+fn a_failed_or_stale_layout_probe_leaves_that_layout_unverified() {
+    let chosen = o2_layout("z_stream_s");
+    let before = by_outcome(&committed().shards[1].shard().rows_by_domain["type"], "layout");
+    assert!(before.0.contains(&chosen));
+    assert_eq!(before.0.len(), 178);
+    for (key, changed) in [
+        ("result", "fail".to_owned()),
+        // A result of the claim the record had before.
+        ("claim_sha256", "0".repeat(64)),
+    ] {
+        let records = build_after(
+            |repo| {
+                repo.edit_json(LAYOUT_PROBES, |document| {
+                    let layouts = document.get_mut("layouts").unwrap();
+                    set(
+                        member_mut(layouts, &[&chosen]),
+                        key,
+                        Value::Str(changed.clone()),
+                    );
+                });
+            },
+            "types",
+        );
+        let (tested, unverified) = by_outcome(&records, "layout");
+        assert!(unverified.contains(&chosen), "{key}");
+        let mut expected = before.0.clone();
+        expected.remove(&chosen);
+        assert_eq!(tested, expected, "{key}");
+        assert_eq!(unverified.len(), 1, "{key}");
+    }
+}
+
+#[test]
+fn layout_probe_results_that_leave_a_build_out_are_refused() {
+    for left_out in ["/O0/", "/Os/"] {
+        let repo = Repo::copy();
+        repo.edit_json(LAYOUT_PROBES, |document| {
+            let Some(Value::List(inputs)) = document.get_mut("inputs") else {
+                panic!("no inputs");
+            };
+            let count = inputs.len();
+            inputs.retain(|input| !text(input, &["path"]).contains(left_out));
+            assert_eq!(inputs.len(), count - 1);
+        });
+        let out = tempfile::tempdir().unwrap();
+        rejects(
+            build_zlib(repo.root(), &out.path().join("O2"), "O2"),
+            "does not hold the layout probes of",
+        );
+    }
 }
 
 #[test]

@@ -204,6 +204,21 @@ impl Toolchain for Fake {
                 fs::write(host(linked), linked_program(b"", "linked")).unwrap();
                 String::new()
             }
+            ["sh", "-c", script] if script.contains("layout_probes") => {
+                let probes = build.host.join("zlib-1.3.1/layout_probes");
+                let mut names: Vec<String> = fs::read_dir(&probes)
+                    .unwrap()
+                    .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+                    .collect();
+                names.sort();
+                names
+                    .into_iter()
+                    .map(|name| {
+                        let name = name.strip_suffix(".c").unwrap();
+                        format!("PASS {name}\n")
+                    })
+                    .collect()
+            }
             ["./configure", ..] | ["make", ..] | ["ar", ..] => String::new(),
             ["uname", "-s"] => "Linux\n".to_owned(),
             ["uname", "-m"] => "x86_64\n".to_owned(),
@@ -259,6 +274,17 @@ fn case() -> (tempfile::TempDir, tempfile::TempDir) {
         ));
         fs::create_dir_all(&directory).unwrap();
         fs::write(directory.join("functions.jsonl"), b"").unwrap();
+        let types = root.path().join(format!(
+            "databases/types/zlib/1.3.1/linux-x86_64-gcc-13.3.0/{variant}"
+        ));
+        fs::create_dir_all(&types).unwrap();
+        fs::copy(
+            repository().join(format!(
+                "databases/types/zlib/1.3.1/linux-x86_64-gcc-13.3.0/{variant}/types.jsonl"
+            )),
+            types.join("types.jsonl"),
+        )
+        .unwrap();
     }
     let fixtures = root.path().join("fixtures/phase1");
     fs::create_dir_all(&fixtures).unwrap();

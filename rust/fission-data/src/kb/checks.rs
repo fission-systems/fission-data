@@ -44,6 +44,8 @@ pub enum Check {
     /// A second run of a runtime fixture satisfies the contract as the first
     /// one did.
     RuntimeContractReplay,
+    /// Compiler probes of a TypeDB layout or prototype agree with the record.
+    TypeLayoutProbe,
 }
 
 impl Check {
@@ -54,6 +56,7 @@ impl Check {
             Self::FunctionSelfIdentification => "function-self-identification",
             Self::PatternMatch => "pattern-match",
             Self::RuntimeContractReplay => "runtime-contract-replay",
+            Self::TypeLayoutProbe => "type-layout-probe",
         }
     }
 
@@ -64,6 +67,7 @@ impl Check {
             ("function", "implementation") => Some(Self::FunctionSelfIdentification),
             ("pattern", "rule") => Some(Self::PatternMatch),
             ("runtime", "plan" | "observation") => Some(Self::RuntimeContractReplay),
+            ("type", "layout") => Some(Self::TypeLayoutProbe),
             _ => None,
         }
     }

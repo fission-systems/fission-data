@@ -17,6 +17,7 @@ pub mod extractors;
 pub mod fpk2;
 pub mod generation;
 pub mod identity;
+pub mod layout_probe;
 pub mod provenance;
 pub mod references;
 pub mod registry;

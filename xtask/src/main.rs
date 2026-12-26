@@ -1,5 +1,6 @@
 //! Repository automation, run as `cargo xtask <command>`.
 
+mod bench;
 mod http;
 
 use std::path::{Path, PathBuf};
@@ -37,6 +38,8 @@ enum Command {
     BuildGeneration(BuildGenerationArgs),
     /// Build a synthetic generation for the read-path benchmarks.
     BuildScaleGeneration(BuildScaleGenerationArgs),
+    /// Measure the knowledge base read path and compare it with a baseline.
+    Bench(bench::BenchArgs),
     /// Compile the pinned libraries in the toolchain container and print the
     /// digest of every object.
     CompileNative(CompileNativeArgs),
@@ -379,6 +382,16 @@ fn run_build_functiondb(args: BuildFunctiondbArgs) -> Result<()> {
     )
 }
 
+fn run_bench(args: &bench::BenchArgs) -> ExitCode {
+    match bench::run(&repository(args.root.clone()), args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Reports the failure of a builder.
 fn exit(result: Result<()>) -> ExitCode {
     match result {
@@ -435,6 +448,7 @@ fn main() -> ExitCode {
         Command::BuildZlib(args) => exit(run_build_zlib(args)),
         Command::BuildGeneration(args) => exit(run_build_generation(args)),
         Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),
+        Command::Bench(args) => run_bench(&args),
         Command::CompileNative(args) => exit(run_compile_native(args)),
         Command::BuildFunctiondb(args) => exit(run_build_functiondb(args)),
     }

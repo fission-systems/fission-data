@@ -937,6 +937,12 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "fission-data",
+ "fission-kb",
+ "flate2",
+ "rustix",
+ "serde",
+ "serde_json",
+ "sha2",
  "tempfile",
  "ureq",
 ]

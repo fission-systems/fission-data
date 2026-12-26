@@ -53,7 +53,7 @@ test = true
 workspace = true
 
 # Read-path baseline (FKB-PERF-00); a plain binary so each measurement can run
-# in its own process. Driver: benchmarks/fkb_read_path.py.
+# in its own process. Driver: `cargo xtask bench`.
 [[bench]]
 name = "read_path"
 harness = false

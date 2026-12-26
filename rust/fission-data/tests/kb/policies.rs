@@ -231,7 +231,7 @@ fn type_records(first_fields: &str, second_fields: &str) -> Vec<Value> {
 #[test]
 fn a_by_value_type_containment_cycle_fails_and_pointers_pass() {
     let a = "typedef:test:A";
-    let b = "typedef:test:B";
+    let _b = "typedef:test:B";
     let direct = type_records(
         r#"{"name": "other", "canonical_type": "struct:B"}"#,
         r#"{"name": "other", "canonical_type": "struct:A"}"#,
@@ -268,7 +268,6 @@ fn a_by_value_type_containment_cycle_fails_and_pointers_pass() {
     );
     let summary = validate_type_containment(&one_pointer).unwrap();
     assert!(summary.edges >= 1);
-    assert!(!a.is_empty() && !b.is_empty());
 
     let structured_pointer = vec![record(
         "type",

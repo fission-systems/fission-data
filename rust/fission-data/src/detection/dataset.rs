@@ -354,6 +354,7 @@ struct Pointed {
 }
 
 /// The PatternDB record of every rule.
+#[allow(clippy::too_many_arguments)]
 fn add_patterns(
     records: &mut Records,
     pins: &Pins,

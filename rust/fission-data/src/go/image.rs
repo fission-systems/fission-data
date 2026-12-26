@@ -147,7 +147,7 @@ impl<'a> Image<'a> {
         }
         let header = &data[..HEADER_SIZE];
         let object_type = u16_at(header, 16).ok_or_else(|| Error::value("truncated ELF header"))?;
-        if !matches!(object_type, 1 | 2 | 3) {
+        if !matches!(object_type, 1..=3) {
             return Err(Error::value(format!(
                 "unsupported ELF object type {object_type}"
             )));

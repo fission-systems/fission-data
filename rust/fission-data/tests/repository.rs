@@ -113,12 +113,12 @@ fn release_gate_blocks_unverified_provenance() {
         &["the provenance of source zlib-1.3.1 is not verified"],
     );
     let report = release(&repo);
-    // 3 FunctionDB + 3 TypeDB + 1 SemanticDB datasets derive from zlib-1.3.1,
-    // and so does the zlib library of the FKB datasets.
-    assert_eq!(report.errors.len(), 2, "{:#?}", report.errors);
+    // Matrix rejects unverified provenance early (1 matrix + 3 zlib slices +
+    // 1 SemanticDB build), and the release gate adds the 2 policy errors.
     assert_rejected(
         &report,
         &[
+            "catalog/matrix.toml: the provenance of source zlib-1.3.1 is not verified",
             "release policy: 7 dataset(s)",
             "release policy: library zlib 1.3.1: provenance zlib-1.3.1 is identified, not verified",
         ],

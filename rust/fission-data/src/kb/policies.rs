@@ -664,12 +664,7 @@ fn build_type_index(records: &[Value]) -> Result<TypeIndex> {
                 if name.is_empty() || name == "<anonymous>" {
                     continue;
                 }
-                if matches!(type_kind, "struct" | "union" | "enum" | "class") {
-                    names
-                        .entry(format!("{type_kind}:{name}"))
-                        .or_default()
-                        .push(id.to_owned());
-                } else if !type_kind.is_empty() {
+                if !type_kind.is_empty() {
                     names
                         .entry(format!("{type_kind}:{name}"))
                         .or_default()

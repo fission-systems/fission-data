@@ -696,9 +696,8 @@ struct Synthetic {
 }
 
 fn build_buildinfo(go_version: &str) -> Vec<u8> {
-    let module = format!(
-        "path\texample.com/demo\nbuild\t-compiler=gc\nbuild\tGOOS=linux\nbuild\tGOARCH=amd64\n"
-    );
+    let module =
+        "path\texample.com/demo\nbuild\t-compiler=gc\nbuild\tGOOS=linux\nbuild\tGOARCH=amd64\n";
     let framed = format!("0123456789abcdef{module}fedcba9876543210");
     let mut out = Vec::new();
     out.extend_from_slice(b"\xff Go buildinf:");
@@ -1460,9 +1459,7 @@ fn malformed_elf_is_rejected_without_panic() {
 
     // A valid ELF with no pclntab header.
     let mut no_pclntab = valid.clone();
-    for offset in synthetic.pcln_file_offset..synthetic.pcln_file_offset + 64 {
-        no_pclntab[offset] = 0;
-    }
+    no_pclntab[synthetic.pcln_file_offset..synthetic.pcln_file_offset + 64].fill(0);
     // A stripped image has no symbols; corrupting the section name table is
     // rejected only when sections are present.
     assert!(GoBinary::parse(&no_pclntab).is_err());

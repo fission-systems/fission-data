@@ -78,18 +78,20 @@ fn decode_module_string(data: &[u8], position: &mut usize) -> Result<String> {
         .map_err(|_| Error::value("build info string is not UTF-8"))
 }
 
-fn parse_module_info(
-    module: &str,
-) -> (
-    Option<String>,
-    Option<String>,
-    Vec<(String, String)>,
-    BTreeMap<String, String>,
-) {
+struct ModuleInfo {
+    path: Option<String>,
+    main_module: Option<String>,
+    deps: Vec<(String, String)>,
+    settings: BTreeMap<String, String>,
+}
+
+type ParsedBuildInfo = (String, ModuleInfo);
+
+fn parse_module_info(module: &str) -> ModuleInfo {
     let module = if module.len() >= 33 && module.as_bytes()[module.len() - 17] == b'\n' {
         module.get(16..module.len() - 16).unwrap_or("")
     } else {
-        ""
+        module
     };
     let mut path = None;
     let mut main_module = None;
@@ -126,26 +128,21 @@ fn parse_module_info(
             _ => {}
         }
     }
-    (path, main_module, deps, settings)
+    ModuleInfo {
+        path,
+        main_module,
+        deps,
+        settings,
+    }
 }
 
-fn parse_inline(
-    data: &[u8],
-    header: &[u8],
-) -> Result<(
-    String,
-    Option<String>,
-    Option<String>,
-    Vec<(String, String)>,
-    BTreeMap<String, String>,
-)> {
+fn parse_inline(data: &[u8], header: &[u8]) -> Result<ParsedBuildInfo> {
     let flags = header[15];
     if flags & 0x2 != 0 {
         let mut position = HEADER_SIZE;
         let version = decode_string(data, &mut position)?.to_owned();
         let module = decode_module_string(data, &mut position)?;
-        let (path, main_module, deps, settings) = parse_module_info(&module);
-        Ok((version, path, main_module, deps, settings))
+        Ok((version, parse_module_info(&module)))
     } else {
         Err(Error::value(
             "pointer build info is not handled by the inline reader",
@@ -153,16 +150,7 @@ fn parse_inline(
     }
 }
 
-fn parse_pointer(
-    image: &Image<'_>,
-    header: &[u8],
-) -> Result<(
-    String,
-    Option<String>,
-    Option<String>,
-    Vec<(String, String)>,
-    BTreeMap<String, String>,
-)> {
+fn parse_pointer(image: &Image<'_>, header: &[u8]) -> Result<ParsedBuildInfo> {
     let ptr_size = header[14];
     if !matches!(ptr_size, 4 | 8) {
         return Err(Error::value("invalid build info pointer size"));
@@ -228,8 +216,7 @@ fn parse_pointer(
     };
     let version = read_string(ptr(16)?)?;
     let module = read_string(ptr(16 + usize::from(ptr_size))?)?;
-    let (path, main_module, deps, settings) = parse_module_info(&module);
-    Ok((version, path, main_module, deps, settings))
+    Ok((version, parse_module_info(&module)))
 }
 
 fn try_header(image: &Image<'_>, start: &[u8]) -> Option<BuildInfo> {
@@ -242,16 +229,16 @@ fn try_header(image: &Image<'_>, start: &[u8]) -> Option<BuildInfo> {
     } else {
         parse_pointer(image, header)
     };
-    let (go_version, path, main_module, deps, settings) = result.ok()?;
+    let (go_version, info) = result.ok()?;
     if go_version.is_empty() {
         return None;
     }
     Some(BuildInfo {
         go_version,
-        path,
-        main_module,
-        deps,
-        settings,
+        path: info.path,
+        main_module: info.main_module,
+        deps: info.deps,
+        settings: info.settings,
     })
 }
 

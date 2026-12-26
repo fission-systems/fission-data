@@ -108,7 +108,10 @@ fn release_gate_blocks_unverified_provenance() {
         "status = \"verified\"",
         "status = \"identified\"",
     );
-    assert_clean(&check(&repo));
+    assert_rejected(
+        &check(&repo),
+        &["the provenance of source zlib-1.3.1 is not verified"],
+    );
     let report = release(&repo);
     // 3 FunctionDB + 3 TypeDB + 1 SemanticDB datasets derive from zlib-1.3.1,
     // and so does the zlib library of the FKB datasets.

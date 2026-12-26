@@ -5,7 +5,7 @@
 use std::fs;
 use std::path::Path;
 
-use fission_data::compile::{plan, Plan};
+use fission_data::compile::plan;
 use fission_data::fpk::{inspect_bytes, pack_records, sha256_hex};
 use fission_data::functiondb::{
     build, extract, normalized_code_sample, resolve_sources, Fixup, Function, Omission,
@@ -332,6 +332,36 @@ fn addr2line_output_that_does_not_fit_the_functions_is_rejected() {
     }
 }
 
+const TARGET: &str = r#"schema_version = 1
+
+[[target]]
+id = "x86_64-linux"
+platform = "linux-x86_64"
+container_platform = "linux/amd64"
+triples = ["x86_64-linux-gnu", "x86_64-unknown-linux-gnu"]
+architecture = "x86_64"
+os = "linux"
+abi = "sysv"
+endianness = "little"
+pointer_bits = 64
+"#;
+
+const LIBRARY: &str = r#"
+[[library]]
+name = "pkg"
+version = "1.0"
+language = "c"
+source = "pkg-1.0"
+datasets = ["functions"]
+toolchains = ["gcc-13.3.0"]
+targets = ["x86_64-linux"]
+optimizations = ["O2"]
+flags = ["-g", "-O2", "-fno-ident"]
+configure = ["./configure", "--static"]
+make = ["make", "-j1", "libz.a", "CFLAGS={flags}"]
+archive = "libz.a"
+"#;
+
 /// A repository whose only build is that of [`support::spec`], with its
 /// inputs.
 struct Repository {
@@ -346,41 +376,64 @@ impl Repository {
             Entry::File("pkg-1.0/configure", b"#!/bin/sh\n"),
         ]);
         let root = tempfile::tempdir().unwrap();
-        fs::create_dir(root.path().join("catalog")).unwrap();
+        for directory in ["catalog", "schemas", "toolchains", "licenses"] {
+            fs::create_dir_all(root.path().join(directory)).unwrap();
+        }
+        let source_tree = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        fs::copy(
+            source_tree.join("schemas/matrix.schema.json"),
+            root.path().join("schemas/matrix.schema.json"),
+        )
+        .unwrap();
+        fs::copy(
+            source_tree.join("toolchains/toolchains.toml"),
+            root.path().join("toolchains/toolchains.toml"),
+        )
+        .unwrap();
         let sources = format!(
             r#"[toolchain]
-function_toolchain_image = "example.invalid/gcc@sha256:0000"
+fission_repository = "https://example.invalid/Fission"
+rust_version = "1.100.1"
+function_consumer_fission_commit = "{}"
+function_toolchain_image = "{}"
 function_toolchain_platform = "linux/amd64"
 
 [[source]]
 id = "pkg-1.0"
+kind = "source-archive"
+repository = "https://example.invalid/pkg"
+revision = "v1.0"
+commit = "{}"
 archive_url = "https://example.invalid/releases/pkg-1.0.tar.gz"
 archive_sha256 = "{}"
 archive_bytes = {}
 archive_root = "pkg-1.0"
-
-[[function_build]]
-id = "functions/pkg/1.0/linux-x86_64-gcc-13.3.0/O2"
-source = "pkg-1.0"
-library = "pkg"
-library_version = "1.0"
-platform = "linux-x86_64"
-compiler = "gcc"
-compiler_version = "13.3.0"
-optimization = "O2"
-flags = ["-g", "-O2", "-fno-ident"]
-jsonl = "databases/functions/pkg/functions.jsonl"
-fpk = "databases/functions/pkg/functions.fpk"
 "#,
+            "0".repeat(40),
+            support::IMAGE,
+            "0".repeat(40),
             sha256_hex(&archive),
             archive.len()
         );
         fs::write(root.path().join("catalog/sources.toml"), sources).unwrap();
         fs::write(
-            root.path().join("catalog/provenance.toml"),
-            "[[provenance]]\nid = \"pkg-1.0\"\nlicense = \"Zlib\"\n",
+            root.path().join("catalog/matrix.toml"),
+            format!("{TARGET}{LIBRARY}"),
         )
         .unwrap();
+        fs::write(
+            root.path().join("catalog/provenance.toml"),
+            "[[provenance]]\nid = \"pkg-1.0\"\nstatus = \"verified\"\n\
+             license = \"Zlib\"\n",
+        )
+        .unwrap();
+        fs::write(
+            root.path().join("catalog/licenses.toml"),
+            "[[license]]\nid = \"Zlib\"\nspdx = \"Zlib\"\nstatus = \"verified\"\n\
+             text = \"licenses/pkg.LICENSE\"\n",
+        )
+        .unwrap();
+        fs::write(root.path().join("licenses/pkg.LICENSE"), "test license\n").unwrap();
         Self {
             root,
             inputs: support::inputs(&archive),
@@ -394,15 +447,12 @@ fpk = "databases/functions/pkg/functions.fpk"
         fs::write(path, content.replacen(old, new, 1)).unwrap();
     }
 
-    fn plan(&self) -> Plan {
-        plan(self.root.path()).unwrap()
-    }
-
     fn build(&self, out: &Path, tools: &Fake) -> Result<Vec<String>, String> {
+        let plan = plan(self.root.path()).map_err(|error| error.to_string())?;
         let mut lines = Vec::new();
         build(
             self.root.path(),
-            &self.plan(),
+            &plan,
             self.inputs.path(),
             out,
             tools,
@@ -444,6 +494,9 @@ fn library() -> Fake {
     tools
         .lines
         .insert("a.o".to_owned(), "beta\n/usr/include/a.h:5\n".to_owned());
+    tools.image = "docker.io/library/gcc:13.3.0@sha256:\
+                   1d71f0f3450214bef38fe09e6f610fb6cca90cf97b43f4ce845bfc32a4168818"
+        .to_owned();
     tools
 }
 
@@ -454,7 +507,9 @@ fn a_dataset_is_written_as_jsonl_fpk_and_statistics() {
     let tools = library();
     let lines = repository.build(out.path(), &tools).unwrap();
 
-    let directory = out.path().join("databases/functions/pkg");
+    let directory = out
+        .path()
+        .join("databases/functions/pkg/1.0/linux-x86_64-gcc-13.3.0/O2");
     let jsonl = fs::read_to_string(directory.join("functions.jsonl")).unwrap();
     let records: Vec<&str> = jsonl.lines().collect();
     assert!(jsonl.ends_with('\n'));
@@ -552,8 +607,8 @@ fn a_dataset_is_written_as_jsonl_fpk_and_statistics() {
     assert_eq!(
         addr2line,
         [
-            format!("addr2line -f -e {source}/a.o 0x10"),
-            format!("addr2line -f -e {source}/b.o 0x0 0x8"),
+            format!("addr2line -f -e {source}/.fkb-objects/a.o 0x10"),
+            format!("addr2line -f -e {source}/.fkb-objects/b.o 0x0 0x8"),
         ]
         .map(|command| (source.to_owned(), command))
     );
@@ -570,6 +625,9 @@ fn a_duplicate_function_is_rejected() {
     }
     .build();
     let mut tools = Fake::new(&[("a.o", data)]);
+    tools.image = "docker.io/library/gcc:13.3.0@sha256:\
+                   1d71f0f3450214bef38fe09e6f610fb6cca90cf97b43f4ce845bfc32a4168818"
+        .to_owned();
     let location = "twice\n/s/a.c:1\n".repeat(2);
     tools.lines.insert("a.o".to_owned(), location);
     assert_eq!(
@@ -582,7 +640,7 @@ fn a_duplicate_function_is_rejected() {
 fn another_platform_is_rejected() {
     let repository = Repository::new();
     repository.replace(
-        "catalog/sources.toml",
+        "catalog/matrix.toml",
         "platform = \"linux-x86_64\"",
         "platform = \"linux-aarch64\"",
     );
@@ -605,7 +663,7 @@ fn a_source_without_provenance_is_rejected() {
     let tools = library();
     assert_eq!(
         repository.build(out.path(), &tools).unwrap_err(),
-        "'pkg-1.0'"
+        "catalog/matrix.toml: source pkg-1.0 has no provenance record"
     );
     assert!(tools.programs().is_empty());
 }
@@ -613,16 +671,12 @@ fn a_source_without_provenance_is_rejected() {
 #[test]
 fn a_catalog_without_function_builds_is_only_reported() {
     let repository = Repository::new();
-    repository.replace(
-        "catalog/sources.toml",
-        "[[function_build]]",
-        "[[type_build]]",
-    );
+    fs::write(repository.root.path().join("catalog/matrix.toml"), TARGET).unwrap();
     let out = tempfile::tempdir().unwrap();
     let tools = library();
     assert_eq!(
         repository.build(out.path(), &tools).unwrap(),
-        ["no [[function_build]] entries in catalog/sources.toml"]
+        ["no [[function_build]] entries in catalog/matrix.toml"]
     );
     assert!(tools.programs().is_empty());
     assert!(fs::read_dir(out.path()).unwrap().next().is_none());

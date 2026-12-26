@@ -204,7 +204,12 @@ impl Toolchain for Fake {
                 fs::write(host(linked), linked_program(b"", "linked")).unwrap();
                 String::new()
             }
-            ["./configure", ..] | ["make", ..] | ["ar", ..] => String::new(),
+            ["./configure", ..] | ["ar", ..] => String::new(),
+            ["make", ..] => {
+                let library = build.host.join("zlib-1.3.1").join("libz.a");
+                fs::write(library, b"!<arch>\n").unwrap();
+                String::new()
+            }
             ["uname", "-s"] => "Linux\n".to_owned(),
             ["uname", "-m"] => "x86_64\n".to_owned(),
             ["getconf", "LONG_BIT"] => "64\n".to_owned(),
@@ -251,8 +256,23 @@ fn case() -> (tempfile::TempDir, tempfile::TempDir) {
         })
         .collect();
     fs::write(root.path().join("catalog/sources.toml"), pinned).unwrap();
-    fs::create_dir(root.path().join("toolchains")).unwrap();
-    fs::copy(repository().join(PINS), root.path().join(PINS)).unwrap();
+    for path in [
+        "catalog/matrix.toml",
+        "catalog/provenance.toml",
+        "catalog/licenses.toml",
+        "licenses/zlib.LICENSE",
+        PINS,
+    ] {
+        let target = root.path().join(path);
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        fs::copy(repository().join(path), target).unwrap();
+    }
+    fs::create_dir_all(root.path().join("schemas")).unwrap();
+    fs::copy(
+        repository().join("schemas/matrix.schema.json"),
+        root.path().join("schemas/matrix.schema.json"),
+    )
+    .unwrap();
     for variant in ["O0", "O2", "Os"] {
         let directory = root.path().join(format!(
             "databases/functions/zlib/1.3.1/linux-x86_64-gcc-13.3.0/{variant}"

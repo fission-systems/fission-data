@@ -35,7 +35,7 @@ use crate::kb::self_identification;
 use crate::kb::semantic::fact_claim_sha256;
 use crate::kb::trust::materialize_trust;
 use crate::repr::repr_str;
-use crate::text::{is_space, load_toml, read_bytes, read_text, split_lines};
+use crate::text::{is_space, read_bytes, read_text, split_lines};
 use crate::toolchains::Pins;
 use crate::value::{repr_tuple, Map, Value};
 use fission_kb::resolver::toolchain_rule_matches;
@@ -481,7 +481,7 @@ impl Inputs {
 pub(crate) fn pinned_build(root: &Path, variant: &str) -> Result<(Value, Value)> {
     let sources = Sources {
         root: root.to_path_buf(),
-        catalog: load_toml(&root.join("catalog/sources.toml"))?,
+        catalog: crate::matrix::read_catalog(root)?,
     };
     let inputs = Inputs::select(&sources, variant)?;
     Ok((inputs.source, inputs.function_build))
@@ -740,7 +740,7 @@ impl<'a> Builder<'a> {
         }
         let sources = Sources {
             root: root.to_path_buf(),
-            catalog: load_toml(&root.join("catalog/sources.toml"))?,
+            catalog: crate::matrix::read_catalog(root)?,
         };
         let Inputs {
             source,

@@ -323,8 +323,9 @@ fn code_of_build(root: &Path, build: &Value, compiled: &Compiled) -> Result<Code
     }
 
     let mut code = Code::new();
+    let object_directory = compiled.object_directory();
     for object in &compiled.objects {
-        let data = read_bytes(&compiled.host_directory.join(&object.name))?;
+        let data = read_bytes(&object_directory.join(&object.name))?;
         let (functions, _) = functiondb::extract(&data, &object.name)?;
         let parsed = Object::parse(&data, &object.name)?;
         let text = parsed
@@ -664,6 +665,12 @@ fn other_toolchain(
     let (source, mut build) = zlib::pinned_build(root, "O2")?;
     let fields = build.as_map_mut()?;
     fields.insert("id".to_owned(), Value::str("capture/other-toolchain"));
+    fields.insert("toolchain".to_owned(), Value::str(OTHER_TOOLCHAIN));
+    fields.insert("toolchain_image".to_owned(), Value::str(tools.image()));
+    fields.insert(
+        "toolchain_platform".to_owned(),
+        Value::str(tools.platform()),
+    );
     fields.insert("compiler_version".to_owned(), Value::str(&pin.version));
     let directory = work.join("other-toolchain");
     let compiled = compile::compile(&build, &source, inputs, &directory, tools)?;

@@ -27,7 +27,14 @@ fn copy_tree(from: &Path, to: &Path) {
 /// A copy of what the SemanticDB commands read and write.
 fn copy() -> tempfile::TempDir {
     let directory = tempfile::tempdir().unwrap();
-    for name in ["catalog", "databases", "source"] {
+    for name in [
+        "catalog",
+        "databases",
+        "source",
+        "schemas",
+        "toolchains",
+        "licenses",
+    ] {
         copy_tree(&repository().join(name), &directory.path().join(name));
     }
     directory

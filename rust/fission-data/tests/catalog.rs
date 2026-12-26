@@ -10,6 +10,7 @@ use fission_data::text::load_toml;
 use fission_data::value::Value;
 
 const SOURCES: &str = "catalog/sources.toml";
+const MATRIX: &str = "catalog/matrix.toml";
 const CATALOGS: [&str; 3] = [
     "catalog/functions.toml",
     "catalog/types.toml",
@@ -97,15 +98,10 @@ fn outputs_that_cannot_be_catalogued_are_rejected() {
         ),
         (
             |repo| {
-                repo.replace_after(
-                    SOURCES,
-                    "[[function_build]]",
-                    "source = \"zlib-1.3.1\"",
-                    "source = \"nope\"",
-                );
+                repo.replace(MATRIX, "source = \"zlib-1.3.1\"", "source = \"nope\"");
             },
-            "catalog/sources.toml: functions/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O0: \
-             unknown source provenance 'nope'"
+            "catalog/matrix.toml: zlib 1.3.1: source 'nope' is not a [[source]] of \
+             catalog/sources.toml"
                 .to_owned(),
         ),
     ];
@@ -129,17 +125,16 @@ fn outputs_that_cannot_be_catalogued_are_rejected() {
 #[test]
 fn strings_are_written_as_json_literals_that_keep_unicode() {
     let repo = Repo::copy();
-    repo.replace_after(
-        SOURCES,
-        "[[function_build]]",
-        "library = \"zlib\"",
-        r#"library = "a\"b\\c\td\u0001e\u007f é\u2028""#,
+    repo.replace(
+        MATRIX,
+        r#"flags = ["-g", "-{optimization}", "-fno-ident"]"#,
+        r#"flags = ["a\"b\\c\td\u0001e\u007f é\u2028"]"#,
     );
 
     run(&repo).0.unwrap();
 
     let line = format!(
-        "library = {}{}",
+        "flags = [{}{}]",
         r#""a\"b\\c\td\u0001e"#, "\u{7f} é\u{2028}\""
     );
     let catalog = repo.read(CATALOGS[0]);

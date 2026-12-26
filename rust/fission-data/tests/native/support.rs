@@ -11,6 +11,10 @@ use fission_data::error::{Error, Result};
 use fission_data::fpk::sha256_hex;
 use fission_data::value::Value;
 
+/// The image of the [`Fake`] toolchain.
+pub const IMAGE: &str = "example.invalid/gcc@sha256:\
+                         0000000000000000000000000000000000000000000000000000000000000000";
+
 const SHT_PROGBITS: u32 = 1;
 const SHT_SYMTAB: u32 = 2;
 const SHT_STRTAB: u32 = 3;
@@ -230,7 +234,51 @@ pub fn source(data: &[u8]) -> Value {
     ])
 }
 
-/// A `[[function_build]]` of that source.
+/// A static library as GNU `ar` writes it: a symbol table, the names that do
+/// not fit a header, and the members.
+pub fn library_of(members: &[(String, Vec<u8>)]) -> Vec<u8> {
+    fn member(library: &mut Vec<u8>, field: &str, data: &[u8]) {
+        let header = format!(
+            "{field:<16}{:<12}{:<6}{:<6}{:<8}{:<10}`\n",
+            0,
+            0,
+            0,
+            644,
+            data.len()
+        );
+        assert_eq!(header.len(), 60);
+        library.extend(header.as_bytes());
+        library.extend(data);
+        if data.len() % 2 == 1 {
+            library.push(b'\n');
+        }
+    }
+    let mut long_names = String::new();
+    let fields: Vec<String> = members
+        .iter()
+        .map(|(name, _)| {
+            if name.len() < 16 && !name.contains('/') {
+                format!("{name}/")
+            } else {
+                let field = format!("/{}", long_names.len());
+                long_names.push_str(name);
+                long_names.push_str("/\n");
+                field
+            }
+        })
+        .collect();
+    let mut library = b"!<arch>\n".to_vec();
+    member(&mut library, "/", &[0; 4]);
+    if !long_names.is_empty() {
+        member(&mut library, "//", long_names.as_bytes());
+    }
+    for (field, (_, data)) in fields.iter().zip(members) {
+        member(&mut library, field, data);
+    }
+    library
+}
+
+/// A build of that source as the matrix describes one.
 pub fn spec() -> Value {
     Value::table([
         (
@@ -244,11 +292,35 @@ pub fn spec() -> Value {
         ("compiler", Value::str("gcc")),
         ("compiler_version", Value::str("13.3.0")),
         ("optimization", Value::str("O2")),
+        ("flags", list(&["-g", "-O2", "-fno-ident"])),
+        ("language", Value::str("c")),
+        ("toolchain", Value::str("gcc-13.3.0")),
+        ("toolchain_image", Value::str(IMAGE)),
+        ("toolchain_platform", Value::str("linux/amd64")),
+        ("archive_toolchain", Value::Bool(false)),
+        ("configure", list(&["./configure", "--static"])),
         (
-            "flags",
-            Value::List(["-g", "-O2", "-fno-ident"].map(Value::str).to_vec()),
+            "make",
+            list(&["make", "-j1", "libz.a", "CFLAGS=-g -O2 -fno-ident"]),
+        ),
+        ("archive", Value::str("libz.a")),
+        ("unpack_exclude", list(&[])),
+        (
+            "target",
+            Value::table([
+                ("architecture", Value::str("x86_64")),
+                ("os", Value::str("linux")),
+                ("abi", Value::str("sysv")),
+                ("endianness", Value::str("little")),
+                ("pointer_bits", Value::Int(64)),
+            ]),
         ),
     ])
+}
+
+/// A list of strings.
+pub fn list(items: &[&str]) -> Value {
+    Value::List(items.iter().copied().map(Value::str).collect())
 }
 
 /// A directory of inputs holding the archive of [`source`].
@@ -269,8 +341,20 @@ pub struct Call {
 /// A toolchain that records its commands and imitates their effects in the
 /// mounted build directory.
 pub struct Fake {
-    /// The members of `libz.a` with their contents.
+    /// The image it says it runs.
+    pub image: String,
+    /// The members of the library with their contents.
     pub objects: Vec<(String, Vec<u8>)>,
+    /// Where `make` leaves the library, relative to the source tree.
+    pub archive: String,
+    /// What the library holds instead of `objects`.
+    pub library: Option<Vec<u8>>,
+    /// What `ar t` answers instead of the names of `objects`.
+    pub listing: Option<String>,
+    /// Symbolic links `(name, target)` that unpacking leaves in the tree.
+    pub unpacked_links: Vec<(String, String)>,
+    /// Symbolic links `(name, target)` that `make` leaves in the tree.
+    pub built_links: Vec<(String, String)>,
     pub version_line: String,
     /// The program that fails, if one does.
     pub failing: Option<String>,
@@ -287,10 +371,16 @@ pub struct Fake {
 impl Fake {
     pub fn new(objects: &[(&str, Vec<u8>)]) -> Self {
         Self {
+            image: IMAGE.to_owned(),
             objects: objects
                 .iter()
                 .map(|(name, data)| ((*name).to_owned(), data.clone()))
                 .collect(),
+            archive: "libz.a".to_owned(),
+            library: None,
+            listing: None,
+            unpacked_links: Vec::new(),
+            built_links: Vec::new(),
             version_line: "gcc (GCC) 13.3.0".to_owned(),
             failing: None,
             lines: HashMap::new(),
@@ -309,6 +399,12 @@ impl Fake {
             .collect()
     }
 
+    fn link(&self, links: &[(String, String)]) {
+        for (name, target) in links {
+            std::os::unix::fs::symlink(target, self.source_directory().join(name)).unwrap();
+        }
+    }
+
     fn source_directory(&self) -> PathBuf {
         let build = self.build_directory.borrow();
         build.as_ref().expect("unpacked first").join("pkg-1.0")
@@ -317,7 +413,7 @@ impl Fake {
 
 impl Toolchain for Fake {
     fn image(&self) -> &str {
-        "example.invalid/gcc@sha256:0000"
+        &self.image
     }
 
     fn platform(&self) -> &str {
@@ -360,21 +456,26 @@ impl Toolchain for Fake {
                 for name in &self.files {
                     fs::write(self.source_directory().join(name), b"").unwrap();
                 }
+                self.link(&self.unpacked_links);
                 String::new()
             }
             "gcc" => format!("{}\nCopyright (C) 2023\n", self.version_line),
             "./configure" => String::new(),
             "make" => {
-                for (name, data) in &self.objects {
-                    fs::write(self.source_directory().join(name), data).unwrap();
-                }
+                let library = self.source_directory().join(&self.archive);
+                fs::create_dir_all(library.parent().unwrap()).unwrap();
+                let content = self.library.clone();
+                let content = content.unwrap_or_else(|| library_of(&self.objects));
+                fs::write(library, content).unwrap();
+                self.link(&self.built_links);
                 String::new()
             }
-            "ar" => self
-                .objects
-                .iter()
-                .map(|(name, _)| format!("{name}\n"))
-                .collect(),
+            "ar" => self.listing.clone().unwrap_or_else(|| {
+                self.objects
+                    .iter()
+                    .map(|(name, _)| format!("{name}\n"))
+                    .collect()
+            }),
             "readelf" => {
                 let object = Path::new(&command[2])
                     .file_name()

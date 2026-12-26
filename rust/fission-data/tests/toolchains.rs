@@ -172,11 +172,13 @@ fn every_compiler_family_declares_a_held_out_version() {
 #[test]
 fn a_native_dataset_built_with_a_held_out_version_is_rejected() {
     let repo = Repo::copy();
-    repo.replace_after(
+    repo.append(
         SOURCES,
-        "[[function_build]]",
-        "compiler_version = \"13.3.0\"",
-        "compiler_version = \"12.2.0\"",
+        &format!(
+            "\n[[function_build]]\nid = \"functions/other/1.0/linux-x86_64-gcc-12.2.0/O2\"\n\
+             compiler = \"gcc\"\ncompiler_version = \"12.2.0\"\n\
+             toolchain_image = \"{PINNED_IMAGE}\"\n"
+        ),
     );
     rejected(
         &repo,
@@ -363,7 +365,14 @@ fn a_compiler_package_that_is_not_pinned_is_rejected() {
 #[test]
 fn a_dataset_built_in_an_unpinned_image_is_rejected() {
     let repo = Repo::copy();
-    repo.replace_after(SOURCES, "[[function_build]]", PINNED_IMAGE, OTHER_IMAGE);
+    repo.append(
+        SOURCES,
+        &format!(
+            "\n[[function_build]]\nid = \"functions/other/1.0/linux-x86_64-gcc-13.3.0/O2\"\n\
+             compiler = \"gcc\"\ncompiler_version = \"13.3.0\"\n\
+             toolchain_image = \"{OTHER_IMAGE}\"\n"
+        ),
+    );
     rejected(&repo, &["is not the pinned image of gcc 13.3.0"]);
 
     let repo = Repo::copy();

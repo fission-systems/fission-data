@@ -207,6 +207,40 @@ impl Validator<'_> {
         self.context = context.into();
     }
 
+    /// The source catalog with the builds of `catalog/matrix.toml`, and what
+    /// is wrong with the matrix. When the matrix cannot be expanded the other
+    /// checks read the source catalog as it is, so that they report their own
+    /// faults too.
+    fn matrix_sources(&mut self) -> Result<Value> {
+        self.enter("catalog/matrix.toml");
+        match crate::matrix::expand(self.root) {
+            Ok((matrix, errors)) => {
+                for error in errors {
+                    self.error(error);
+                }
+                match crate::matrix::sources_from(self.root, &matrix) {
+                    Ok(sources) => Ok(sources),
+                    Err(error) if error.kind == Kind::Os || error.is_value() => {
+                        for line in error.message.lines() {
+                            self.error(line.to_owned());
+                        }
+                        Ok(load_toml(&self.root.join("catalog/sources.toml"))
+                            .unwrap_or_else(|_| Value::table([])))
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            Err(error) if error.kind == Kind::Os || error.is_value() => {
+                for line in error.message.lines() {
+                    self.error(line.to_owned());
+                }
+                Ok(load_toml(&self.root.join("catalog/sources.toml"))
+                    .unwrap_or_else(|_| Value::table([])))
+            }
+            Err(error) => Err(error),
+        }
+    }
+
     fn check_schema(&mut self, document_path: &str) -> Result<()> {
         match validate_document(self.root, document_path) {
             Ok(errors) => {
@@ -440,17 +474,20 @@ impl Validator<'_> {
         Ok(())
     }
 
-    fn functions(&mut self, provenance: &Records, provenance_map: &Map) -> Result<Value> {
+    fn functions(
+        &mut self,
+        provenance: &Records,
+        provenance_map: &Map,
+        sources: &Value,
+    ) -> Result<Value> {
         const PATH: &str = "catalog/functions.toml";
         let Some(document) = self.catalog(PATH)? else {
             return Ok(empty_list());
         };
-        let sources = load_toml(&self.root.join("catalog/sources.toml"))?;
-        let builds = builds_by_id(&sources, "function_build")?;
+        let builds = builds_by_id(sources, "function_build")?;
         let function_schema = json_schema(self.root, "function.schema.json")?;
         let stats_schema = json_schema(self.root, "function-stats.schema.json")?;
         let datasets = or(&document, "dataset", empty_list())?;
-        let toolchain = or(&sources, "toolchain", empty_table())?;
         let mut seen = BTreeSet::new();
 
         for dataset in datasets.items()? {
@@ -471,7 +508,6 @@ impl Validator<'_> {
                 &id,
                 &dataset,
                 spec,
-                &toolchain,
                 provenance,
                 &function_schema,
                 &stats_schema,
@@ -484,7 +520,7 @@ impl Validator<'_> {
             ));
         }
 
-        let expected = catalog::build(self.root, &sources, provenance_map, Table::Functions);
+        let expected = catalog::build(self.root, sources, provenance_map, Table::Functions);
         self.check_catalog(
             &document,
             PATH,
@@ -502,7 +538,6 @@ impl Validator<'_> {
         id: &Value,
         dataset: &Value,
         spec: &Value,
-        toolchain: &Value,
         provenance: &Records,
         record_schema: &Value,
         stats_schema: &Value,
@@ -538,15 +573,13 @@ impl Validator<'_> {
             "toolchain_image",
         ] {
             if dataset.get(field)? != spec.get(field)? {
-                self.error(format!(
-                    "{PATH}: {id}: {field} does not match catalog/sources.toml"
-                ));
+                let source = if field == "platform" {
+                    "catalog/matrix.toml"
+                } else {
+                    "catalog/sources.toml"
+                };
+                self.error(format!("{PATH}: {id}: {field} does not match {source}"));
             }
-        }
-        if spec.get("toolchain_image")? != toolchain.get("function_toolchain_image")? {
-            self.error(format!(
-                "catalog/sources.toml: {id}: toolchain_image does not match toolchain.function_toolchain_image"
-            ));
         }
         if dataset.get("kind")?.as_str().ok() != Some("fission.function") {
             self.error(format!("{PATH}: {id}: unsupported kind"));
@@ -662,6 +695,9 @@ impl Validator<'_> {
             let build = build_metadata(spec)?;
             if *record.get("build")? != build {
                 self.error(format!("{at}: build metadata does not match catalog"));
+            }
+            if record.get("target")? != spec.at("target")? {
+                self.error(format!("{at}: target does not match catalog/matrix.toml"));
             }
             let (object, symbol) = (record.get("object")?, record.get("symbol")?);
             if !seen_functions.insert((object.key()?, symbol.key()?)) {
@@ -909,16 +945,19 @@ impl Validator<'_> {
         Ok(())
     }
 
-    fn types(&mut self, provenance: &Records, provenance_map: &Map) -> Result<Value> {
+    fn types(
+        &mut self,
+        provenance: &Records,
+        provenance_map: &Map,
+        sources: &Value,
+    ) -> Result<Value> {
         const PATH: &str = "catalog/types.toml";
         let Some(document) = self.catalog(PATH)? else {
             return Ok(empty_list());
         };
-        let sources = load_toml(&self.root.join("catalog/sources.toml"))?;
-        let builds = builds_by_id(&sources, "type_build")?;
+        let builds = builds_by_id(sources, "type_build")?;
         let type_schema = json_schema(self.root, "type.schema.json")?;
         let stats_schema = json_schema(self.root, "type-stats.schema.json")?;
-        let toolchain = or(&sources, "toolchain", empty_table())?;
         let datasets = or(&document, "dataset", empty_list())?;
         let mut seen = BTreeSet::new();
 
@@ -934,21 +973,13 @@ impl Validator<'_> {
                 self.error(format!("{PATH}: {id}: no matching [[type_build]]"));
                 continue;
             };
-            self.type_dataset(
-                &id,
-                &dataset,
-                spec,
-                &toolchain,
-                provenance,
-                &type_schema,
-                &stats_schema,
-            )?;
+            self.type_dataset(&id, &dataset, spec, provenance, &type_schema, &stats_schema)?;
         }
 
         for id in unmatched(&builds, &seen)? {
             self.error(format!("{PATH}: missing dataset for [[type_build]] {id}"));
         }
-        let expected = catalog::build(self.root, &sources, provenance_map, Table::Types);
+        let expected = catalog::build(self.root, sources, provenance_map, Table::Types);
         self.check_catalog(
             &document,
             PATH,
@@ -998,7 +1029,6 @@ impl Validator<'_> {
         id: &Value,
         dataset: &Value,
         spec: &Value,
-        toolchain: &Value,
         provenance: &Records,
         record_schema: &Value,
         stats_schema: &Value,
@@ -1025,13 +1055,13 @@ impl Validator<'_> {
             "function_dataset",
         ] {
             if dataset.get(field)? != spec.get(field)? {
-                self.error(format!("{PATH}: {id}: {field} does not match sources.toml"));
+                let source = if field == "platform" {
+                    "catalog/matrix.toml"
+                } else {
+                    "sources.toml"
+                };
+                self.error(format!("{PATH}: {id}: {field} does not match {source}"));
             }
-        }
-        if spec.get("toolchain_image")? != toolchain.get("function_toolchain_image")? {
-            self.error(format!(
-                "{PATH}: {id}: toolchain_image does not match pinned toolchain"
-            ));
         }
         let jsonl_rel = spec.at("jsonl")?;
         let fpk_rel = spec.at("fpk")?;
@@ -1126,6 +1156,9 @@ impl Validator<'_> {
             }
             if *record.get("build")? != build_metadata(spec)? {
                 self.error(format!("{at}: build metadata mismatch"));
+            }
+            if record.get("target")? != spec.at("target")? {
+                self.error(format!("{at}: target does not match catalog/matrix.toml"));
             }
             if has_prefix_slash(&or(&record, "source", empty_table())?)? {
                 self.error(format!("{at}: source file must be relative"));
@@ -1723,14 +1756,15 @@ impl Validator<'_> {
     fn repository(&mut self, options: &Options) -> Result<()> {
         let licenses = self.licenses()?;
         let provenance = self.provenance(&licenses)?;
+        let sources = self.matrix_sources()?;
         self.sources(&provenance)?;
         self.knowledge_base()?;
         self.toolchains()?;
         self.named_files()?;
         // The catalog builders look provenance records up by name.
         let named = by_name(&provenance);
-        let functions = self.functions(&provenance, &named)?;
-        let types = self.types(&provenance, &named)?;
+        let functions = self.functions(&provenance, &named, &sources)?;
+        let types = self.types(&provenance, &named, &sources)?;
         let semantics = self.semantics(&named, options.inputs.as_deref())?;
 
         self.enter("datasets");

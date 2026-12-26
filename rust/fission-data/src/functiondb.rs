@@ -297,16 +297,7 @@ fn build_record(
                 ("license", license.clone()),
             ]),
         ),
-        (
-            "target",
-            Value::table([
-                ("architecture", Value::str("x86_64")),
-                ("os", Value::str("linux")),
-                ("abi", Value::str("sysv")),
-                ("endianness", Value::str("little")),
-                ("pointer_bits", Value::Int(64)),
-            ]),
-        ),
+        ("target", spec.at("target")?.clone()),
         (
             "build",
             Value::table([
@@ -436,15 +427,16 @@ fn build_dataset(
     }];
     let mut records = Vec::new();
     let mut objects = Vec::new();
+    let object_directory = compiled.object_directory();
     for member in &compiled.objects {
         let name = member.name.as_str();
-        let data = read_bytes(&compiled.host_directory.join(name))?;
+        let data = read_bytes(&object_directory.join(name))?;
         let (functions, stats) = extract(&data, name)?;
         objects.push(stats);
         if functions.is_empty() {
             continue;
         }
-        let object_path = format!("{}/{name}", compiled.source_directory);
+        let object_path = compiled.object_path(name);
         let addresses: Vec<String> = functions
             .iter()
             .map(|function| format!("0x{:x}", function.address))
@@ -532,7 +524,7 @@ pub fn build(
         licenses.insert(record.at("id")?.key()?, record);
     }
     if plan.builds.is_empty() {
-        report("no [[function_build]] entries in catalog/sources.toml");
+        report("no [[function_build]] entries in catalog/matrix.toml");
         return Ok(());
     }
     for (spec, source) in &plan.builds {

@@ -19,6 +19,7 @@ pub const SCHEMA_TARGETS: &[(&str, &str)] = &[
     ("catalog/provenance.toml", "schemas/provenance.schema.json"),
     ("catalog/licenses.toml", "schemas/license.schema.json"),
     ("catalog/sources.toml", "schemas/sources.schema.json"),
+    ("catalog/matrix.toml", "schemas/matrix.schema.json"),
     (
         "toolchains/toolchains.toml",
         "schemas/toolchains.schema.json",

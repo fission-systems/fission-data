@@ -30,7 +30,7 @@ fn the_catalogs_of_a_copy_are_rewritten_unchanged() {
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
-    for name in ["catalog", "databases"] {
+    for name in ["catalog", "databases", "schemas", "toolchains", "licenses"] {
         copy_tree(&source.join(name), &root.join(name));
     }
 

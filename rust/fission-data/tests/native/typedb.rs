@@ -99,16 +99,16 @@ Contents of the .debug_info section:
 ";
 
 fn spec() -> Value {
-    Value::table([
+    let mut spec = support::spec();
+    for (key, value) in [
         ("id", Value::str("types/test/1/linux-x86_64-gcc-13.3.0/O2")),
         ("library", Value::str("test")),
         ("library_version", Value::str("1")),
-        ("platform", Value::str("linux-x86_64")),
-        ("compiler", Value::str("gcc")),
-        ("compiler_version", Value::str("13.3.0")),
-        ("optimization", Value::str("O2")),
         ("flags", Value::List(["-g", "-O2"].map(Value::str).to_vec())),
-    ])
+    ] {
+        spec.as_map_mut().unwrap().insert(key.to_owned(), value);
+    }
+    spec
 }
 
 fn extract(info: &str, function_ids: &HashMap<String, Vec<String>>) -> (Vec<Value>, ObjectStats) {
@@ -428,8 +428,6 @@ fn build_case(case: &Case, with_functions: bool) -> Built {
         Value::List(["-g", "-O2", "-fno-ident"].map(Value::str).to_vec()),
     );
     let plan = Plan {
-        image: "example.invalid/gcc@sha256:0000".to_owned(),
-        platform: "linux/amd64".to_owned(),
         builds: vec![(spec, support::source(&data))],
     };
     let mut report = Vec::new();
@@ -501,7 +499,7 @@ fn a_compiled_library_builds_the_files_of_the_python_builder() {
         [
             "readelf",
             "--debug-dump=info",
-            "/tmp/functiondb-build/pkg-1.0/other.o"
+            "/tmp/functiondb-build/pkg-1.0/.fkb-objects/other.o"
         ]
     );
     assert_eq!(calls[5].cwd, "/tmp/functiondb-build/pkg-1.0");

@@ -1111,6 +1111,28 @@ impl<'a> Builder<'a> {
         }))
     }
 
+    /// Whether every row of the extracted function dataset states the compiler,
+    /// the optimization and the flags that this slice records for its build.
+    fn rows_state_the_build(&self) -> bool {
+        let stated = Value::table([
+            ("compiler", Value::str(COMPILER)),
+            ("compiler_version", Value::str(COMPILER_VERSION)),
+            ("flags", self.flags.clone()),
+            ("optimization", Value::str(self.variant.as_str())),
+        ]);
+        self.rows_state("build", &stated)
+    }
+
+    /// Whether every row of the extracted function dataset states `wanted`
+    /// below `key`. A dataset without rows states nothing.
+    fn rows_state(&self, key: &str, wanted: &Value) -> bool {
+        !self.function_rows.is_empty()
+            && self
+                .function_rows
+                .iter()
+                .all(|row| row.get(key).ok() == Some(wanted))
+    }
+
     /// Checks the library package record against pinned source and license
     /// catalogs and the committed license text.
     fn check_library(&self, library: &Value) -> Result<Option<Executed>> {
@@ -1129,10 +1151,18 @@ impl<'a> Builder<'a> {
             && library.get("version")? == &Value::str(VERSION)
             && library.get("upstream")? == subscript(&self.source, "repository")?
             && library.get("source_commit")? == subscript(&self.source, "commit")?;
+        let extracted_ok = self.rows_state(
+            "library",
+            &Value::table([
+                ("license", Value::str(spdx)),
+                ("name", Value::str(LIBRARY)),
+                ("version", Value::str(VERSION)),
+            ]),
+        );
         Ok(Some(Executed {
-            passed: license_ok && source_ok,
+            passed: license_ok && source_ok && extracted_ok,
             inputs: vec![
-                self.input_ref("catalog/licenses.toml")?,
+                self.input_ref(text_at(&self.function_build, "jsonl")?)?,
                 self.input_ref("licenses/zlib.LICENSE")?,
             ],
             detail: Value::table([
@@ -1143,7 +1173,13 @@ impl<'a> Builder<'a> {
         }))
     }
 
-    /// Checks a compiler descriptor against pinned toolchains.
+    /// Checks a compiler descriptor against pinned toolchains and against what
+    /// the extracted dataset says built it.
+    ///
+    /// The shared catalogs are compared, not named as inputs: a digest of a
+    /// whole catalog would tie the dataset to the entries of every other library
+    /// and toolchain. What is compared is in the record, which the claim hash
+    /// binds.
     fn check_compiler(&self) -> Result<Option<Executed>> {
         if !self.verify_metadata {
             return Ok(None);
@@ -1158,10 +1194,11 @@ impl<'a> Builder<'a> {
             == Some(text_at(&self.function_build, "toolchain_image")?)
             && pins.manifest_image(toolchain, platform).is_some()
             && toolchain.family == COMPILER
-            && toolchain.version == COMPILER_VERSION;
+            && toolchain.version == COMPILER_VERSION
+            && self.rows_state_the_build();
         Ok(Some(Executed {
             passed: matched,
-            inputs: vec![self.input_ref("toolchains/toolchains.toml")?],
+            inputs: vec![self.input_ref(text_at(&self.function_build, "jsonl")?)?],
             detail: Value::table([
                 ("family", Value::str(COMPILER)),
                 ("version", Value::str(COMPILER_VERSION)),
@@ -1182,8 +1219,9 @@ impl<'a> Builder<'a> {
         let matched = build.get("compiler_ref")? == &Value::str(self.compiler_id.as_str())
             && build.get("optimization")? == &Value::str(self.variant.as_str())
             && build.get("toolchain_image")? == subscript(&self.function_build, "toolchain_image")?
-            && build.get("source_archive_sha256")? == subscript(&self.source, "archive_sha256")?;
-        let mut inputs = vec![self.input_ref("catalog/matrix.toml")?];
+            && build.get("source_archive_sha256")? == subscript(&self.source, "archive_sha256")?
+            && self.rows_state_the_build();
+        let mut inputs = vec![self.input_ref(text_at(&self.function_build, "jsonl")?)?];
         if let Some((path, sha)) = raw_input {
             inputs.push((path.to_owned(), sha.to_owned()));
         }

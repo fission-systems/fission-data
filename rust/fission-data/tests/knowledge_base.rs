@@ -609,3 +609,35 @@ fn a_record_that_cites_missing_evidence_is_rejected() {
         &["references unknown evidence 'evidence:source:sha256:000"],
     );
 }
+
+/// The catalogs are shared by every library and toolchain. A change that no
+/// check of a dataset compares must leave the dataset as it is.
+#[test]
+fn a_catalog_change_that_no_check_reads_changes_no_dataset() {
+    let repo = Repo::copy();
+    for catalog in [
+        "catalog/licenses.toml",
+        "catalog/matrix.toml",
+        "toolchains/toolchains.toml",
+    ] {
+        repo.append(catalog, "\n# A note that no check reads.\n");
+    }
+    assert_clean(&check(&repo));
+}
+
+/// What a check does compare still decides what the dataset holds.
+#[test]
+fn a_catalog_change_that_a_check_reads_changes_the_dataset() {
+    let licenses = format!("{O2}/libraries.jsonl differs from the rebuild");
+    rejected_after(
+        |repo| {
+            repo.replace_after(
+                "catalog/licenses.toml",
+                "id = \"Zlib\"",
+                "\"licenses/zlib.LICENSE\"",
+                "\"LICENSE\"",
+            );
+        },
+        &[&licenses],
+    );
+}

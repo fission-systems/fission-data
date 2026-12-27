@@ -363,12 +363,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/release-assets"
-          sha256sum --check --strict fission-fkb-*.tar.zst.sha256
-          mkdir -p "$RUNNER_TEMP/unpacked"
-          zstd -d -c fission-fkb-*.tar.zst | tar -xf - -C "$RUNNER_TEMP/unpacked"
-          cd "$RUNNER_TEMP/unpacked"
-          sha256sum --check --strict SHA256SUMS
+          assets="$RUNNER_TEMP/release-assets"
+          unpacked="$RUNNER_TEMP/unpacked"
+          (cd "$assets" && sha256sum --check --strict fission-fkb-*.tar.zst.sha256)
+          mkdir -p "$unpacked"
+          zstd -d -c "$assets"/fission-fkb-*.tar.zst | (cd "$unpacked" && tar -xf -)
+          (cd "$unpacked" && sha256sum --check --strict SHA256SUMS)
       - name: Deep-verify unpacked image
         shell: bash
         run: |

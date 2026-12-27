@@ -1132,7 +1132,6 @@ impl<'a> Builder<'a> {
         Ok(Some(Executed {
             passed: license_ok && source_ok,
             inputs: vec![
-                self.input_ref("catalog/sources.toml")?,
                 self.input_ref("catalog/licenses.toml")?,
                 self.input_ref("licenses/zlib.LICENSE")?,
             ],
@@ -1162,10 +1161,7 @@ impl<'a> Builder<'a> {
             && toolchain.version == COMPILER_VERSION;
         Ok(Some(Executed {
             passed: matched,
-            inputs: vec![
-                self.input_ref("toolchains/toolchains.toml")?,
-                self.input_ref("catalog/sources.toml")?,
-            ],
+            inputs: vec![self.input_ref("toolchains/toolchains.toml")?],
             detail: Value::table([
                 ("family", Value::str(COMPILER)),
                 ("version", Value::str(COMPILER_VERSION)),
@@ -1187,10 +1183,7 @@ impl<'a> Builder<'a> {
             && build.get("optimization")? == &Value::str(self.variant.as_str())
             && build.get("toolchain_image")? == subscript(&self.function_build, "toolchain_image")?
             && build.get("source_archive_sha256")? == subscript(&self.source, "archive_sha256")?;
-        let mut inputs = vec![
-            self.input_ref("catalog/sources.toml")?,
-            self.input_ref("catalog/matrix.toml")?,
-        ];
+        let mut inputs = vec![self.input_ref("catalog/matrix.toml")?];
         if let Some((path, sha)) = raw_input {
             inputs.push((path.to_owned(), sha.to_owned()));
         }

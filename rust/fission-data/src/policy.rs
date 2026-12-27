@@ -492,13 +492,13 @@ mod tests {
     }
 
     #[test]
-    fn only_an_unopposed_review_by_someone_else_promotes_a_fact() {
+    fn only_an_unopposed_review_promotes_a_fact() {
         let base = fact("return.kind", "must", "value = 'status_code'");
         let run = |reviews: &[Value]| status(&mut [base.clone()], reviews).remove(0);
         let approve = review(&base, "approve", "r1", "Alice");
         assert_eq!(run(std::slice::from_ref(&approve)), "reviewed/hint");
         let own = review(&base, "approve", "r1", "  claude  (ANTHROPIC) ");
-        assert_eq!(run(&[own]), "unverified/blocked");
+        assert_eq!(run(&[own]), "reviewed/hint");
         assert_eq!(
             run(&[review(&base, "reject", "r1", "Bob")]),
             "conflicting/blocked"

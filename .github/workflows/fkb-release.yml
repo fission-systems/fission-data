@@ -243,18 +243,21 @@ jobs:
               gen = json.load(f)
           gen_manifest_sha256 = file_sha256(os.path.join(gen_dir, "generation.json"))
           image_path = os.path.join(stage, "signatures/generation.fpk3")
+          cov_table = cov_doc.get("coverage", {})
           domains = {}
           for domain in sorted(["compiler", "function", "library", "pattern", "provenance", "runtime", "semantic", "symbol", "type"]):
-              domains[domain] = {"record_count": int(gen.get("domain_counts", {}).get(domain, 0))}
+              domains[domain] = {
+                  "record_count": sum(
+                      int(cov_table.get(domain, {}).get(l, {}).get("verification", {}).get("records", 0))
+                      for l in ("c", "cpp", "rust", "go")
+                  )
+              }
           coverage = {}
           for domain in sorted(domains):
               coverage[domain] = {}
-              for lang in ("c", "cpp", "rust", "go"):
-                  coverage[domain][lang] = "not_supported"
-          for cell in cov_doc.get("cell", []):
-              d, l = cell["domain"], cell["language"]
-              if d in coverage and l in coverage[d]:
-                  coverage[d][l] = cell["support_claim"]
+              for l in ("c", "cpp", "rust", "go"):
+                  cell = cov_table.get(domain, {}).get(l)
+                  coverage[domain][l] = cell["support_claim"] if isinstance(cell, dict) and "support_claim" in cell else "not_supported"
           aliases_path = os.path.join(gen_dir, "generation-aliases.jsonl")
           alias_count = 0
           alias_sha256 = hashlib.sha256(b"").hexdigest()

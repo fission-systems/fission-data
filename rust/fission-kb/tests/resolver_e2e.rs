@@ -361,9 +361,9 @@ fn resolved_function_and_types_preserve_claim_and_evidence_provenance() {
     assert_eq!(structural.sharing.as_deref(), Some("shared"));
     assert_eq!(structural.target_context, context.targets);
     assert!(!structural.evidence_refs.is_empty());
-    // Structural type records have no executed check kind under the strict
-    // trust policy; only type layouts carry probe attestations.
-    assert!(structural.attestation_refs.is_empty());
+    // Structural type records now carry a passing type-structural-check
+    // attestation tied to passing layout probes.
+    assert!(!structural.attestation_refs.is_empty());
     let source = entity_by_id(&resolution.structural_entity_id);
     let projected_claims = source["projection"]["claims"].as_array().unwrap();
     assert_eq!(structural.claims.len(), projected_claims.len());

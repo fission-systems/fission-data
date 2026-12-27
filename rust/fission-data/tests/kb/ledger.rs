@@ -105,7 +105,10 @@ fn only_verified_c_cells_are_supported_and_other_languages_are_honest() {
     let ledger = build_ledger(&repository_root()).unwrap();
     for domain in fission_kb::release::DOMAINS {
         let c = ledger.cell(domain, "c").unwrap();
-        if matches!(domain, "pattern" | "provenance" | "runtime") {
+        if matches!(
+            domain,
+            "compiler" | "library" | "pattern" | "provenance" | "runtime" | "symbol" | "type"
+        ) {
             assert_eq!(c.support_claim, SupportClaim::Supported, "{domain}/c");
             assert_eq!(c.implementation, Implementation::Verified);
             assert_eq!(c.data, DataState::Validated);
@@ -237,11 +240,19 @@ fn the_supported_gate_names_every_unsupported_cell() {
         expected
     );
     let error = coverage_gate(&ledger).unwrap_err().to_string();
-    assert!(error.contains("33 unsupported"), "{error}");
+    assert!(error.contains("29 unsupported"), "{error}");
     for cell in &unsupported {
         assert!(error.contains(cell), "{cell} missing from {error}");
     }
-    for supported in ["pattern/c", "provenance/c", "runtime/c"] {
+    for supported in [
+        "compiler/c",
+        "library/c",
+        "pattern/c",
+        "provenance/c",
+        "runtime/c",
+        "symbol/c",
+        "type/c",
+    ] {
         assert!(!unsupported.contains(&supported.to_owned()), "{supported}");
     }
 }
@@ -253,9 +264,7 @@ fn expected_unsupported() -> BTreeSet<String> {
             expected.insert(format!("{domain}/{language}"));
         }
     }
-    for domain in [
-        "compiler", "function", "library", "semantic", "symbol", "type",
-    ] {
+    for domain in ["function", "semantic"] {
         expected.insert(format!("{domain}/c"));
     }
     expected

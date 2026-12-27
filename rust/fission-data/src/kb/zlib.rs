@@ -526,6 +526,10 @@ struct Builder<'a> {
     /// The results of the type layout probe check, with the digest of their
     /// file; none leaves every layout unverified.
     layout_probes: Option<(Value, String)>,
+    /// Whether to run deterministic metadata and cross-domain checks on
+    /// compiler, library, symbol, function definition/instance and structural
+    /// type records. Disabled for `build_zlib_without_results`.
+    verify_metadata: bool,
     sealer: Sealer,
     records: BTreeMap<&'static str, Vec<Value>>,
     legacy_aliases: BTreeMap<String, String>,
@@ -820,6 +824,7 @@ impl<'a> Builder<'a> {
             flags,
             identifications: None,
             layout_probes: None,
+            verify_metadata: true,
             sealer: Sealer::default(),
             records: DOMAIN_TABLES
                 .iter()
@@ -978,6 +983,225 @@ impl<'a> Builder<'a> {
         }
         self.layout_probes = Some((results, sha256_hex(&bytes)));
         Ok(())
+    }
+
+    /// Reads the SHA-256 of a repository-relative input file.
+    fn input_ref(&self, rel: &str) -> Result<(String, String)> {
+        let bytes = read_bytes(&self.sources.root.join(rel))?;
+        Ok((rel.to_owned(), sha256_hex(&bytes)))
+    }
+
+    /// Checks a symbol record against the extracted v1 function dataset.
+    fn check_symbol(&self, symbol: &Symbol) -> Result<Option<Executed>> {
+        if !self.verify_metadata {
+            return Ok(None);
+        }
+        let fn_jsonl = text_at(&self.function_build, "jsonl")?;
+        let matched = self.function_rows.iter().any(|row| {
+            let ok_name = text_at(row, "symbol").ok() == Some(symbol.name.as_str());
+            let ok_scope = row
+                .get("binding")
+                .ok()
+                .and_then(|b| b.as_str().ok())
+                .is_some_and(|b| {
+                    let scope = if b == "local" { "local" } else { "exported" };
+                    scope == symbol.linkage_scope
+                });
+            ok_name && ok_scope
+        });
+        Ok(Some(Executed {
+            passed: matched
+                && !symbol.definition_refs.is_empty()
+                && !symbol.instance_refs.is_empty(),
+            inputs: vec![self.input_ref(fn_jsonl)?],
+            detail: Value::table([
+                ("canonical_name", Value::str(symbol.name.as_str())),
+                ("linkage_scope", Value::str(symbol.linkage_scope)),
+            ]),
+        }))
+    }
+
+    /// Checks a function definition against the extracted v1 function and
+    /// prototype datasets.
+    fn check_definition(&self, definition: &Definition) -> Result<Option<Executed>> {
+        if !self.verify_metadata {
+            return Ok(None);
+        }
+        let fn_jsonl = text_at(&self.function_build, "jsonl")?;
+        let type_build = self.sources.build_of("type_build", &self.variant)?;
+        let type_jsonl = text_at(&type_build, "jsonl")?;
+        let matched = self
+            .function_rows
+            .iter()
+            .any(|row| text_at(row, "symbol").ok() == Some(definition.qualified_name.as_str()));
+        Ok(Some(Executed {
+            passed: matched
+                && !definition.symbol_refs.is_empty()
+                && !definition.instance_refs.is_empty(),
+            inputs: vec![self.input_ref(fn_jsonl)?, self.input_ref(type_jsonl)?],
+            detail: Value::table([(
+                "qualified_name",
+                Value::str(definition.qualified_name.as_str()),
+            )]),
+        }))
+    }
+
+    /// Checks a function instance against the extracted v1 function dataset.
+    fn check_instance(
+        &self,
+        instance: &Instance,
+        definitions: &BTreeMap<String, Definition>,
+    ) -> Result<Option<Executed>> {
+        if !self.verify_metadata {
+            return Ok(None);
+        }
+        let fn_jsonl = text_at(&self.function_build, "jsonl")?;
+        let matched =
+            definitions.contains_key(&instance.definition_ref) && !instance.symbol_refs.is_empty();
+        Ok(Some(Executed {
+            passed: matched,
+            inputs: vec![self.input_ref(fn_jsonl)?],
+            detail: Value::table([(
+                "definition_ref",
+                Value::str(instance.definition_ref.as_str()),
+            )]),
+        }))
+    }
+
+    /// Checks a structural type record against the v1 type dataset and its
+    /// layout probe results.
+    fn check_structural_type(
+        &self,
+        info: &Structural,
+        layout_ids: &[String],
+    ) -> Result<Option<Executed>> {
+        if !self.verify_metadata {
+            return Ok(None);
+        }
+        let Some((probes, probes_sha)) = &self.layout_probes else {
+            return Ok(None);
+        };
+        let type_build = self.sources.build_of("type_build", &self.variant)?;
+        let type_jsonl = text_at(&type_build, "jsonl")?;
+        let results = subscript(probes, "layouts")?;
+        let layout_passed = !layout_ids.is_empty()
+            && layout_ids.iter().all(|id| {
+                results
+                    .entry(id)
+                    .ok()
+                    .flatten()
+                    .and_then(|entry| entry.entry("result").ok().flatten())
+                    .is_some_and(|res| *res == Value::str("pass"))
+            });
+        let matched = self.type_rows.iter().any(|row| {
+            row.get("kind").ok() == Some(&info.kind)
+                && row.get("qualified_name").ok() == Some(&info.qualified_name)
+                && row.get("structural_sha256").ok() == Some(&info.structural_sha256)
+        });
+        Ok(Some(Executed {
+            passed: matched && layout_passed,
+            inputs: vec![
+                self.input_ref(type_jsonl)?,
+                (layout_probe::PATH.to_owned(), probes_sha.clone()),
+            ],
+            detail: Value::table([
+                ("qualified_name", info.qualified_name.clone()),
+                ("layout_count", Value::Int(layout_ids.len() as i128)),
+            ]),
+        }))
+    }
+
+    /// Checks the library package record against pinned source and license
+    /// catalogs and the committed license text.
+    fn check_library(&self, library: &Value) -> Result<Option<Executed>> {
+        if !self.verify_metadata {
+            return Ok(None);
+        }
+        let licenses = crate::text::load_toml(&self.sources.root.join("catalog/licenses.toml"))?;
+        let spdx = text_at(library, "license")?;
+        let license_ok = licenses.items_of("license")?.iter().any(|entry| {
+            entry.get("id").ok().and_then(|v| v.as_str().ok()) == Some(spdx)
+                && entry.get("status").ok().and_then(|v| v.as_str().ok()) == Some("verified")
+                && entry.get("text").ok().and_then(|v| v.as_str().ok())
+                    == Some("licenses/zlib.LICENSE")
+        });
+        let source_ok = library.get("name")? == &Value::str(LIBRARY)
+            && library.get("version")? == &Value::str(VERSION)
+            && library.get("upstream")? == subscript(&self.source, "repository")?
+            && library.get("source_commit")? == subscript(&self.source, "commit")?;
+        Ok(Some(Executed {
+            passed: license_ok && source_ok,
+            inputs: vec![
+                self.input_ref("catalog/sources.toml")?,
+                self.input_ref("catalog/licenses.toml")?,
+                self.input_ref("licenses/zlib.LICENSE")?,
+            ],
+            detail: Value::table([
+                ("name", library.get("name")?.clone()),
+                ("version", library.get("version")?.clone()),
+                ("license", Value::str(spdx)),
+            ]),
+        }))
+    }
+
+    /// Checks a compiler descriptor against pinned toolchains.
+    fn check_compiler(&self) -> Result<Option<Executed>> {
+        if !self.verify_metadata {
+            return Ok(None);
+        }
+        let pins = Pins::load(&self.sources.root)?;
+        let toolchain = pins.toolchain(&format!("{COMPILER}-{COMPILER_VERSION}"))?;
+        let platform = text_at(
+            subscript(&self.sources.catalog, "toolchain")?,
+            "function_toolchain_platform",
+        )?;
+        let matched = toolchain.image.as_deref()
+            == Some(text_at(&self.function_build, "toolchain_image")?)
+            && pins.manifest_image(toolchain, platform).is_some()
+            && toolchain.family == COMPILER
+            && toolchain.version == COMPILER_VERSION;
+        Ok(Some(Executed {
+            passed: matched,
+            inputs: vec![
+                self.input_ref("toolchains/toolchains.toml")?,
+                self.input_ref("catalog/sources.toml")?,
+            ],
+            detail: Value::table([
+                ("family", Value::str(COMPILER)),
+                ("version", Value::str(COMPILER_VERSION)),
+            ]),
+        }))
+    }
+
+    /// Checks a build record against pinned catalogs (or its raw observation
+    /// capture for runtime-fixture builds).
+    fn check_build(
+        &self,
+        build: &Value,
+        raw_input: Option<(&str, &str)>,
+    ) -> Result<Option<Executed>> {
+        if !self.verify_metadata {
+            return Ok(None);
+        }
+        let matched = build.get("compiler_ref")? == &Value::str(self.compiler_id.as_str())
+            && build.get("optimization")? == &Value::str(self.variant.as_str())
+            && build.get("toolchain_image")? == subscript(&self.function_build, "toolchain_image")?
+            && build.get("source_archive_sha256")? == subscript(&self.source, "archive_sha256")?;
+        let mut inputs = vec![
+            self.input_ref("catalog/sources.toml")?,
+            self.input_ref("catalog/matrix.toml")?,
+        ];
+        if let Some((path, sha)) = raw_input {
+            inputs.push((path.to_owned(), sha.to_owned()));
+        }
+        Ok(Some(Executed {
+            passed: matched,
+            inputs,
+            detail: Value::table([
+                ("optimization", Value::str(self.variant.as_str())),
+                ("build_role", build.get("build_role")?.clone()),
+            ]),
+        }))
     }
 
     /// Seals a record and adds it to its domain.
@@ -1199,28 +1423,43 @@ impl<'a> Builder<'a> {
                 ("definition_refs", strings(&symbol.definition_refs)),
                 ("instance_refs", strings(&symbol.instance_refs)),
             ]);
-            self.add("symbol", "symbol", id, LIBRARY_ONLY, payload, &[], None)?;
+            let checked = self.check_symbol(symbol)?;
+            self.add_checked(
+                "symbol",
+                "symbol",
+                id,
+                LIBRARY_ONLY,
+                payload,
+                &[],
+                None,
+                checked,
+            )?;
         }
-        for (id, definition) in definitions {
+        for (id, definition) in &definitions {
             let payload = Value::table([
-                ("qualified_name", Value::Str(definition.qualified_name)),
+                (
+                    "qualified_name",
+                    Value::str(definition.qualified_name.as_str()),
+                ),
                 (
                     "symbol_ref",
                     Value::str(definition.symbol_refs.first().map_or("", String::as_str)),
                 ),
                 ("instance_refs", strings(&definition.instance_refs)),
-                ("params", definition.params),
-                ("return_type", definition.return_type),
-                ("scope", definition.scope),
+                ("params", definition.params.clone()),
+                ("return_type", definition.return_type.clone()),
+                ("scope", definition.scope.clone()),
             ]);
-            self.add(
+            let checked = self.check_definition(definition)?;
+            self.add_checked(
                 "function",
                 "definition",
-                &id,
+                id,
                 LIBRARY_ONLY,
                 payload,
                 &[],
                 None,
+                checked,
             )?;
         }
         for (id, instance) in &instances {
@@ -1235,7 +1474,17 @@ impl<'a> Builder<'a> {
                 ),
                 ("instance_ref", Value::str(id.as_str())),
             ]);
-            self.add("function", "instance", id, LIBRARY_ONLY, payload, &[], None)?;
+            let checked = self.check_instance(instance, &definitions)?;
+            self.add_checked(
+                "function",
+                "instance",
+                id,
+                LIBRARY_ONLY,
+                payload,
+                &[],
+                None,
+                checked,
+            )?;
         }
         self.records
             .entry("function")
@@ -1247,6 +1496,7 @@ impl<'a> Builder<'a> {
     /// Returns the v2 type of each v1 type id.
     fn build_types(&mut self, functions: &FunctionIds) -> Result<BTreeMap<String, String>> {
         let mut structural: BTreeMap<String, Structural> = BTreeMap::new();
+        let mut layouts_by_type: BTreeMap<String, Vec<String>> = BTreeMap::new();
         let mut layouts = Vec::new();
         let mut legacy_types = BTreeMap::new();
         let rows = std::mem::take(&mut self.type_rows);
@@ -1292,6 +1542,10 @@ impl<'a> Builder<'a> {
                 &target(),
                 LAYOUT_RULESET,
             )?;
+            layouts_by_type
+                .entry(type_id.clone())
+                .or_default()
+                .push(layout_id.clone());
             let mut payload = Value::table([
                 ("type_ref", Value::str(type_id.as_str())),
                 ("names", Value::List(vec![qualified_name.clone()])),
@@ -1352,6 +1606,11 @@ impl<'a> Builder<'a> {
         self.type_rows = rows;
 
         for (type_id, info) in structural {
+            let layout_ids = layouts_by_type
+                .get(&type_id)
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let checked = self.check_structural_type(&info, layout_ids)?;
             let payload = Value::table([
                 ("kind", info.kind),
                 ("qualified_name", info.qualified_name.clone()),
@@ -1365,7 +1624,7 @@ impl<'a> Builder<'a> {
                 ),
                 ("source", info.source),
             ]);
-            self.add(
+            self.add_checked(
                 "type",
                 "structural",
                 &type_id,
@@ -1373,6 +1632,7 @@ impl<'a> Builder<'a> {
                 payload,
                 &[],
                 None,
+                checked,
             )?;
         }
         self.records.entry("type").or_default().extend(layouts);
@@ -1489,7 +1749,17 @@ impl<'a> Builder<'a> {
         ]);
         let library_id = self.library_id.clone();
         let none = Refs::default();
-        self.add("library", "package", &library_id, none, library, &[], None)?;
+        let lib_checked = self.check_library(&library)?;
+        self.add_checked(
+            "library",
+            "package",
+            &library_id,
+            none,
+            library,
+            &[],
+            None,
+            lib_checked,
+        )?;
 
         let compiler = Value::table([
             ("family", Value::str(COMPILER)),
@@ -1504,7 +1774,8 @@ impl<'a> Builder<'a> {
             ),
         ]);
         let compiler_id = self.compiler_id.clone();
-        self.add(
+        let comp_checked = self.check_compiler()?;
+        self.add_checked(
             "compiler",
             "compiler",
             &compiler_id,
@@ -1512,10 +1783,12 @@ impl<'a> Builder<'a> {
             compiler,
             &[],
             None,
+            comp_checked,
         )?;
         let build = self.build_payload(&self.flags, None)?;
         let build_id = self.build_id.clone();
-        self.add(
+        let build_checked = self.check_build(&build, None)?;
+        self.add_checked(
             "compiler",
             "build",
             &build_id,
@@ -1523,6 +1796,7 @@ impl<'a> Builder<'a> {
             build,
             &[],
             None,
+            build_checked,
         )
     }
 
@@ -1619,7 +1893,8 @@ impl<'a> Builder<'a> {
         )?;
         // The build spec is the payload of the build record.
         let build_id = identity::build_id(LIBRARY, VERSION, &payload)?;
-        self.add(
+        let build_checked = self.check_build(&payload, Some((&path, &raw_sha)))?;
+        self.add_checked(
             "compiler",
             "build",
             &build_id,
@@ -1627,6 +1902,7 @@ impl<'a> Builder<'a> {
             payload,
             &[],
             None,
+            build_checked,
         )?;
 
         let scenario = subscript(&raw, "scenario")?;
@@ -2159,7 +2435,9 @@ pub(crate) fn build_zlib_without_results(
     variant: &str,
 ) -> Result<Value> {
     let validators = Validators::load(root)?;
-    Builder::new(&validators, root, variant)?.build(out_root)
+    let mut builder = Builder::new(&validators, root, variant)?;
+    builder.verify_metadata = false;
+    builder.build(out_root)
 }
 
 /// What the command line reports about a built dataset.

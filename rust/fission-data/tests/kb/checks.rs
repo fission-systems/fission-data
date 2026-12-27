@@ -17,12 +17,19 @@ use crate::support::{
 };
 
 /// The record kinds that need a check, and its name.
-const CHECKS: [(&str, &str, &str); 5] = [
+const CHECKS: [(&str, &str, &str); 12] = [
     ("function", "implementation", "function-self-identification"),
+    ("function", "definition", "function-signature-check"),
+    ("function", "instance", "function-signature-check"),
     ("pattern", "rule", "pattern-match"),
     ("runtime", "plan", "runtime-contract-replay"),
     ("runtime", "observation", "runtime-contract-replay"),
     ("type", "layout", "type-layout-probe"),
+    ("type", "structural", "type-structural-check"),
+    ("compiler", "compiler", "compiler-pin-check"),
+    ("compiler", "build", "compiler-pin-check"),
+    ("library", "package", "library-source-check"),
+    ("symbol", "symbol", "symbol-extraction-check"),
 ];
 
 const SELF_IDENTIFICATION: &str = "fixtures/phase1/checks/function_self_identification.json";
@@ -92,7 +99,7 @@ fn a_committed_record_is_tested_only_with_a_passing_result_of_its_check() {
             }
         }
     }
-    assert_eq!(checked.len(), 4, "{checked:?}");
+    assert_eq!(checked.len(), 9, "{checked:?}");
 }
 
 #[test]
@@ -289,10 +296,11 @@ fn an_implementation_without_a_self_identification_result_is_unverified() {
     let (tested, unverified) = by_outcome(&records, "implementation");
     assert_eq!(tested, BTreeSet::new());
     assert_eq!(unverified.len(), 130);
-    // Kinds without a check of their own are unverified too.
+    // Function definitions are checked by `function-signature-check`,
+    // independent of `function_self_identification.json`.
     let (tested_definitions, unverified_definitions) = by_outcome(&records, "definition");
-    assert_eq!(tested_definitions, BTreeSet::new());
-    assert_eq!(unverified_definitions.len(), 130);
+    assert_eq!(tested_definitions.len(), 130);
+    assert_eq!(unverified_definitions, BTreeSet::new());
 }
 
 /// The layout record of the O2 type `name`.

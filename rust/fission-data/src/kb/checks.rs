@@ -46,6 +46,19 @@ pub enum Check {
     RuntimeContractReplay,
     /// Compiler probes of a TypeDB layout or prototype agree with the record.
     TypeLayoutProbe,
+    /// Compiler or build metadata agrees with pinned toolchain and source
+    /// catalogs (and captured observation raw metadata for runtime builds).
+    CompilerPinCheck,
+    /// Library package metadata agrees with pinned source and license catalogs.
+    LibrarySourceCheck,
+    /// Symbol extraction metadata agrees with the v1 ELF function dataset.
+    SymbolExtractionCheck,
+    /// Function definition or instance metadata agrees with v1 function and
+    /// prototype datasets.
+    FunctionSignatureCheck,
+    /// Structural type identity agrees with v1 type records whose layouts
+    /// passed compiler layout probes.
+    TypeStructuralCheck,
 }
 
 impl Check {
@@ -57,6 +70,11 @@ impl Check {
             Self::PatternMatch => "pattern-match",
             Self::RuntimeContractReplay => "runtime-contract-replay",
             Self::TypeLayoutProbe => "type-layout-probe",
+            Self::CompilerPinCheck => "compiler-pin-check",
+            Self::LibrarySourceCheck => "library-source-check",
+            Self::SymbolExtractionCheck => "symbol-extraction-check",
+            Self::FunctionSignatureCheck => "function-signature-check",
+            Self::TypeStructuralCheck => "type-structural-check",
         }
     }
 
@@ -65,9 +83,14 @@ impl Check {
     pub fn of(domain: &str, record_kind: &str) -> Option<Self> {
         match (domain, record_kind) {
             ("function", "implementation") => Some(Self::FunctionSelfIdentification),
+            ("function", "definition" | "instance") => Some(Self::FunctionSignatureCheck),
             ("pattern", "rule") => Some(Self::PatternMatch),
             ("runtime", "plan" | "observation") => Some(Self::RuntimeContractReplay),
             ("type", "layout") => Some(Self::TypeLayoutProbe),
+            ("type", "structural") => Some(Self::TypeStructuralCheck),
+            ("compiler", "compiler" | "build") => Some(Self::CompilerPinCheck),
+            ("library", "package") => Some(Self::LibrarySourceCheck),
+            ("symbol", "symbol") => Some(Self::SymbolExtractionCheck),
             _ => None,
         }
     }

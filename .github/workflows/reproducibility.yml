@@ -58,6 +58,8 @@ jobs:
           test -z "$(git status --porcelain -- databases/semantics docs/reviews)"
       - name: Recapture the zlib fixtures and compare
         run: cargo xtask capture-fixtures --inputs upstream/inputs --check
+      - name: Recapture the language pack fixtures and compare
+        run: cargo xtask capture-packs --check
       - name: Validate catalog, policy, citations and tests
         run: |
           set -euo pipefail

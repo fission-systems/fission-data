@@ -1,0 +1,314 @@
+{
+  "binary_sha256": "1111beff041b0224d6be039ece077b1f4543afcf76a0cf8472cb46830486bbd4",
+  "command": [
+    "g++",
+    "-std=c++20",
+    "-O2",
+    "-g",
+    "-Wall",
+    "-Wextra",
+    "-ffile-prefix-map=/work=.",
+    "-o",
+    "fixture",
+    "fixture.cpp"
+  ],
+  "fixture": "fixtures/packs/cpp/fixture.cpp",
+  "fixture_sha256": "7466ebdaa4770d5b3d607b3422b763cc53c5b6e8de29018b1f0e7a0a90f372c5",
+  "functions": [
+    {
+      "address": 4198480,
+      "generic_arguments": [],
+      "linkage_name": "main",
+      "name": "main"
+    },
+    {
+      "address": 4198992,
+      "generic_arguments": [],
+      "linkage_name": "_Z11fkb_cpp_sumii",
+      "name": "fkb_cpp_sum"
+    },
+    {
+      "address": 4199008,
+      "generic_arguments": [],
+      "linkage_name": "_Z18fkb_cpp_make_pointll",
+      "name": "fkb_cpp_make_point"
+    },
+    {
+      "address": 4199040,
+      "generic_arguments": [],
+      "linkage_name": "_Z18fkb_cpp_shape_areaRK5Shape",
+      "name": "fkb_cpp_shape_area"
+    },
+    {
+      "address": 4199072,
+      "generic_arguments": [],
+      "linkage_name": "_ZNK4Rect4areaEv",
+      "name": "area"
+    },
+    {
+      "address": 4199088,
+      "generic_arguments": [],
+      "linkage_name": "_ZN4RectD2Ev",
+      "name": "~Rect"
+    },
+    {
+      "address": 4199104,
+      "generic_arguments": [],
+      "linkage_name": "_ZN4RectD0Ev",
+      "name": "~Rect"
+    },
+    {
+      "address": 4199120,
+      "generic_arguments": [],
+      "linkage_name": "_ZN4RectC2E5Pointll",
+      "name": "Rect"
+    },
+    {
+      "address": 4199168,
+      "generic_arguments": [
+        "int"
+      ],
+      "linkage_name": "_ZNK3BoxIiE3getEv",
+      "name": "get"
+    }
+  ],
+  "image": "docker.io/library/gcc@sha256:50e85821c43ea2fd683bf5ae41f5d6981c41bab0641e7640962759291ceb7f78",
+  "language": "cpp",
+  "layouts": [
+    {
+      "fields": [
+        {
+          "name": "tag",
+          "offset": 16
+        },
+        {
+          "name": "x",
+          "offset": 0
+        },
+        {
+          "name": "y",
+          "offset": 8
+        }
+      ],
+      "name": "Point",
+      "size": 24,
+      "source": "dwarf"
+    },
+    {
+      "fields": [
+        {
+          "name": "h",
+          "offset": 40
+        },
+        {
+          "name": "origin",
+          "offset": 8
+        },
+        {
+          "name": "w",
+          "offset": 32
+        }
+      ],
+      "name": "Rect",
+      "size": 48,
+      "source": "dwarf"
+    },
+    {
+      "fields": [
+        {
+          "name": "value",
+          "offset": 0
+        }
+      ],
+      "name": "Box<int>",
+      "size": 4,
+      "source": "dwarf"
+    }
+  ],
+  "observation": {
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": "area=30 sum=3 box=16 active=1\nlayout Point 24 8 x@0 y@8 tag@16\nlayout Rect 48 8 origin@8 w@32 h@40\nlayout Box<int> 4 4 value@0\n"
+  },
+  "platform": "linux/amd64",
+  "replay": {
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": "area=30 sum=3 box=16 active=1\nlayout Point 24 8 x@0 y@8 tag@16\nlayout Rect 48 8 origin@8 w@32 h@40\nlayout Box<int> 4 4 value@0\n"
+  },
+  "schema": "fission-kb/pack-capture/1",
+  "symbols": [
+    {
+      "demangled": "fkb_cpp_sum(int, int)",
+      "elf": {
+        "address": 4198992,
+        "binding": 1,
+        "kind": 2,
+        "section": ".text",
+        "size": 4
+      },
+      "name": "_Z11fkb_cpp_sumii",
+      "nm": {
+        "address": 4198992,
+        "type": "T"
+      }
+    },
+    {
+      "demangled": "fkb_cpp_make_point(long, long)",
+      "elf": {
+        "address": 4199008,
+        "binding": 1,
+        "kind": 2,
+        "section": ".text",
+        "size": 18
+      },
+      "name": "_Z18fkb_cpp_make_pointll",
+      "nm": {
+        "address": 4199008,
+        "type": "T"
+      }
+    },
+    {
+      "demangled": "fkb_cpp_shape_area(Shape const&)",
+      "elf": {
+        "address": 4199040,
+        "binding": 1,
+        "kind": 2,
+        "section": ".text",
+        "size": 26
+      },
+      "name": "_Z18fkb_cpp_shape_areaRK5Shape",
+      "nm": {
+        "address": 4199040,
+        "type": "T"
+      }
+    },
+    {
+      "demangled": "Rect::Rect(Point, long, long)",
+      "elf": {
+        "address": 4199120,
+        "binding": 2,
+        "kind": 2,
+        "section": ".text",
+        "size": 35
+      },
+      "name": "_ZN4RectC1E5Pointll",
+      "nm": {
+        "address": 4199120,
+        "type": "W"
+      }
+    },
+    {
+      "demangled": "Rect::Rect(Point, long, long)",
+      "elf": {
+        "address": 4199120,
+        "binding": 2,
+        "kind": 2,
+        "section": ".text",
+        "size": 35
+      },
+      "name": "_ZN4RectC2E5Pointll",
+      "nm": {
+        "address": 4199120,
+        "type": "W"
+      }
+    },
+    {
+      "demangled": "Rect::~Rect()",
+      "elf": {
+        "address": 4199104,
+        "binding": 2,
+        "kind": 2,
+        "section": ".text",
+        "size": 10
+      },
+      "name": "_ZN4RectD0Ev",
+      "nm": {
+        "address": 4199104,
+        "type": "W"
+      }
+    },
+    {
+      "demangled": "Rect::~Rect()",
+      "elf": {
+        "address": 4199088,
+        "binding": 2,
+        "kind": 2,
+        "section": ".text",
+        "size": 1
+      },
+      "name": "_ZN4RectD1Ev",
+      "nm": {
+        "address": 4199088,
+        "type": "W"
+      }
+    },
+    {
+      "demangled": "Rect::~Rect()",
+      "elf": {
+        "address": 4199088,
+        "binding": 2,
+        "kind": 2,
+        "section": ".text",
+        "size": 1
+      },
+      "name": "_ZN4RectD2Ev",
+      "nm": {
+        "address": 4199088,
+        "type": "W"
+      }
+    },
+    {
+      "demangled": "Box<int>::get() const",
+      "elf": {
+        "address": 4199168,
+        "binding": 2,
+        "kind": 2,
+        "section": ".text",
+        "size": 3
+      },
+      "name": "_ZNK3BoxIiE3getEv",
+      "nm": {
+        "address": 4199168,
+        "type": "W"
+      }
+    },
+    {
+      "demangled": "Rect::area() const",
+      "elf": {
+        "address": 4199072,
+        "binding": 2,
+        "kind": 2,
+        "section": ".text",
+        "size": 10
+      },
+      "name": "_ZNK4Rect4areaEv",
+      "nm": {
+        "address": 4199072,
+        "type": "W"
+      }
+    },
+    {
+      "demangled": "main",
+      "elf": {
+        "address": 4198480,
+        "binding": 1,
+        "kind": 2,
+        "section": ".text",
+        "size": 265
+      },
+      "name": "main",
+      "nm": {
+        "address": 4198480,
+        "type": "T"
+      }
+    }
+  ],
+  "toolchain": {
+    "archives": [],
+    "family": "gcc",
+    "id": "gcc-13.3.0",
+    "version": "13.3.0",
+    "version_line": "g++ (GCC) 13.3.0"
+  }
+}

@@ -168,9 +168,21 @@ impl Sealer {
         Ok(id)
     }
 
-    fn add_evidence(&mut self, kind: &str, payload: &Value) -> Result<String> {
+    pub(crate) fn add_evidence(&mut self, kind: &str, payload: &Value) -> Result<String> {
         let record = make_evidence(kind, payload)?;
         self.insert_evidence(record)
+    }
+
+    pub(crate) fn set_base_evidence_refs(&mut self, refs: Vec<String>) {
+        self.base_evidence_refs = refs;
+    }
+
+    pub(crate) fn evidence_ids(&self) -> BTreeSet<String> {
+        self.evidence.keys().cloned().collect()
+    }
+
+    pub(crate) fn attestation_ids(&self) -> BTreeSet<String> {
+        self.attestations.keys().cloned().collect()
     }
 
     /// The attestations made so far.
@@ -2420,7 +2432,7 @@ pub(crate) fn jsonl_bytes(rows: &[Value]) -> Result<Vec<u8>> {
     Ok(jsonl)
 }
 
-fn write_table(
+pub(crate) fn write_table(
     out_root: &Path,
     kind: u16,
     file: &str,

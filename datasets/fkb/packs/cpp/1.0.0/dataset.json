@@ -1,0 +1,101 @@
+{
+  "compiler": {
+    "family": "gcc",
+    "version": "13.3.0"
+  },
+  "dataset_id": "packs/cpp/1.0.0",
+  "domains": {
+    "compiler": {
+      "container": "compilers",
+      "format": "fpk2",
+      "fpk": "compilers.fpk",
+      "fpk_sha256": "48cf71610f1ad868003f89aa6515b78689396d729fffb33f26331bd65c1c5325",
+      "jsonl": "compilers.jsonl",
+      "jsonl_sha256": "6011cc246d48eb3b7bcb5dda67a82fa67b8042807a71e4d3d9b36e7cb9317ecc",
+      "kind": 25,
+      "record_count": 2
+    },
+    "function": {
+      "container": "functions",
+      "format": "fpk2",
+      "fpk": "functions.fpk",
+      "fpk_sha256": "6afc3510d42ba362d783562317a89e9dec08348267181a47ce55c44add0fee69",
+      "jsonl": "functions.jsonl",
+      "jsonl_sha256": "7d40f1e844ab54f3772f734ef33be4a8fd64564ce9354abb5fe12d3316677764",
+      "kind": 20,
+      "record_count": 18
+    },
+    "library": {
+      "container": "libraries",
+      "format": "fpk2",
+      "fpk": "libraries.fpk",
+      "fpk_sha256": "b120bc993ef67fb7bdfdaab4fff1ff899c297f4a73799764a295246dc8766183",
+      "jsonl": "libraries.jsonl",
+      "jsonl_sha256": "b74ed16ecf5c162bcf13277366e9d262e7e4c40b0dca3f10ea3dd3285a47ee14",
+      "kind": 24,
+      "record_count": 1
+    },
+    "provenance": {
+      "container": "provenance",
+      "format": "fpk2",
+      "fpk": "provenance.fpk",
+      "fpk_sha256": "458a650334e321911d3935623eee1f42a105d4229dd76c660567891a19cef1c4",
+      "jsonl": "provenance.jsonl",
+      "jsonl_sha256": "b15057b04a5328530c98b553bc6fcd9f294ea68c8d342ac6a45b69845716fe68",
+      "kind": 26,
+      "record_count": 85
+    },
+    "runtime": {
+      "container": "runtime",
+      "format": "fpk2",
+      "fpk": "runtime.fpk",
+      "fpk_sha256": "6bbd2f3b148f3e471380a2174df63cc420501c127b1a051af1432915c02c3146",
+      "jsonl": "runtime.jsonl",
+      "jsonl_sha256": "9a6bd3acc143d1fe2787d883ad0d82809e0ce9fdf8c7cb13af0d26e463dddb6b",
+      "kind": 27,
+      "record_count": 2
+    },
+    "symbol": {
+      "container": "symbols",
+      "format": "fpk2",
+      "fpk": "symbols.fpk",
+      "fpk_sha256": "35ab563e1732775023d19cbb1d8066a8ec5dbdfc45d48871aa2d2f55f5f21290",
+      "jsonl": "symbols.jsonl",
+      "jsonl_sha256": "73042cae0f006b735d1b8119054080a4708ae17b7fde955421e9185b67c8a0f3",
+      "kind": 23,
+      "record_count": 11
+    },
+    "type": {
+      "container": "types",
+      "format": "fpk2",
+      "fpk": "types.fpk",
+      "fpk_sha256": "72c70c888610ab4733f9763e9e3398f7e256f4b5d314abfe39b8cdb1ca30f0a6",
+      "jsonl": "types.jsonl",
+      "jsonl_sha256": "42b56c1d330b993a3d48fc2e4f554d8e62ed8e05669d5f0071e4748a47580798",
+      "kind": 21,
+      "record_count": 6
+    }
+  },
+  "library": {
+    "license": "Apache-2.0",
+    "name": "fkb-cpp-fixture",
+    "version": "1.0.0"
+  },
+  "optimization": "O2",
+  "rulesets": {
+    "identity_ruleset_version": "1.1.0",
+    "layout_ruleset_version": "1.0.0",
+    "schema_version": "2.0.0",
+    "trust_policy_version": "1.0.0"
+  },
+  "schema": "fission-kb/language-pack/1",
+  "target": {
+    "abi_ref": "abi:sysv-amd64",
+    "architecture": "x86_64",
+    "binary_format": "elf",
+    "data_model": "LP64",
+    "endianness": "little",
+    "os": "linux",
+    "pointer_width": 64
+  }
+}

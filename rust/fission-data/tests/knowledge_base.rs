@@ -92,7 +92,7 @@ fn the_committed_knowledge_base_is_accepted() {
         report
             .summary
             .iter()
-            .any(|line| line.contains("FKB: 5 datasets and 1 generation")),
+            .any(|line| line.contains("FKB: 8 datasets and 1 generation")),
         "{:#?}",
         report.summary
     );
@@ -105,7 +105,7 @@ fn every_file_of_every_dataset_is_compared() {
         .into_iter()
         .filter(|file| !file.contains("/generation"))
         .collect();
-    assert_eq!(files.len(), 3 * 21 + 7 + 9);
+    assert_eq!(files.len(), 3 * 21 + 7 + 9 + 3 * 15);
     for file in &files {
         append_byte(&repo, file);
     }

@@ -39,9 +39,9 @@ pub struct Request {
 }
 
 /// A pinned toolchain and its verified archives.
-struct Installed<'a> {
-    toolchain: &'a Toolchain,
-    archives: Vec<PathBuf>,
+pub(crate) struct Installed<'a> {
+    pub(crate) toolchain: &'a Toolchain,
+    pub(crate) archives: Vec<PathBuf>,
 }
 
 fn file_name(path: &Path) -> Result<&str> {
@@ -51,7 +51,7 @@ fn file_name(path: &Path) -> Result<&str> {
 }
 
 /// Makes the programs of a toolchain available in the container.
-fn install(container: &Container, installed: &Installed<'_>) -> Result<()> {
+pub(crate) fn install(container: &Container, installed: &Installed<'_>) -> Result<()> {
     let archive_paths = installed
         .archives
         .iter()

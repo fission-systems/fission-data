@@ -15,6 +15,7 @@ use crate::detection::dataset as detection;
 use crate::error::{Error, Result};
 use crate::kb::common::{invalid, subscript, text_at};
 use crate::kb::generation::{generation_files, Shard, ValidatedShard, Validators};
+use crate::kb::packs;
 use crate::kb::provenance::{verify_attestations, Verification};
 use crate::kb::zlib;
 use crate::schema;
@@ -270,6 +271,11 @@ impl Checker<'_> {
         expected
             .elsewhere
             .push(format!("{}/", detection::DATASET_ROOT));
+        match packs::check(self.root) {
+            Ok(differences) => self.errors.extend(differences),
+            Err(error) => self.report(packs::PACKS_ROOT, &error),
+        }
+        expected.elsewhere.push(format!("{}/", packs::PACKS_ROOT));
 
         let out = tempfile::tempdir().map_err(|error| Error::os(&error, &std::env::temp_dir()))?;
         let mut members = Vec::new();

@@ -1,0 +1,101 @@
+{
+  "compiler": {
+    "family": "rustc",
+    "version": "1.100.1"
+  },
+  "dataset_id": "packs/rust/1.0.0",
+  "domains": {
+    "compiler": {
+      "container": "compilers",
+      "format": "fpk2",
+      "fpk": "compilers.fpk",
+      "fpk_sha256": "dc94ab5b24b317ca53ddaa46d539e97eda404b887719ea67c4b3aec7c32a51c7",
+      "jsonl": "compilers.jsonl",
+      "jsonl_sha256": "9ac5a12a514e3357a91b790b2405631af4061d74848625969cfb230e4fc6f64b",
+      "kind": 25,
+      "record_count": 2
+    },
+    "function": {
+      "container": "functions",
+      "format": "fpk2",
+      "fpk": "functions.fpk",
+      "fpk_sha256": "8fe0340536d6ecda20220c0563ae4ff662013a08c7c894e7afcc999896d82890",
+      "jsonl": "functions.jsonl",
+      "jsonl_sha256": "7e303943ba844e3ff5107069c1d6516e59017ccc76e1d6f742672e883bf04f9f",
+      "kind": 20,
+      "record_count": 13
+    },
+    "library": {
+      "container": "libraries",
+      "format": "fpk2",
+      "fpk": "libraries.fpk",
+      "fpk_sha256": "ec1abcd70ab38d519c042536235cae69dc5387e3acaabbd804fd81f62befe308",
+      "jsonl": "libraries.jsonl",
+      "jsonl_sha256": "5acfa8b8adbf796180b24aa2ccf27e5be9adde8f655ebb957b602ec8bfb566d9",
+      "kind": 24,
+      "record_count": 1
+    },
+    "provenance": {
+      "container": "provenance",
+      "format": "fpk2",
+      "fpk": "provenance.fpk",
+      "fpk_sha256": "e9398a1cd858c71e9b305f945a8fdea80f2088cb04fed14c3ae788186f83d616",
+      "jsonl": "provenance.jsonl",
+      "jsonl_sha256": "9000b57f313f688bfa46edc309c8214b3a6a382d83cc14cc8c715e49412816df",
+      "kind": 26,
+      "record_count": 71
+    },
+    "runtime": {
+      "container": "runtime",
+      "format": "fpk2",
+      "fpk": "runtime.fpk",
+      "fpk_sha256": "78a79763e3066cf4d9c6b7042e1ec6fdad0309ce6a3a2f5afd0730b9978271e6",
+      "jsonl": "runtime.jsonl",
+      "jsonl_sha256": "9e1bdf6d0d77cfb00b18dd52bac2902f778e424dcd31706a02310c326480d9fc",
+      "kind": 27,
+      "record_count": 2
+    },
+    "symbol": {
+      "container": "symbols",
+      "format": "fpk2",
+      "fpk": "symbols.fpk",
+      "fpk_sha256": "c8d726c3818c65b215324e1cf2c47196acadd392f21ab495f908861bfdfb91dc",
+      "jsonl": "symbols.jsonl",
+      "jsonl_sha256": "8561970e0be4a69a33cc3e724420788fa5923665f17765a430289bcffb577bc0",
+      "kind": 23,
+      "record_count": 7
+    },
+    "type": {
+      "container": "types",
+      "format": "fpk2",
+      "fpk": "types.fpk",
+      "fpk_sha256": "c636bac59766b2862904196d4e4e465bd9f45e87d294b045878f59dd2cfbfa6d",
+      "jsonl": "types.jsonl",
+      "jsonl_sha256": "2fb063311d5ce5b822182bdfed4379e73b5684c3fc2352de673ac066c9346392",
+      "kind": 21,
+      "record_count": 8
+    }
+  },
+  "library": {
+    "license": "Apache-2.0",
+    "name": "fkb-rust-fixture",
+    "version": "1.0.0"
+  },
+  "optimization": "O2",
+  "rulesets": {
+    "identity_ruleset_version": "1.1.0",
+    "layout_ruleset_version": "1.0.0",
+    "schema_version": "2.0.0",
+    "trust_policy_version": "1.0.0"
+  },
+  "schema": "fission-kb/language-pack/1",
+  "target": {
+    "abi_ref": "abi:sysv-amd64",
+    "architecture": "x86_64",
+    "binary_format": "elf",
+    "data_model": "LP64",
+    "endianness": "little",
+    "os": "linux",
+    "pointer_width": 64
+  }
+}

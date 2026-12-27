@@ -50,6 +50,7 @@ milestones; nothing from FKB v2 is released before `fkb-1.0.0`.
 | Fission use of semantic, toolchain, library-membership and runtime queries | no | no | no | n/a |
 | Toolchain and library detection rules to replace Detect It Easy, which Fission removed | no (issue #45) | no | no | no |
 | C++, Rust and Go Knowledge Packs (Phases 2–4) | no | no | no | no |
+| C++, Rust and Go vertical-slice datasets from one owned fixture program each (`datasets/fkb/packs/`; symbols, functions, type layouts, compiler, library, runtime). Not in the release or the coverage ledger, no semantic facts or pattern rules, GCC only for C++ | yes | no | no | no |
 | Release descriptor (`catalog/release.toml`) and derived coverage/readiness ledger (`catalog/coverage.toml`, `cargo xtask ledger`) | yes | no | no | no |
 | Single `fkb-*` packaging and release pipeline (Phase 5) | no | no | no | no |
 

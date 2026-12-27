@@ -1,0 +1,101 @@
+{
+  "compiler": {
+    "family": "go",
+    "version": "1.25.14"
+  },
+  "dataset_id": "packs/go/1.0.0",
+  "domains": {
+    "compiler": {
+      "container": "compilers",
+      "format": "fpk2",
+      "fpk": "compilers.fpk",
+      "fpk_sha256": "c521e7a0727ee80e27af820622535ed218b6ae600ba36d4566a8fa1eb69e1970",
+      "jsonl": "compilers.jsonl",
+      "jsonl_sha256": "ed1510743b9e00c249824bd867a6e4bdef4edc95c24627070dedea64b10156e6",
+      "kind": 25,
+      "record_count": 2
+    },
+    "function": {
+      "container": "functions",
+      "format": "fpk2",
+      "fpk": "functions.fpk",
+      "fpk_sha256": "47a37c9c99551f34835f22f363aec23233083906eb61e1e82fcb7de93f45e218",
+      "jsonl": "functions.jsonl",
+      "jsonl_sha256": "c28baccaf2d0692a3bb65445ae228625d76d301bd624bfcd4c9acddab46711c9",
+      "kind": 20,
+      "record_count": 12
+    },
+    "library": {
+      "container": "libraries",
+      "format": "fpk2",
+      "fpk": "libraries.fpk",
+      "fpk_sha256": "e008fc064bc74887460cb9f9c92dcbf59746b7fbb758f9a085a9ca220b06d2fa",
+      "jsonl": "libraries.jsonl",
+      "jsonl_sha256": "5defd9251a9a23cafaf86508aa6f3960f2056bdbbca02e1dd2ad341becb5f05a",
+      "kind": 24,
+      "record_count": 1
+    },
+    "provenance": {
+      "container": "provenance",
+      "format": "fpk2",
+      "fpk": "provenance.fpk",
+      "fpk_sha256": "b66aaf922a6b7a652dc898da4208bdae1dd96fad0b5a2701143ff72c457d0430",
+      "jsonl": "provenance.jsonl",
+      "jsonl_sha256": "d2458d857144d4e9a7a0189518e520521dfb7a3cebf92d57f5b316ffb50ae29e",
+      "kind": 26,
+      "record_count": 59
+    },
+    "runtime": {
+      "container": "runtime",
+      "format": "fpk2",
+      "fpk": "runtime.fpk",
+      "fpk_sha256": "717703340c4a344ac5cf8b774a7d7508115136e987c147a164d0eb7cca096696",
+      "jsonl": "runtime.jsonl",
+      "jsonl_sha256": "34d077e8e71b10d43766d7625d0b0fce34a6945989cd37fc9a8d48881992b167",
+      "kind": 27,
+      "record_count": 2
+    },
+    "symbol": {
+      "container": "symbols",
+      "format": "fpk2",
+      "fpk": "symbols.fpk",
+      "fpk_sha256": "f7e22274fadbce2a23e2d16692842e4f9ee7a94a8fe1d40edd92605523514a95",
+      "jsonl": "symbols.jsonl",
+      "jsonl_sha256": "6cc66386863351272f1ee84176291a3584be1c6435baf073b0dba55c75766736",
+      "kind": 23,
+      "record_count": 6
+    },
+    "type": {
+      "container": "types",
+      "format": "fpk2",
+      "fpk": "types.fpk",
+      "fpk_sha256": "4cefd68651926cb16f27e8b1b77fc6523208b9524d698ab6f9fcbee1f098e015",
+      "jsonl": "types.jsonl",
+      "jsonl_sha256": "5e57fb8929e8b6c26adce9d0424686a9e6096a2f399d041c63171cdf5ab280e8",
+      "kind": 21,
+      "record_count": 4
+    }
+  },
+  "library": {
+    "license": "Apache-2.0",
+    "name": "fkb-go-fixture",
+    "version": "1.0.0"
+  },
+  "optimization": "default",
+  "rulesets": {
+    "identity_ruleset_version": "1.1.0",
+    "layout_ruleset_version": "1.0.0",
+    "schema_version": "2.0.0",
+    "trust_policy_version": "1.0.0"
+  },
+  "schema": "fission-kb/language-pack/1",
+  "target": {
+    "abi_ref": "abi:sysv-amd64",
+    "architecture": "x86_64",
+    "binary_format": "elf",
+    "data_model": "LP64",
+    "endianness": "little",
+    "os": "linux",
+    "pointer_width": 64
+  }
+}

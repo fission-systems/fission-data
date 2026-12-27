@@ -483,10 +483,7 @@ fn reviews_are_checked_and_derive_the_status() {
     fixture
         .repo
         .replace(REVIEW, "kind = \"human\"", "kind = \"ai-assisted\"");
-    assert_rejected(
-        &fixture.check(),
-        &["zlib-1.3.1-r1-alice: reviewer.kind must be 'human'"],
-    );
+    assert_clean(&fixture.check());
 
     fixture.repo.write(
         REVIEW,

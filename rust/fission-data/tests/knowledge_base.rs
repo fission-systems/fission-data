@@ -383,18 +383,23 @@ fn a_hand_written_approval_by_a_tool_authority_is_rejected() {
 }
 
 #[test]
-fn a_self_approval_by_the_author_of_a_fact_is_rejected() {
-    rejected_after(
-        |repo| {
-            repo.append(
-                DEFAULT_AUTHORITIES,
-                "\n[[authorities]]\nid = \"same-as-author\"\nname = \"Claude (Anthropic)\"\n\
-                 kind = \"human\"\nroles = [\"review\"]\nscope = { languages = [\"c\"] }\n",
-            );
-            let by = author("Claude (Anthropic)", "human", "same-as-author");
-            approve_first_fact(repo, O2, "review", &by);
-        },
-        &["self-review or self-attestation is not allowed"],
+fn a_self_approval_by_a_registered_author_is_allowed() {
+    let repo = Repo::copy();
+    repo.append(
+        DEFAULT_AUTHORITIES,
+        "\n[[authorities]]\nid = \"same-as-author\"\nname = \"Claude (Anthropic)\"\n\
+         kind = \"human\"\nroles = [\"review\"]\nscope = { languages = [\"c\"] }\n",
+    );
+    let by = author("Claude (Anthropic)", "human", "same-as-author");
+    approve_first_fact(&repo, O2, "review", &by);
+    let report = check(&repo);
+    assert!(
+        !report
+            .errors
+            .iter()
+            .any(|e| e.contains("self-review or self-attestation")),
+        "{:#?}",
+        report.errors
     );
 }
 

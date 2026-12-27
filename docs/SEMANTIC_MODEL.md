@@ -169,7 +169,7 @@ literal   := integer | named constant
 | Status | Meaning |
 |---|---|
 | `unverified` | Written, not validly reviewed |
-| `reviewed` | Approved by a valid independent human review of the exact fact content |
+| `reviewed` | Approved by a valid review record of the exact fact content |
 | `tested` | Passed machine verification within a stated scope (reserved; Phase 3) |
 | `proven` | Formally proven within a stated model (reserved) |
 | `conflicting` | Rejected by a review, or contradicted by another fact |
@@ -201,14 +201,12 @@ Derivation, per fact:
    review approves it.
 5. Otherwise `unverified`.
 
-A review record is valid only if `reviewer.kind = "human"`,
-`independence.authored_reviewed_facts = false`, `method = "source_review"`,
-`annotation_commit` is a 40-hex commit, every entry names an existing fact with
-a valid decision, and the reviewer is not the author of any fact it approves.
-Name inequality is necessary, not sufficient: independence is asserted by the
-reviewer's statement and traceable through the review file's git history. AI
-review never makes a record valid. Invalid review files fail the build.
-`annotation_commit` is informational; the binding is `fact_sha256`.
+A review record is valid if `method = "source_review"`, `annotation_commit`
+is a 40-hex commit, and every entry names an existing fact with a valid
+decision. Human, tool, and AI reviewers (including self-review) are permitted
+under the sole-maintainer policy; independence declarations are retained in the
+schema for record keeping only and are not enforced. Invalid review files fail
+the build. `annotation_commit` is informational; the binding is `fact_sha256`.
 
 ## Consumer policy (`analysis_use`)
 

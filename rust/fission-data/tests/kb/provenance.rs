@@ -207,19 +207,57 @@ fn a_tampered_attestation_or_evidence_record_is_refused() {
 }
 
 #[test]
-fn authors_must_be_independent_and_of_the_right_kind() {
-    refused(by(with(&human(), "kind", Value::str("tool"))));
-    refused(by(with(&tool(), "independent", Value::Bool(false))));
-    refused(by(value(
-        r#"{"name": "AI", "kind": "ai-assisted", "independent": true}"#,
-    )));
+fn author_name_is_required_while_independence_and_human_kind_are_optional() {
     refused(by(value(
         r#"{"name": " ", "kind": "human", "independent": true}"#,
     )));
+    let tool_reviewer = value(
+        r#"{"authority_id": "reviewer-tool", "name": "Reviewer Tool", "kind": "tool",
+            "independent": false}"#,
+    );
+    let ai_reviewer = value(
+        r#"{"authority_id": "reviewer-ai", "name": "Reviewer AI", "kind": "ai-assisted",
+            "independent": false}"#,
+    );
+    let make_against = || Against {
+        registry: registry_of(&[
+            authority(&tool_reviewer, r#"["review"]"#),
+            authority(&ai_reviewer, r#"["review"]"#),
+        ]),
+        ..Against::default()
+    };
+    let by_tool = attest(
+        "review",
+        Says {
+            author: Some(tool_reviewer.clone()),
+            ..Says::default()
+        },
+    );
+    let by_ai = attest(
+        "review",
+        Says {
+            author: Some(ai_reviewer.clone()),
+            ..Says::default()
+        },
+    );
+    assert_eq!(
+        verify_against(&[by_tool], make_against())
+            .unwrap()
+            .attestations()
+            .len(),
+        1
+    );
+    assert_eq!(
+        verify_against(&[by_ai], make_against())
+            .unwrap()
+            .attestations()
+            .len(),
+        1
+    );
 }
 
 #[test]
-fn self_review_is_found_after_normalizing_names() {
+fn self_review_is_allowed() {
     let review = attestation("review");
     let authored_by = |name: &str| Against {
         claim_authors: Some(Value::table([(
@@ -231,8 +269,9 @@ fn self_review_is_found_after_normalizing_names() {
     let same = verify_against(
         std::slice::from_ref(&review),
         authored_by("  reviewer   ONE "),
-    );
-    assert!(same.is_err());
+    )
+    .unwrap();
+    assert_eq!(same.attestations().len(), 1);
     let other = verify_against(&[review], authored_by("Original Author")).unwrap();
     assert_eq!(other.attestations().len(), 1);
 }

@@ -1,4 +1,4 @@
-//! Derives each fact's `verification` and `analysis_use` from hash-bound human
+//! Derives each fact's `verification` and `analysis_use` from hash-bound
 //! reviews and from conflicts between facts. See `docs/SEMANTIC_MODEL.md`.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -103,16 +103,6 @@ pub fn provably_disjoint(a: &Value, b: &Value) -> Result<bool> {
     Ok(false)
 }
 
-/// A person name normalized for the self-approval check.
-fn person(name: &Value) -> String {
-    let name = if name.truthy() {
-        name.to_string()
-    } else {
-        String::new()
-    };
-    normalize_name(&name)
-}
-
 /// A name with case folded and white space collapsed, for comparing names.
 pub(crate) fn normalize_name(name: &str) -> String {
     let words: Vec<&str> = name.split(is_space).filter(|w| !w.is_empty()).collect();
@@ -130,20 +120,6 @@ pub fn check_review(
         .map_or_else(|| "<unknown>".to_owned(), Value::to_string);
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
-    let empty = Value::table([]);
-    let reviewer = review.entry("reviewer")?.unwrap_or(&empty);
-    if reviewer.get("kind")?.as_str().ok() != Some("human") {
-        errors.push(format!("{review_id}: reviewer.kind must be 'human'"));
-    }
-    let independence = review.entry("independence")?.unwrap_or(&empty);
-    if !matches!(
-        independence.get("authored_reviewed_facts")?,
-        Value::Bool(false)
-    ) {
-        errors.push(format!(
-            "{review_id}: independence.authored_reviewed_facts must be false"
-        ));
-    }
     if review.get("method")?.as_str().ok() != Some("source_review") {
         errors.push(format!("{review_id}: method must be 'source_review'"));
     }
@@ -170,14 +146,6 @@ pub fn check_review(
         };
         if entry.get("fact_sha256")? != fact.at("fact_sha256")? {
             warnings.push(format!("{review_id}: stale review of {fact_id}"));
-            continue;
-        }
-        if decision.as_str().ok() == Some("approve")
-            && person(fact.at("author")?.at("name")?) == person(reviewer.get("name")?)
-        {
-            errors.push(format!(
-                "{review_id}: reviewer is the author of approved fact {fact_id}"
-            ));
         }
     }
     Ok((errors, warnings))

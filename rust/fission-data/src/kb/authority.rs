@@ -18,7 +18,7 @@ use crate::value::{Map, Value};
 
 pub const DEFAULT_AUTHORITIES: &str = "schemas/common/provenance-authorities.toml";
 const ROLES: [&str; 3] = ["proof", "review", "test"];
-const ACTOR_KINDS: [&str; 2] = ["human", "tool"];
+const ACTOR_KINDS: [&str; 4] = ["human", "tool", "ai", "ai-assisted"];
 
 #[derive(Debug, Clone)]
 pub struct Authority {
@@ -52,7 +52,7 @@ fn authority(raw: &Value) -> Result<Authority> {
     };
     let kind = field("kind");
     if !member(kind, &ACTOR_KINDS)? {
-        return Err(fail("kind must be human or tool"));
+        return Err(fail("kind must be human, tool, ai, or ai-assisted"));
     }
     let subset = || {
         fail(&format!(

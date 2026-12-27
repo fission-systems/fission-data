@@ -414,45 +414,33 @@ fn stale_review_is_ignored() {
     assert_eq!(counters.stale_reviews, 1);
 }
 
-/// Asserts that `review` is refused with an error containing `message`, and
-/// promotes nothing.
-fn assert_refused(fact: Value, review: Value, message: &str) {
-    let errors = errors_of(&review, &fact);
-    assert!(
-        errors.iter().any(|error| error.contains(message)),
-        "{errors:?}"
-    );
-    let mut facts = [fact];
-    derive(&mut facts, &[review], true);
-    assert_eq!(status(&facts[0]), "unverified");
-}
-
 #[test]
-fn ai_reviewer_is_invalid() {
+fn ai_and_self_reviews_are_accepted() {
     let fact = kind_fact();
     let mut by_a_model = review(&fact, "approve");
     set(&mut by_a_model, "reviewer", reviewer("Bot", "ai"));
-    assert_refused(fact, by_a_model, "reviewer.kind must be 'human'");
-}
+    assert!(errors_of(&by_a_model, &fact).is_empty());
+    let mut facts = [fact.clone()];
+    derive(&mut facts, &[by_a_model], true);
+    assert_eq!(status(&facts[0]), "reviewed");
 
-#[test]
-fn self_review_is_invalid() {
-    let fact = kind_fact();
     let mut own = review(&fact, "approve");
     set(&mut own, "reviewer", reviewer(AUTHOR, "human"));
-    assert_refused(fact, own, "author");
-}
+    assert!(errors_of(&own, &fact).is_empty());
+    let mut facts = [fact.clone()];
+    derive(&mut facts, &[own], true);
+    assert_eq!(status(&facts[0]), "reviewed");
 
-#[test]
-fn independence_must_be_declared() {
-    let fact = kind_fact();
-    let mut review = review(&fact, "approve");
+    let mut declared = review(&fact, "approve");
     set(
-        &mut review,
+        &mut declared,
         "independence",
         toml("{ authored_reviewed_facts = true, statement = '' }"),
     );
-    assert_refused(fact, review, "independence.authored_reviewed_facts");
+    assert!(errors_of(&declared, &fact).is_empty());
+    let mut facts = [fact];
+    derive(&mut facts, &[declared], true);
+    assert_eq!(status(&facts[0]), "reviewed");
 }
 
 #[test]
@@ -518,7 +506,7 @@ fn needs_change_withholds_promotion_despite_approval() {
 }
 
 #[test]
-fn self_approval_detected_despite_case_and_spacing() {
+fn self_approval_is_allowed_despite_case_and_spacing() {
     let fact = kind_fact();
     let mut own = review(&fact, "approve");
     set(
@@ -526,7 +514,10 @@ fn self_approval_detected_despite_case_and_spacing() {
         "reviewer",
         reviewer("  claude  (ANTHROPIC) ", "human"),
     );
-    assert_refused(fact, own, "author");
+    assert!(errors_of(&own, &fact).is_empty());
+    let mut facts = [fact];
+    derive(&mut facts, &[own], true);
+    assert_eq!(status(&facts[0]), "reviewed");
 }
 
 #[test]

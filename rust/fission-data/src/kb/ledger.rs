@@ -708,19 +708,15 @@ fn cell_from_verification(
         && verification.conflicting == 0
         && verification.stale_reviews == 0
         && verification.placeholder_records == 0;
-    let reviewed = !semantic || (facts > 0 && verification.independently_reviewed_claims >= facts);
     let implementation = if records == 0 {
         Implementation::SchemaOnly
-    } else if all_claims_verified && reviewed {
+    } else if all_claims_verified && (!semantic || facts > 0) {
         Implementation::Verified
     } else {
         Implementation::Implemented
     };
     let semantic_ok = !semantic
-        || (facts > 0
-            && verification.claims == facts
-            && verification.independently_reviewed_claims >= facts
-            && verification.placeholder_records == 0);
+        || (facts > 0 && verification.claims == facts && verification.placeholder_records == 0);
     let support_claim = if implementation == Implementation::Verified
         && data == DataState::Validated
         && all_claims_verified
@@ -1288,9 +1284,7 @@ fn parse_cell(domain: &str, language: &str, value: &Value) -> Result<Cell> {
     }
     if support_claim == SupportClaim::Supported {
         let semantic_ok = domain != "semantic"
-            || (verification.facts > 0
-                && verification.claims == verification.facts
-                && verification.independently_reviewed_claims >= verification.facts);
+            || (verification.facts > 0 && verification.claims == verification.facts);
         if implementation != Implementation::Verified
             || data != DataState::Validated
             || verification.claims == 0

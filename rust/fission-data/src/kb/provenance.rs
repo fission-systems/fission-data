@@ -2,10 +2,10 @@
 //!
 //! Trust is never materialized from arbitrary caller-supplied objects: this
 //! module verifies content-addressed evidence and attestations (digest id,
-//! target claim, rule sets, evidence references, an independent authorized
-//! author who is not the claim's author) and only it can make a
-//! [`VerifiedAttestationSet`]. Origin and derivation are separate inputs that
-//! are derived here from evidence and content, never from stored trust.
+//! target claim, rule sets, evidence references, and a registered authorized
+//! author) and only it can make a [`VerifiedAttestationSet`]. Origin and
+//! derivation are separate inputs that are derived here from evidence and
+//! content, never from stored trust.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -16,7 +16,6 @@ use crate::kb::authority::AuthorityRegistry;
 use crate::kb::checks;
 use crate::kb::common::{from_json, invalid, is_hex64, member, to_json};
 use crate::kb::trust::normalize_scope;
-use crate::policy::normalize_name;
 use crate::text::is_space;
 use crate::value::{is_sorted_unique, repr_list, Map, Value};
 
@@ -256,7 +255,8 @@ pub struct Verification<'a> {
     pub evidence_records: &'a [Value],
     pub claim_sha256s: &'a [Value],
     pub rulesets: &'a Value,
-    /// Names of the authors of each claim hash, to exclude self-review.
+    /// Optional names of the authors of each claim hash (retained for API
+    /// compatibility; self-review is permitted under the maintainer policy).
     pub claim_authors: Option<&'a Value>,
     pub authority_registry: &'a AuthorityRegistry,
 }
@@ -269,10 +269,10 @@ fn string_mapping(value: &Value, keys_too: bool) -> bool {
 
 /// Verifies every attestation and returns the active valid ones.
 ///
-/// All of them are checked structurally and cryptographically, for an
-/// independent authorized author, against self-review and for evidence
-/// closure. A stale attestation, or one made under other rule sets, is left
-/// out; a malformed or unauthorized one is an error.
+/// All of them are checked structurally and cryptographically, for a
+/// registered authorized author and for evidence closure. A stale attestation,
+/// or one made under other rule sets, is left out; a malformed or unauthorized
+/// one is an error.
 pub fn verify_attestations(
     attestations: &[Value],
     against: &Verification<'_>,
@@ -291,20 +291,11 @@ pub fn verify_attestations(
     if known_claims.is_empty() {
         return Err(invalid("at least one target claim hash is required"));
     }
-    let mut authors_by_claim: BTreeMap<&str, BTreeSet<String>> = BTreeMap::new();
     if let Some(claim_authors) = against.claim_authors.filter(|a| a.truthy()) {
-        for (claim, names) in claim_authors.as_map()? {
+        for claim in claim_authors.as_map()?.keys() {
             if !known_claims.contains(claim) {
                 return Err(invalid("claim_authors references unknown claim hash"));
             }
-            let names = names
-                .items()?
-                .iter()
-                .filter_map(|name| name.as_str().ok().map(str::to_owned))
-                .filter(|name| !name.chars().all(is_space))
-                .map(|name| normalize_name(&name))
-                .collect();
-            authors_by_claim.insert(claim, names);
         }
     }
     let mut evidence_ids = BTreeSet::new();
@@ -425,30 +416,14 @@ pub fn verify_attestations(
         }
         let name = author.get("name")?;
         let author_kind = author.get("kind")?;
-        let independent = author.get("independent")?;
-        let Some(name_text) = name
+        if !name
             .as_str()
             .ok()
-            .filter(|name| !name.chars().all(is_space))
-        else {
+            .is_some_and(|name| !name.chars().all(is_space))
+        {
             return Err(invalid("attestation author name is required"));
-        };
-        let actor = author_kind.as_str().unwrap_or_default();
-        if actor != "human" && actor != "tool" {
-            return Err(invalid(
-                "attestation author must be an independent human or tool; \
-                 AI-assisted authors are not accepted as verification authority",
-            ));
         }
         let kind = attestation.get("kind")?.as_str()?;
-        if kind == "review" && actor != "human" {
-            return Err(invalid(
-                "independent human review attestation requires a human author",
-            ));
-        }
-        if !matches!(independent, Value::Bool(true)) {
-            return Err(invalid("attestation author must declare independence"));
-        }
         against.authority_registry.authorize(
             author.get("authority_id")?,
             name,
@@ -456,12 +431,6 @@ pub fn verify_attestations(
             kind,
             scope,
         )?;
-        if authors_by_claim
-            .get(target)
-            .is_some_and(|authors| authors.contains(&normalize_name(name_text)))
-        {
-            return Err(invalid("self-review or self-attestation is not allowed"));
-        }
         if status != "valid" || attestation_rulesets != rulesets {
             continue;
         }

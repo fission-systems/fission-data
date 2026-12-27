@@ -29,5 +29,5 @@ derived from the zlib library object files with DWARF line info, ELF symbols
 and code hashes; the FPK tables are derived from the JSONL records.
 SemanticDB records are built from annotations in source/semantics/ that cite
 line ranges of the pinned zlib 1.3.1 sources by SHA-256; their verification
-status comes only from human review records (see docs/SEMANTICDB.md).
+status comes only from review records (see docs/SEMANTIC_MODEL.md).
 """

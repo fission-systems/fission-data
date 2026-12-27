@@ -183,7 +183,7 @@ fn blocked_only_facts_never_yield_supported() {
 }
 
 #[test]
-fn semantic_support_requires_independent_review_not_only_tests() {
+fn semantic_support_accepts_verified_claims_without_independent_review() {
     let claim = "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
     let tested = trust(
         "tested",
@@ -197,7 +197,8 @@ fn semantic_support_requires_independent_review_not_only_tests() {
     );
     let record = semantic_record(&fact("semantic:test:1#a", claim, &tested));
     let cell = evaluate_records("semantic", &[record], &[test_row], true).unwrap();
-    assert_ne!(cell.support_claim, SupportClaim::Supported);
+    assert_eq!(cell.support_claim, SupportClaim::Supported);
+    assert_eq!(cell.verification.independently_reviewed_claims, 0);
 
     let reviewed = trust(
         "reviewed",

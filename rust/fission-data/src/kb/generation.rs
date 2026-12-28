@@ -6,8 +6,10 @@
 //! entity stays the claim of its shard. A legacy id resolves only together
 //! with its dataset id.
 
+use std::borrow::Borrow;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use fission_kb::identity;
 
@@ -472,6 +474,36 @@ impl Validators {
     }
 }
 
+/// The committed shards that one validation run has checked, by directory.
+///
+/// Several checks of a run read the same datasets. Each is read and checked
+/// once, and every check gets that result or that error. The files must not
+/// change while the cache lives, and every [`Validators`] given to it must be
+/// loaded from the same repository.
+#[derive(Debug, Default)]
+pub(crate) struct ShardCache {
+    loaded: HashMap<PathBuf, Result<Rc<ValidatedShard>>>,
+}
+
+impl ShardCache {
+    /// [`Validators::load_shard`], run once for each directory.
+    pub(crate) fn load(
+        &mut self,
+        validators: &Validators,
+        directory: &Path,
+    ) -> Result<Rc<ValidatedShard>> {
+        self.loaded
+            .entry(directory.to_path_buf())
+            .or_insert_with(|| validators.load_shard(directory).map(Rc::new))
+            .clone()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn len(&self) -> usize {
+        self.loaded.len()
+    }
+}
+
 pub fn is_shared_profile(record: &Value) -> Result<bool> {
     let (domain, kind) = (record.get("domain")?, record.get("record_kind")?);
     Ok(SHARED_PROFILES
@@ -864,9 +896,9 @@ impl Validators {
 
     /// Assembles validated shards into a logical generation. With `strict`, a
     /// generation that has conflicts is rejected.
-    pub fn assemble_generation(
+    pub fn assemble_generation<S: Borrow<ValidatedShard>>(
         &self,
-        shards: &[ValidatedShard],
+        shards: &[S],
         generation_id: &str,
         strict: bool,
     ) -> Result<Generation> {
@@ -876,7 +908,7 @@ impl Validators {
         if shards.is_empty() {
             return Err(invalid("at least one shard is required"));
         }
-        let mut shards: Vec<&Shard> = shards.iter().map(ValidatedShard::shard).collect();
+        let mut shards: Vec<&Shard> = shards.iter().map(|shard| shard.borrow().shard()).collect();
         shards.sort_by(|a, b| a.dataset_id.cmp(&b.dataset_id));
         if shards
             .windows(2)
@@ -1292,4 +1324,46 @@ pub fn build_generation(root: &Path, version_root: &Path, generation_id: &str) -
         .collect::<Result<Vec<_>>>()?;
     let generation = validators.assemble_generation(&shards, generation_id, true)?;
     write_generation(&generation, version_root)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ZLIB_O2: &str = "datasets/fkb/zlib/1.3.1/linux-x86_64-gcc-13.3.0/O2";
+
+    fn repository() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    #[test]
+    fn a_shard_is_checked_once_per_cache() {
+        let validators = Validators::load(&repository()).unwrap();
+        let directory = repository().join(ZLIB_O2);
+        let mut cache = ShardCache::default();
+
+        let first = cache.load(&validators, &directory).unwrap();
+        let second = cache.load(&validators, &directory).unwrap();
+
+        assert!(Rc::ptr_eq(&first, &second));
+    }
+
+    #[test]
+    fn a_failed_check_is_reported_again_to_the_next_caller() {
+        let validators = Validators::load(&repository()).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        let mut cache = ShardCache::default();
+
+        let first = cache.load(&validators, out.path()).unwrap_err();
+        // Readable now, but the cache already holds the answer of this run.
+        for entry in std::fs::read_dir(repository().join(ZLIB_O2)).unwrap() {
+            let entry = entry.unwrap();
+            std::fs::copy(entry.path(), out.path().join(entry.file_name())).unwrap();
+        }
+        assert!(ShardCache::default().load(&validators, out.path()).is_ok());
+        let second = cache.load(&validators, out.path()).unwrap_err();
+
+        assert_eq!(first.message, second.message);
+        assert_eq!(first.kind, second.kind);
+    }
 }

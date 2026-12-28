@@ -14,7 +14,7 @@ use fission_kb::release::{is_target, is_version, SupportClaim, DOMAINS, LANGUAGE
 
 use crate::error::Result;
 use crate::kb::common::{invalid, is_semver};
-use crate::kb::generation::Validators;
+use crate::kb::generation::{ShardCache, Validators};
 use crate::schema;
 use crate::text::{decode, join, load_json, load_toml, read_bytes, read_text};
 use crate::value::Value;
@@ -940,6 +940,10 @@ fn check_evidence_licenses(evidence: &[Value], licenses: &[String]) -> Result<()
 /// Derives the coverage ledger from the descriptor and the validated committed
 /// generation.
 pub fn build_ledger(root: &Path) -> Result<Ledger> {
+    build_ledger_with(root, &mut ShardCache::default())
+}
+
+fn build_ledger_with(root: &Path, cache: &mut ShardCache) -> Result<Ledger> {
     let descriptor = load_release_descriptor(root)?;
     let validators = Validators::load(root)?;
     let generation_path = descriptor
@@ -981,7 +985,7 @@ pub fn build_ledger(root: &Path) -> Result<Ledger> {
             return Err(invalid(format!("unsafe shard locator path {relative:?}")));
         }
         let directory = generation_dir.join(relative);
-        let shard = validators.load_shard(&directory)?;
+        let shard = cache.load(&validators, &directory)?;
         if shard.shard().dataset_id != entry.get("dataset_id")?.as_str()? {
             return Err(invalid(format!(
                 "{}: dataset_id differs from generation.json",
@@ -1347,10 +1351,15 @@ pub fn validate_ledger_value(root: &Path, document: &Value) -> Result<()> {
 
 /// Validates `catalog/coverage.toml` and checks it against regeneration.
 pub fn check_committed_ledger(root: &Path) -> Result<Ledger> {
+    check_committed_ledger_with(root, &mut ShardCache::default())
+}
+
+/// [`check_committed_ledger`] with the shards of a validation run.
+pub(crate) fn check_committed_ledger_with(root: &Path, cache: &mut ShardCache) -> Result<Ledger> {
     let path = root.join(LEDGER_PATH);
     let document = load_toml(&path)?;
     validate_ledger_value(root, &document)?;
-    let ledger = build_ledger(root)?;
+    let ledger = build_ledger_with(root, cache)?;
     if render_ledger(&ledger) != read_text(&path)? {
         return Err(invalid(
             "catalog/coverage.toml is out of date with regenerated coverage; \

@@ -22,7 +22,8 @@ use crate::error::{Error, Kind, Result};
 use crate::fpk::{self, sha256_hex};
 use crate::json::{self, canonical};
 use crate::kb::artifacts::file_errors;
-use crate::kb::generation::Validators;
+use crate::kb::generation::{ShardCache, Validators};
+use crate::kb::ledger::check_committed_ledger_with;
 use crate::kb::{committed, release};
 use crate::pattern;
 use crate::policy::check_review;
@@ -197,6 +198,8 @@ struct Validator<'a> {
     warnings: Vec<String>,
     /// What is being checked, for the message of an aborted run.
     context: String,
+    /// The FKB shards that the checks of this run share.
+    shards: ShardCache,
 }
 
 impl Validator<'_> {
@@ -1696,7 +1699,7 @@ impl Validator<'_> {
     /// builders write.
     fn knowledge_base(&mut self) -> Result<()> {
         self.enter(committed::DATASETS_ROOT);
-        let errors = committed::check(self.root)?;
+        let errors = committed::check(self.root, &mut self.shards)?;
         for error in errors {
             self.error(error);
         }
@@ -1752,7 +1755,7 @@ impl Validator<'_> {
         for directory in &shards {
             let shown = format!("{}/dataset.json", directory.display());
             self.enter(shown);
-            match validators.load_shard(&self.root.join(directory)) {
+            match self.shards.load(&validators, &self.root.join(directory)) {
                 Ok(_) => {}
                 Err(error) if error.kind == Kind::Os || error.is_value() => {
                     self.error(format!("{}: {error}", directory.display()));
@@ -1825,7 +1828,7 @@ impl Validator<'_> {
         let shard = self.root.join(detection::DATASET_ROOT);
         let checked = detection::check(self.root).and_then(|differences| {
             if differences.is_empty() {
-                Validators::load(self.root)?.load_shard(&shard)?;
+                self.shards.load(&Validators::load(self.root)?, &shard)?;
             }
             Ok(differences)
         });
@@ -1890,7 +1893,7 @@ impl Validator<'_> {
             Err(error) => return Err(error),
         }
         if self.root.join("datasets/fkb").is_dir() {
-            match crate::kb::ledger::check_committed_ledger(self.root) {
+            match check_committed_ledger_with(self.root, &mut self.shards) {
                 Ok(_) => {}
                 Err(error) if error.kind == Kind::Os || error.is_value() => {
                     self.error(format!("{PATH}: {error}"));
@@ -1912,6 +1915,8 @@ impl Validator<'_> {
         self.toolchains()?;
         self.detection()?;
         self.fkb_datasets()?;
+        // That was the last check to read the shards.
+        self.shards = ShardCache::default();
         self.named_files()?;
         // The catalog builders look provenance records up by name.
         let named = by_name(&provenance);
@@ -2037,6 +2042,7 @@ fn run(root: &Path, checks: impl FnOnce(&mut Validator) -> Result<()>) -> Report
         errors: Vec::new(),
         warnings: Vec::new(),
         context: String::new(),
+        shards: ShardCache::default(),
     };
     let outcome = checks(&mut validator);
     Report {

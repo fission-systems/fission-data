@@ -160,6 +160,13 @@ in ProvenanceDB. Verification of a record refuses a test attestation of these
 kinds without such a result, and a result that names no file with its digest
 does not count as one.
 
+The files a result names are those of its own dataset: the extracted rows, the
+captures and the license text. The shared catalogs (`catalog/matrix.toml`,
+`catalog/licenses.toml`, `toolchains/toolchains.toml`) are compared but not
+named, because a digest of a whole catalog would change the dataset whenever
+the entry of another library or toolchain changed. What a check compares is in
+the record, which the claim hash binds, and a rebuild runs the check again.
+
 | Records | Check | Passes if |
 |---|---|---|
 | function implementations | `function-self-identification` | looking up the function's bytes in a generation of all three builds, through the reader that consumers use, gives that implementation, and no lookup gives it, or gives its bytes, another name |

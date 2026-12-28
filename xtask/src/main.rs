@@ -18,7 +18,9 @@ use fission_data::kb::ledger::{
     build_ledger, check_committed_ledger, coverage_gate, load_release_descriptor, render_ledger,
     unsupported_cells, LEDGER_PATH,
 };
-use fission_data::kb::{capture, generation, layout_probe, scale, self_identification, zlib};
+use fission_data::kb::{
+    capture, generation, layout_probe, pack_capture, scale, self_identification, zlib,
+};
 use fission_data::measure;
 use fission_data::semantic_commands::{self, Citation, Line, ReviewRequest};
 use fission_data::sources::{self, fetch_sources};
@@ -53,6 +55,11 @@ enum Command {
     CaptureFixtures(CaptureFixturesArgs),
     /// Build the FKB dataset of one zlib optimization level.
     BuildZlib(BuildZlibArgs),
+    /// Build and run the language pack fixtures in their pinned toolchains and
+    /// record what the binaries state.
+    CapturePacks(CapturePacksArgs),
+    /// Build the C++, Rust and Go vertical-slice FKB packs from their captures.
+    BuildPacks,
     /// Assemble the zlib datasets into one generation.
     BuildGeneration(BuildGenerationArgs),
     /// Build a synthetic generation for the read-path benchmarks.
@@ -208,6 +215,19 @@ struct CaptureDetectionArgs {
     #[arg(long, value_name = "NAME")]
     case: Vec<String>,
     /// Compare with the committed fixtures without writing anything.
+    #[arg(long)]
+    check: bool,
+}
+
+#[derive(clap::Args)]
+struct CapturePacksArgs {
+    /// Repository root [default: the repository this tool was built from].
+    #[arg(long, value_name = "DIR")]
+    root: Option<PathBuf>,
+    /// Language of a pack; may be repeated [default: every pack].
+    #[arg(long = "language", value_name = "LANGUAGE")]
+    languages: Vec<String>,
+    /// Compare with the committed captures without writing anything.
     #[arg(long)]
     check: bool,
 }
@@ -634,6 +654,28 @@ fn run_capture_fixtures(args: CaptureFixturesArgs) -> Result<bool> {
     Ok(unchanged)
 }
 
+fn run_capture_packs(args: CapturePacksArgs) -> Result<()> {
+    let request = pack_capture::Request {
+        languages: args.languages,
+        check: args.check,
+    };
+    pack_capture::run(&repository(args.root), &request, &mut |line| {
+        println!("{line}");
+    })
+}
+
+fn run_build_packs() -> Result<()> {
+    let root = repository(None);
+    let manifests = fission_data::kb::packs::build_all(&root)?;
+    for (spec, manifest) in fission_data::kb::packs::PACKS.iter().zip(&manifests) {
+        println!(
+            "{}",
+            zlib::summary(manifest, &root.join(spec.relative_dir()))?
+        );
+    }
+    Ok(())
+}
+
 fn run_build_zlib(args: BuildZlibArgs) -> Result<()> {
     let root = repository(args.root);
     let out_root = args
@@ -1029,6 +1071,8 @@ fn main() -> ExitCode {
         Command::Semantics(args) => exit_status(run_semantics(args)),
         Command::CaptureFixtures(args) => exit_status(run_capture_fixtures(args)),
         Command::BuildZlib(args) => exit(run_build_zlib(args)),
+        Command::CapturePacks(args) => exit(run_capture_packs(args)),
+        Command::BuildPacks => exit(run_build_packs()),
         Command::BuildGeneration(args) => exit(run_build_generation(args)),
         Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),
         Command::NamesEval(args) => exit(run_names_eval(args)),

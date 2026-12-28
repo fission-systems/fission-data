@@ -7,7 +7,7 @@
 //! and sizes, and canonical member types.
 
 mod dataset;
-mod dies;
+pub(crate) mod dies;
 mod render;
 
 pub use dataset::{build, extract_object, merge_records, ObjectStats};

@@ -47,3 +47,11 @@ name = "fkb-detection-builder"
 kind = "tool"
 roles = ["test"]
 scope = { languages = ["c", "cpp", "go", "rust"] }
+
+# Deterministic vertical-slice pack builder (`cargo xtask build-packs`).
+[[authorities]]
+id = "fkb-packs-builder"
+name = "fkb-packs-builder"
+kind = "tool"
+roles = ["test"]
+scope = { languages = ["cpp", "go", "rust"] }

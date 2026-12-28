@@ -1,0 +1,261 @@
+{
+  "binary_sha256": "a4f0ac4428656af3e306414fd4a982a3a277e9f4cbe8100205141248310d0329",
+  "command": [
+    "rustc",
+    "--edition",
+    "2021",
+    "-C",
+    "opt-level=2",
+    "-C",
+    "debuginfo=2",
+    "-C",
+    "symbol-mangling-version=v0",
+    "--remap-path-prefix",
+    "/work=.",
+    "-o",
+    "fixture",
+    "fixture.rs"
+  ],
+  "fixture": "fixtures/packs/rust/fixture.rs",
+  "fixture_sha256": "3a77430e144338ecaf10fc42bdb35a0c24f016c9aa4a55ee3b1613a47d4dea9e",
+  "functions": [
+    {
+      "address": 85936,
+      "generic_arguments": [
+        "i32"
+      ],
+      "linkage_name": "_RINvCs4vS8VzmXGGb_7fixture16fkb_rust_largestlEB2_",
+      "name": "fkb_rust_largest<i32>"
+    },
+    {
+      "address": 85952,
+      "generic_arguments": [
+        "u64"
+      ],
+      "linkage_name": "_RINvCs4vS8VzmXGGb_7fixture16fkb_rust_largestyEB2_",
+      "name": "fkb_rust_largest<u64>"
+    },
+    {
+      "address": 86016,
+      "generic_arguments": [],
+      "linkage_name": "_RNvCs4vS8VzmXGGb_7fixture19fkb_rust_shape_area",
+      "name": "fkb_rust_shape_area"
+    },
+    {
+      "address": 86032,
+      "generic_arguments": [],
+      "linkage_name": "_RNvCs4vS8VzmXGGb_7fixture4main",
+      "name": "main"
+    },
+    {
+      "address": 86864,
+      "generic_arguments": [],
+      "linkage_name": "_RNvXCs4vS8VzmXGGb_7fixtureNtB2_4RectNtB2_5Shape4area",
+      "name": "area"
+    },
+    {
+      "address": 86880,
+      "generic_arguments": [],
+      "linkage_name": "fkb_rust_make_point",
+      "name": "fkb_rust_make_point"
+    },
+    {
+      "address": 86900,
+      "generic_arguments": [],
+      "linkage_name": "fkb_rust_sum",
+      "name": "fkb_rust_sum"
+    }
+  ],
+  "image": "docker.io/library/gcc@sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b",
+  "language": "rust",
+  "layouts": [
+    {
+      "align": 8,
+      "fields": [
+        {
+          "name": "tag",
+          "offset": 16
+        },
+        {
+          "name": "x",
+          "offset": 0
+        },
+        {
+          "name": "y",
+          "offset": 8
+        }
+      ],
+      "name": "Point",
+      "size": 24,
+      "source": "dwarf"
+    },
+    {
+      "align": 8,
+      "fields": [
+        {
+          "name": "h",
+          "offset": 32
+        },
+        {
+          "name": "origin",
+          "offset": 0
+        },
+        {
+          "name": "w",
+          "offset": 24
+        }
+      ],
+      "name": "Rect",
+      "size": 40,
+      "source": "dwarf"
+    },
+    {
+      "align": 4,
+      "fields": [
+        {
+          "name": "value",
+          "offset": 0
+        }
+      ],
+      "name": "BoxedVal<i32>",
+      "size": 4,
+      "source": "dwarf"
+    },
+    {
+      "align": 8,
+      "fields": [],
+      "name": "MaybeNonZero",
+      "size": 8,
+      "source": "dwarf"
+    }
+  ],
+  "observation": {
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": "area=30 sum=3 box=16 active=1 niche=true largest=8 9\nlayout Point 24 8 x@0 y@8 tag@16\nlayout Rect 40 8 origin@0 w@24 h@32\nlayout BoxedVal<i32> 4 4 value@0\nlayout MaybeNonZero 8 8\n"
+  },
+  "platform": "linux/amd64",
+  "replay": {
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": "area=30 sum=3 box=16 active=1 niche=true largest=8 9\nlayout Point 24 8 x@0 y@8 tag@16\nlayout Rect 40 8 origin@0 w@24 h@32\nlayout BoxedVal<i32> 4 4 value@0\nlayout MaybeNonZero 8 8\n"
+  },
+  "schema": "fission-kb/pack-capture/1",
+  "symbols": [
+    {
+      "demangled": "fixture::fkb_rust_largest::<i32>",
+      "elf": {
+        "address": 85936,
+        "binding": 0,
+        "kind": 2,
+        "section": ".text",
+        "size": 8
+      },
+      "name": "_RINvCs4vS8VzmXGGb_7fixture16fkb_rust_largestlEB2_",
+      "nm": {
+        "address": 85936,
+        "type": "t"
+      }
+    },
+    {
+      "demangled": "fixture::fkb_rust_largest::<u64>",
+      "elf": {
+        "address": 85952,
+        "binding": 0,
+        "kind": 2,
+        "section": ".text",
+        "size": 11
+      },
+      "name": "_RINvCs4vS8VzmXGGb_7fixture16fkb_rust_largestyEB2_",
+      "nm": {
+        "address": 85952,
+        "type": "t"
+      }
+    },
+    {
+      "demangled": "fixture::fkb_rust_shape_area",
+      "elf": {
+        "address": 86016,
+        "binding": 0,
+        "kind": 2,
+        "section": ".text",
+        "size": 5
+      },
+      "name": "_RNvCs4vS8VzmXGGb_7fixture19fkb_rust_shape_area",
+      "nm": {
+        "address": 86016,
+        "type": "t"
+      }
+    },
+    {
+      "demangled": "fixture::main",
+      "elf": {
+        "address": 86032,
+        "binding": 0,
+        "kind": 2,
+        "section": ".text",
+        "size": 830
+      },
+      "name": "_RNvCs4vS8VzmXGGb_7fixture4main",
+      "nm": {
+        "address": 86032,
+        "type": "t"
+      }
+    },
+    {
+      "demangled": "<fixture::Rect as fixture::Shape>::area",
+      "elf": {
+        "address": 86864,
+        "binding": 0,
+        "kind": 2,
+        "section": ".text",
+        "size": 10
+      },
+      "name": "_RNvXCs4vS8VzmXGGb_7fixtureNtB2_4RectNtB2_5Shape4area",
+      "nm": {
+        "address": 86864,
+        "type": "t"
+      }
+    },
+    {
+      "demangled": "fkb_rust_make_point",
+      "elf": {
+        "address": 86880,
+        "binding": 1,
+        "kind": 2,
+        "section": ".text",
+        "size": 18
+      },
+      "name": "fkb_rust_make_point",
+      "nm": {
+        "address": 86880,
+        "type": "T"
+      }
+    },
+    {
+      "demangled": "fkb_rust_sum",
+      "elf": {
+        "address": 86900,
+        "binding": 1,
+        "kind": 2,
+        "section": ".text",
+        "size": 4
+      },
+      "name": "fkb_rust_sum",
+      "nm": {
+        "address": 86900,
+        "type": "T"
+      }
+    }
+  ],
+  "toolchain": {
+    "archives": [
+      "e8e8f0a79da23a7526aea34f2da59e96ea8f51e4ef5e5a3831f71f41e63a495e",
+      "27c6ff8ce7d6a968dc98c74e0c214a92a1e7b61d7c2b027189040bc649a4bdc1"
+    ],
+    "family": "rustc",
+    "id": "rustc-1.100.1",
+    "version": "1.100.1",
+    "version_line": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+  }
+}

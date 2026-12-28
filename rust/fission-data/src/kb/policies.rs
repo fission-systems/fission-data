@@ -161,6 +161,14 @@ fn string_field<'a>(value: &'a Value, key: &str) -> Result<Option<&'a str>> {
     }
 }
 
+/// Whether a function definition declares type parameters.
+fn is_generic(payload: &Value) -> Result<bool> {
+    Ok(matches!(
+        payload.entry("generic_params")?,
+        Some(Value::List(parameters)) if !parameters.is_empty()
+    ))
+}
+
 fn string_list(value: &Value, key: &str) -> Result<Vec<String>> {
     match value.entry(key)? {
         None | Some(Value::None) => Ok(Vec::new()),
@@ -1393,7 +1401,13 @@ pub fn validate_symbol_association(records: &[Value]) -> Result<usize> {
                     checked += 1;
                     if let Some(definition) = definitions.get(definition_ref.as_str()) {
                         let definition_payload = subscript(definition, "payload")?;
-                        if string_field(definition_payload, "symbol_ref")? != Some(*id) {
+                        // A generic function has no symbol of its own: the
+                        // symbols of its instances all list it.
+                        let listed = match string_field(definition_payload, "symbol_ref")? {
+                            Some(own) => own == *id,
+                            None => is_generic(definition_payload)?,
+                        };
+                        if !listed {
                             return fail(format!(
                                 "symbol {id} lists definition {definition_ref}, which points \
                                  to another symbol"

@@ -95,6 +95,7 @@ impl Repo {
             "fixtures/phase1",
             "datasets/fkb",
             "fixtures/detection",
+            "fixtures/packs",
             "rust/fission-kb/data",
         ] {
             if source.join(directory).exists() {

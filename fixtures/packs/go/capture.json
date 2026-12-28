@@ -1,0 +1,216 @@
+{
+  "binary_sha256": "a45a0e0dbb29e4f13d3d9150f7f03fc3d5f3f540b0a0f974329ac9d8d2c123c1",
+  "command": [
+    "env",
+    "GOCACHE=/tmp/gocache",
+    "GOTOOLCHAIN=local",
+    "CGO_ENABLED=0",
+    "go",
+    "build",
+    "-trimpath",
+    "-o",
+    "fixture",
+    "fixture.go"
+  ],
+  "fixture": "fixtures/packs/go/fixture.go",
+  "fixture_sha256": "b68c285430b39c3300fad144a40f8147ede4a8179f632db72b01a8e894d537a2",
+  "functions": [
+    {
+      "address": 4824704,
+      "generic_arguments": [],
+      "linkage_name": "main.Point.Area",
+      "name": "main.Point.Area"
+    },
+    {
+      "address": 4824736,
+      "generic_arguments": [],
+      "linkage_name": "main.(*Point).Move",
+      "name": "main.(*Point).Move"
+    },
+    {
+      "address": 4824768,
+      "generic_arguments": [],
+      "linkage_name": "main.sum",
+      "name": "main.sum"
+    },
+    {
+      "address": 4824800,
+      "generic_arguments": [],
+      "linkage_name": "main.makePoint",
+      "name": "main.makePoint"
+    },
+    {
+      "address": 4824832,
+      "generic_arguments": [],
+      "linkage_name": "main.main",
+      "name": "main.main"
+    },
+    {
+      "address": 4826080,
+      "generic_arguments": [],
+      "linkage_name": "main.(*Point).Area",
+      "name": "main.(*Point).Area"
+    }
+  ],
+  "image": "docker.io/library/gcc@sha256:8a3332cd18b3eb6f4e36f092e99b9e6f2f4b9cae7571a6538c7c6c4958d8c10b",
+  "language": "go",
+  "layouts": [
+    {
+      "align": 8,
+      "fields": [
+        {
+          "name": "X",
+          "offset": 0
+        },
+        {
+          "name": "Y",
+          "offset": 8
+        },
+        {
+          "name": "Name",
+          "offset": 16
+        }
+      ],
+      "name": "main.Point",
+      "size": 32,
+      "source": "go-runtime-type"
+    },
+    {
+      "align": 8,
+      "fields": [
+        {
+          "name": "P",
+          "offset": 0
+        },
+        {
+          "name": "Items",
+          "offset": 32
+        },
+        {
+          "name": "Index",
+          "offset": 56
+        },
+        {
+          "name": "S",
+          "offset": 64
+        }
+      ],
+      "name": "main.Pair",
+      "size": 80,
+      "source": "go-runtime-type"
+    }
+  ],
+  "observation": {
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": "16 16 1\n{4 4 point} {{4 4 point} [16] map[point:1] {4 4 point}}\nlayout main.Point 32 8 X@0 Y@8 Name@16\nlayout main.Pair 80 8 P@0 Items@32 Index@56 S@64\n"
+  },
+  "platform": "linux/amd64",
+  "replay": {
+    "exit_code": 0,
+    "stderr": "",
+    "stdout": "16 16 1\n{4 4 point} {{4 4 point} [16] map[point:1] {4 4 point}}\nlayout main.Point 32 8 X@0 Y@8 Name@16\nlayout main.Pair 80 8 P@0 Items@32 Index@56 S@64\n"
+  },
+  "schema": "fission-kb/pack-capture/1",
+  "symbols": [
+    {
+      "demangled": "main.(*Point).Area",
+      "elf": {
+        "address": 4826080,
+        "binding": 1,
+        "kind": 2,
+        "section": ".text",
+        "size": 98
+      },
+      "name": "main.(*Point).Area",
+      "nm": {
+        "address": 4826080,
+        "type": "T"
+      }
+    },
+    {
+      "demangled": "main.(*Point).Move",
+      "elf": {
+        "address": 4824736,
+        "binding": 1,
+        "kind": 2,
+        "section": ".text",
+        "size": 4
+      },
+      "name": "main.(*Point).Move",
+      "nm": {
+        "address": 4824736,
+        "type": "T"
+      }
+    },
+    {
+      "demangled": "main.Point.Area",
+      "elf": {
+        "address": 4824704,
+        "binding": 1,
+        "kind": 2,
+        "section": ".text",
+        "size": 10
+      },
+      "name": "main.Point.Area",
+      "nm": {
+        "address": 4824704,
+        "type": "T"
+      }
+    },
+    {
+      "demangled": "main.main",
+      "elf": {
+        "address": 4824832,
+        "binding": 1,
+        "kind": 2,
+        "section": ".text",
+        "size": 1111
+      },
+      "name": "main.main",
+      "nm": {
+        "address": 4824832,
+        "type": "T"
+      }
+    },
+    {
+      "demangled": "main.makePoint",
+      "elf": {
+        "address": 4824800,
+        "binding": 1,
+        "kind": 2,
+        "section": ".text",
+        "size": 13
+      },
+      "name": "main.makePoint",
+      "nm": {
+        "address": 4824800,
+        "type": "T"
+      }
+    },
+    {
+      "demangled": "main.sum",
+      "elf": {
+        "address": 4824768,
+        "binding": 1,
+        "kind": 2,
+        "section": ".text",
+        "size": 4
+      },
+      "name": "main.sum",
+      "nm": {
+        "address": 4824768,
+        "type": "T"
+      }
+    }
+  ],
+  "toolchain": {
+    "archives": [
+      "a21ae5633a269bcd7e90cf767e48225633795e99d831742cbf3397064fee7712"
+    ],
+    "family": "go",
+    "id": "go-1.25.14",
+    "version": "1.25.14",
+    "version_line": "go version go1.25.14 linux/amd64"
+  }
+}

@@ -34,6 +34,7 @@ cargo xtask semantics build
 cargo xtask generate-catalog
 git diff --exit-code
 cargo xtask capture-fixtures --inputs upstream/inputs --check
+cargo xtask capture-packs --check
 cargo xtask validate --release --inputs upstream/inputs
 ```
 
@@ -79,6 +80,28 @@ reproducibility workflow runs that. A runtime capture holds the measured exit
 status, standard output, standard error, executable digest and environment of
 the run. What each check requires is in
 [`PHASE1_ZLIB.md`](PHASE1_ZLIB.md#executed-checks).
+
+## Language pack captures
+
+The C++, Rust and Go vertical-slice packs have two steps. `cargo xtask
+capture-packs` builds each program under `fixtures/packs/` in its pinned
+toolchain with no network (`gcc-13.3.0`; the `rustc-1.100.1` and `go-1.25.14`
+archives in the image of `gcc-14.4.0`), runs it twice and writes
+`fixtures/packs/<language>/capture.json`: the symbols as `nm` and the ELF reader
+of this repository give them, the functions that the debug information names at
+those addresses, and the layouts of the types the program printed, as the debug
+information (C++, Rust) or the Go runtime type metadata states them. With
+`--check` it writes nothing and fails if a capture differs; the reproducibility
+workflow runs that. `cargo xtask build-packs` turns the captures into records and
+FPK2 tables under `datasets/fkb/packs/`. The second step is byte-identical
+without Docker and is checked by `cargo xtask validate`.
+
+A record is attested only where two things obtained separately agree on it: the
+two symbol readers; the symbol table and the debug information; the demangler
+and the debug information, for type arguments; the type metadata and the running
+program, for layouts; and the two runs. The packs hold no semantic facts and no
+pattern rules. They are committed and validated but are not part of the release
+generation, so the coverage ledger does not count them.
 
 ## CompilerDB
 

@@ -79,6 +79,51 @@ fn symbol_association() -> Vec<Value> {
     ]
 }
 
+/// A function with two instances, each with its own symbol. `generic_params`
+/// is the definition's; the definition names no symbol of its own.
+fn two_instances(generic_params: &str) -> Vec<Value> {
+    let definition = "fndef:test:G";
+    let mut records = vec![record(
+        "function",
+        "definition",
+        definition,
+        value(&format!(
+            r#"{{"generic_params": {generic_params},
+                "instance_refs": ["fninst:test:A", "fninst:test:B"]}}"#
+        )),
+    )];
+    for name in ["A", "B"] {
+        let instance = format!("fninst:test:{name}");
+        let symbol = format!("symbol:test:{name}");
+        records.push(record(
+            "function",
+            "instance",
+            &instance,
+            value(&format!(
+                r#"{{"definition_ref": "{definition}", "symbol_ref": "{symbol}",
+                    "instance_ref": "{instance}"}}"#
+            )),
+        ));
+        records.push(record(
+            "symbol",
+            "symbol",
+            &symbol,
+            value(&format!(
+                r#"{{"definition_refs": ["{definition}"], "instance_refs": ["{instance}"]}}"#
+            )),
+        ));
+    }
+    records
+}
+
+#[test]
+fn the_symbols_of_a_generic_functions_instances_may_all_list_it() {
+    validate_symbol_association(&two_instances(r#"[{"kind": "type", "index": 0}]"#)).unwrap();
+    // A function without type parameters has one symbol, which it names.
+    let error = validate_symbol_association(&two_instances("[]")).unwrap_err();
+    assert!(error.to_string().contains("points to another symbol"));
+}
+
 #[test]
 fn a_generation_cycle_fails_and_a_clean_generation_passes() {
     let build = "build:test:B";

@@ -1,6 +1,6 @@
 # FPK kind registry for FKB v2 (Phase 0). The Fission-wide kind namespace audit
 # is recorded in docs/FPK_KINDS.md: kinds 23..29 are unused outside FKB and
-# reserved for it. Their status is still "proposed".
+# allocated to it.
 schema_version = 1
 registry_version = "1.0.0"
 
@@ -121,7 +121,7 @@ cardinality = "one_or_many"
 [[kind]]
 id = 23
 domain = "symbol"
-status = "proposed"
+status = "allocated"
 allowed_formats = ["fpk2"]
 indexes = ["primary", "mangled", "definition", "instance", "scope"]
 
@@ -158,7 +158,7 @@ cardinality = "zero_or_one"
 [[kind]]
 id = 24
 domain = "library"
-status = "proposed"
+status = "allocated"
 allowed_formats = ["fpk2"]
 indexes = ["primary", "name_version", "component"]
 
@@ -183,7 +183,7 @@ cardinality = "zero_or_many"
 [[kind]]
 id = 25
 domain = "compiler"
-status = "proposed"
+status = "allocated"
 allowed_formats = ["fpk2"]
 indexes = ["primary", "compiler", "build", "library"]
 
@@ -214,7 +214,7 @@ cardinality = "zero_or_one"
 [[kind]]
 id = 26
 domain = "provenance"
-status = "proposed"
+status = "allocated"
 allowed_formats = ["fpk2"]
 indexes = ["evidence", "attestation", "claim_target"]
 
@@ -239,7 +239,7 @@ cardinality = "zero_or_one"
 [[kind]]
 id = 27
 domain = "runtime"
-status = "proposed"
+status = "allocated"
 allowed_formats = ["fpk2"]
 indexes = ["primary", "scenario", "build", "contract"]
 
@@ -270,7 +270,7 @@ cardinality = "zero_or_one"
 [[kind]]
 id = 28
 domain = "pattern"
-status = "proposed"
+status = "allocated"
 allowed_formats = ["fpk2"]
 indexes = ["primary", "kind", "target"]
 
@@ -295,7 +295,7 @@ cardinality = "zero_or_many"
 [[kind]]
 id = 29
 domain = "compatibility"
-status = "proposed"
+status = "allocated"
 allowed_formats = ["fpk2"]
 indexes = ["legacy_id"]
 

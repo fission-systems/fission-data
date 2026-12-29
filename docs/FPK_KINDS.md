@@ -75,7 +75,9 @@ This repository shipped 57 tables of each until `19d5cb6`.
 
 **Result.** Apart from FKB, which it reads through `fission-kb`, Fission has no
 reader, writer or committed table of kinds 22–29. Kinds 23–29 are free and
-reserved for FKB.
+reserved for FKB, and the registry marks them `allocated`. The audit was repeated
+on 2026-12-29 at Fission `c8251c17c` with the same result: constants 1, 2, 20
+and 21, and committed tables of kinds 1, 2, 20, 21 and 25 (FKB test fixtures).
 
 To repeat the audit, run in each repository:
 
@@ -89,7 +91,4 @@ at offset 4 in FPK1 and at offset 8 in FPK2.
 
 ## Not done yet
 
-- The registry still marks kinds 23–29 `proposed`, and
-  `rust/fission-data/tests/kb/contracts.rs` asserts that value for kind 29. The
-  test changes together with the registry.
 - Fission has no list of its own kind numbers and no check against this one.

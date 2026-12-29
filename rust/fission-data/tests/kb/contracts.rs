@@ -167,7 +167,11 @@ fn the_registry_matches_the_design() {
         }
     }
     assert!(*member(&kinds[0], &["allowed_formats"]) == value(r#"["fpk1", "fpk2"]"#));
-    assert_eq!(text(&kinds[9], &["status"]), "proposed");
+    // 20–22 are the kinds of the v1 databases; the audit in docs/FPK_KINDS.md
+    // found the others free and gave them to FKB.
+    let statuses: Vec<&str> = kinds.iter().map(|k| text(k, &["status"])).collect();
+    assert_eq!(statuses[..3], ["existing"; 3]);
+    assert_eq!(statuses[3..], ["allocated"; 7]);
     let indexes = member(&kinds[9], &["indexes"]);
     assert!(indexes.contains(&Value::str("legacy_id")).unwrap());
 }

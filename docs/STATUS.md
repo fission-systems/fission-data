@@ -34,7 +34,7 @@ milestones; nothing from FKB v2 is released before `fkb-1.0.0`.
 |---|---|---|---|---|
 | Phase 0 core contracts: envelope v2, canonical JSON, identity, trust, FPK2 format and kind registry | yes (`schemas/common/`, `schemas/fpk-kinds.toml`, `docs/FPK2_SPEC.md`) | yes | no | no |
 | Phase 0 remainder: distribution manifest and coverage ledger schemas | yes (`catalog/release.toml`, `catalog/coverage.toml`, `cargo xtask ledger`) | yes | no | no |
-| Fission FPK kind namespace audit ([`FPK_KINDS.md`](FPK_KINDS.md): kinds 23–29 reserved for FKB; the registry still says `proposed`) | yes | yes | n/a | n/a |
+| Fission FPK kind namespace audit ([`FPK_KINDS.md`](FPK_KINDS.md): kinds 23–29 allocated to FKB in the registry) | yes | yes | n/a | n/a |
 | Phase 1 zlib slices: nine domains plus compatibility table for `O0`/`O2`/`Os` | yes (`datasets/fkb/`, `docs/PHASE1_ZLIB.md`) | yes | no | no |
 | Compiler toolchain pins and held-out versions (`toolchains/`), checked by `cargo xtask validate` | yes (GCC, Clang, rustc, Go, mingw-w64; MSVC recorded as unpinnable) | no | no | no |
 | CompilerDB ABI and default-flag probes of pinned toolchains (`datasets/fkb/compilerdb/`, [`COMPILERDB.md`](COMPILERDB.md)) | yes (GCC 11.5.0 to 16.2.0 on x86_64 and aarch64, Clang 20.1.8 on x86_64; C only) | no | no | no |

@@ -89,6 +89,7 @@ fixtures/detection/                          fixture programs, cases and the fac
 fixtures/compilerdb/                         compiler probe programs and what they measured
 fixtures/                                    pinned Phase 0/1 fixture sources and captured raw evidence,
                                              and the programs of `cargo xtask names-eval`
+                                             and `names-eval-rust`
 rust/fission-kb/                             reference Rust reader, resolver and FPK3 image writer
 source/semantics/                            SemanticDB annotations and human review records
 catalog/functions.toml                       generated FunctionDB dataset inventory with hashes
@@ -103,6 +104,7 @@ schemas/                                     public JSON Schemas for catalogs an
 rust/fission-data/                           data tooling: validation, FKB v2 rules and builders
 xtask/                                       repository automation (`cargo xtask`)
 scripts/musl-names-build.sh                  builds what `cargo xtask names-eval` measures
+scripts/rust-std-names-build.sh              builds what `cargo xtask names-eval-rust` measures
 tests/golden/                                golden vectors that the Rust tests check
 docs/                                        architecture, data model, per-database docs, policy, reproducibility, roadmap
 benchmarks/                                  FunctionDB effectiveness and TypeDB accuracy evaluations
@@ -134,7 +136,9 @@ is rejected even when all its digests are consistent (see
 the release policy of the knowledge base datasets (see
 [`docs/DATA_POLICY.md`](docs/DATA_POLICY.md)). `cargo xtask names-eval` (needs
 Docker) measures what a names-only image of musl names in stripped static
-programs ([`docs/FKB_NAMES_ELF.md`](docs/FKB_NAMES_ELF.md)). `cargo xtask
+programs, and `cargo xtask names-eval-rust` what an image of the Rust standard
+library names in stripped Rust programs
+([`docs/FKB_NAMES_ELF.md`](docs/FKB_NAMES_ELF.md)). `cargo xtask
 names-eval-pe` measures what an image of the Microsoft runtime names in Windows
 programs, from your own image, programs and linker maps
 ([`docs/FKB_NAMES_PE.md`](docs/FKB_NAMES_PE.md)). `cargo xtask collect`

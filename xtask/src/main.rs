@@ -29,6 +29,7 @@ use fission_data::{catalog, compile, functiondb, matrix, typedb, validate, Optio
 
 mod names_eval;
 mod names_eval_pe;
+mod names_eval_rust;
 
 #[derive(Parser)]
 #[command(name = "xtask", bin_name = "cargo xtask", about)]
@@ -90,6 +91,9 @@ enum Command {
     /// Measure what a names-only image of musl names in stripped static
     /// programs (needs Docker).
     NamesEval(NamesEvalArgs),
+    /// Measure what a names-only image of the Rust standard library names in
+    /// stripped programs. Needs Docker (docs/FKB_NAMES_ELF.md).
+    NamesEvalRust(NamesEvalArgs),
     /// Fetch pinned library packages and build names-only images from them
     /// (docs/FKB_COLLECT.md).
     #[command(subcommand)]
@@ -734,6 +738,25 @@ fn run_names_eval(args: NamesEvalArgs) -> Result<()> {
     names_eval::run(&root, &options)
 }
 
+fn run_names_eval_rust(args: NamesEvalArgs) -> Result<()> {
+    let root = repository(args.root);
+    let work = args.work.map_or_else(
+        || root.join("target/names-eval-rust"),
+        |work| resolve(&work),
+    );
+    let architectures = if args.architectures.is_empty() {
+        names_eval::ARCHITECTURES.map(str::to_owned).to_vec()
+    } else {
+        args.architectures
+    };
+    let options = names_eval_rust::Options {
+        work,
+        architectures,
+        build: !args.no_build,
+    };
+    names_eval_rust::run(&root, &options)
+}
+
 /// The container of the toolchain that a build spec names.
 fn tools_for(spec: &fission_data::value::Value) -> Result<Docker> {
     Ok(Docker {
@@ -1076,6 +1099,7 @@ fn main() -> ExitCode {
         Command::BuildGeneration(args) => exit(run_build_generation(args)),
         Command::BuildScaleGeneration(args) => exit(run_build_scale_generation(args)),
         Command::NamesEval(args) => exit(run_names_eval(args)),
+        Command::NamesEvalRust(args) => exit(run_names_eval_rust(args)),
         Command::NamesEvalPe(args) => exit(run_names_eval_pe(args)),
         Command::Bench(args) => run_bench(&args),
         Command::CompileNative(args) => exit(run_compile_native(args)),

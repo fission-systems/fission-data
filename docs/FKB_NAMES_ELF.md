@@ -192,6 +192,59 @@ and counts:
 
 No image and no third-party binary is committed.
 
+## Rust standard library
+
+`cargo xtask names-eval-rust` needs Docker. For each architecture,
+`scripts/rust-std-names-build.sh` installs the pinned rustc 1.100.1 and its
+standard library (`toolchains/toolchains.toml`, checked by SHA-256) in the
+pinned GCC 14.4.0 container. It builds `fixtures/names-elf/program.rs` with
+`-C opt-level=3`, once as that is and once with `-C lto=fat -C codegen-units=1`,
+each with the linker that rustc uses by itself.
+
+The image is built from the 27 rlibs of the standard library. Function bounds
+come from the symbol table of the unstripped program. A name is right if the
+program has it at that address, both demangled without hashes and without the
+crate that instantiated a generic function. A function counts as one of the
+standard library if the libraries have a function of its demangled name. The
+run fails on any wrong name, **so it fails today**.
+
+### Results (2026-12-29)
+
+Precision is over every function that was given a name. Recall is over the
+functions of the standard library; "identifiable" are those with enough code.
+
+| Program | Precision | Recall | Recall of identifiable | Other functions |
+|---|---|---|---|---|
+| x86-64, release | 612/613 (99.8%) | 612/975 (62.8%) | 612/775 (79.0%) | 214 |
+| x86-64, fat LTO | 55/59 (93.2%) | 55/740 (7.4%) | 55/621 (8.9%) | 136 |
+| AArch64, release | 690/708 (97.5%) | 690/1088 (63.4%) | 690/836 (82.5%) | 215 |
+| AArch64, fat LTO | 135/147 (91.8%) | 135/834 (16.2%) | 135/660 (20.5%) | 133 |
+
+- **Wrong names of a release build are generic code.** A function that the
+  program instantiates can have the same bytes as one that the standard library
+  has under another name: `drop_glue` of two types, or
+  `<Box<dyn Error> as Display>::fmt` and `<Formatter as Write>::write_char`. The
+  self-identification test sees only the functions of the image, so it cannot
+  know of the other name. This is the one wrong name on x86-64 and all 18 on
+  AArch64.
+- **AArch64 outlined fragments.** `OUTLINED_FUNCTION_<n>` is what a compiler
+  calls code that it moved out of functions, and the numbers differ from object
+  to object. The image gives these as names, which it should not: five of the
+  wrong names of the AArch64 LTO build are of this kind.
+- **Fat LTO.** The compiler generates the code of the standard library again, so
+  most functions are other bytes than the image holds.
+- **Other toolchains.** Only programs of the toolchain that built the image were
+  measured.
+
+| Image | Functions | Identifiable | Usable | Bytes | Root SHA-256 |
+|---|---:|---:|---:|---:|---|
+| x86-64 | 3,842 | 3,072 | 2,108 | 6,668,288 | `6b34bbded8c4c282e93a9cdbe498c42173d5cd9bb4106c0005704ac7e8ab0ba3` |
+| AArch64 | 4,101 | 3,261 | 2,262 | 7,127,040 | `5e10036da154e60ad1ae483ee13af74418c5646531aa44510ee164aeecc800e2` |
+
+The builds are at fixed paths. A second AArch64 run from scratch wrote the same
+report, byte for byte. The hashes of the archives, the rlibs and the programs of
+a run are in its `report.json`.
+
 ## Limits
 
 - **Consumer.** Fission looks names up for x86-64 programs only, and for C
@@ -217,7 +270,6 @@ No image and no third-party binary is committed.
   AArch64 erratum workarounds of a linker change bytes outside the mask, so
   such a function is not found. Compact relocations (`SHT_CREL`) are not read.
 - **Tried only for reading.** `libstdc++.a` and glibc's `libc.a` of the GCC
-  image and the `core`, `alloc` and `std` rlibs of Rust 1.100.1, each for
-  x86-64 and AArch64, read without skips; an rlib built with
-  `-C linker-plugin-lto` is reported as `llvm_bitcode`. No program was
-  measured against them, and LLVM libc and libc++ were not tried.
+  image, each for x86-64 and AArch64, read without skips. No program was
+  measured against them, and LLVM libc and libc++ were not tried. An rlib built
+  with `-C linker-plugin-lto` is reported as `llvm_bitcode`.

@@ -23,7 +23,7 @@ use object::{Object, ObjectSection, ObjectSymbol, SectionKind, SymbolKind};
 use serde_json::{json, Value};
 
 /// The architectures measured, each with its container platform.
-const PLATFORMS: [(&str, &str, Machine); 2] = [
+pub(crate) const PLATFORMS: [(&str, &str, Machine); 2] = [
     ("x86_64", "linux/amd64", Machine::X86_64),
     ("aarch64", "linux/arm64", Machine::Aarch64),
 ];
@@ -136,6 +136,19 @@ fn build_in_container(root: &Path, platform: &str, work: &Path) -> Result<()> {
         .get("toolchain")?
         .get("function_toolchain_image")?
         .as_str()?;
+    run_in_container(root, platform, image, work, "musl-names-build.sh", &[])
+}
+
+/// Runs a build script of `scripts/` in `image`. The script is given the
+/// directory of `fixtures/names-elf`, the work directory and then `arguments`.
+pub(crate) fn run_in_container(
+    root: &Path,
+    platform: &str,
+    image: &str,
+    work: &Path,
+    script: &str,
+    arguments: &[&str],
+) -> Result<()> {
     std::fs::create_dir_all(work).map_err(|error| Error::os(&error, work))?;
     let mut command = Command::new("docker");
     command.args(["run", "--rm", "--platform", platform, "-e", "HOME=/tmp"]);
@@ -160,7 +173,9 @@ fn build_in_container(root: &Path, platform: &str, work: &Path) -> Result<()> {
     }
     command
         .arg(image)
-        .args(["/scripts/musl-names-build.sh", "/fixtures", "/out"]);
+        .arg(format!("/scripts/{script}"))
+        .args(["/fixtures", "/out"])
+        .args(arguments);
     let exit = command
         .status()
         .map_err(|error| Error::value(format!("cannot run docker: {error}")))?;
@@ -172,19 +187,19 @@ fn build_in_container(root: &Path, platform: &str, work: &Path) -> Result<()> {
     Ok(())
 }
 
-fn read(path: &Path) -> Result<Vec<u8>> {
+pub(crate) fn read(path: &Path) -> Result<Vec<u8>> {
     std::fs::read(path).map_err(|error| Error::os(&error, path))
 }
 
-fn read_text(path: &Path) -> Result<String> {
+pub(crate) fn read_text(path: &Path) -> Result<String> {
     std::fs::read_to_string(path).map_err(|error| Error::os(&error, path))
 }
 
-fn knowledge(error: fission_kb::Error) -> Error {
+pub(crate) fn knowledge(error: fission_kb::Error) -> Error {
     Error::value(error.to_string())
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
@@ -267,9 +282,9 @@ fn evaluate(architecture: &str, machine: Machine, work: &Path) -> Result<Value> 
 }
 
 /// The executable sections of a program: address and bytes.
-type Code = Vec<(u64, Vec<u8>)>;
+pub(crate) type Code = Vec<(u64, Vec<u8>)>;
 
-fn read_program(data: &[u8]) -> Result<(Vec<Symbol>, Code)> {
+pub(crate) fn read_program(data: &[u8]) -> Result<(Vec<Symbol>, Code)> {
     let invalid = |error: object::Error| Error::value(format!("cannot read the program: {error}"));
     let file = object::File::parse(data).map_err(invalid)?;
     let mut code = Code::new();
@@ -303,7 +318,7 @@ fn read_program(data: &[u8]) -> Result<(Vec<Symbol>, Code)> {
     Ok((symbols, code))
 }
 
-fn bytes_at(code: &Code, address: u64, size: u64) -> Option<&[u8]> {
+pub(crate) fn bytes_at(code: &Code, address: u64, size: u64) -> Option<&[u8]> {
     code.iter().find_map(|(start, data)| {
         let from = usize::try_from(address.checked_sub(*start)?).ok()?;
         data.get(from..from.checked_add(usize::try_from(size).ok()?)?)
@@ -312,22 +327,22 @@ fn bytes_at(code: &Code, address: u64, size: u64) -> Option<&[u8]> {
 
 /// How the functions of one group came out.
 #[derive(Default)]
-struct Tally {
-    functions: u64,
-    correct: u64,
-    wrong: u64,
-    ambiguous: u64,
-    blocked: u64,
-    unmatched: u64,
+pub(crate) struct Tally {
+    pub(crate) functions: u64,
+    pub(crate) correct: u64,
+    pub(crate) wrong: u64,
+    pub(crate) ambiguous: u64,
+    pub(crate) blocked: u64,
+    pub(crate) unmatched: u64,
     /// Library functions that the library reader does not take.
-    absent: u64,
+    pub(crate) absent: u64,
     /// Library functions with enough code to identify.
-    identifiable: u64,
-    identifiable_correct: u64,
+    pub(crate) identifiable: u64,
+    pub(crate) identifiable_correct: u64,
 }
 
 impl Tally {
-    fn add(&mut self, outcome: Outcome) {
+    pub(crate) fn add(&mut self, outcome: Outcome) {
         self.functions += 1;
         *match outcome {
             Outcome::Correct => &mut self.correct,
@@ -338,7 +353,7 @@ impl Tally {
         } += 1;
     }
 
-    fn json(&self) -> Value {
+    pub(crate) fn json(&self) -> Value {
         json!({
             "functions": self.functions,
             "correct": self.correct,
@@ -455,12 +470,12 @@ fn measure(
 
 /// An input section, as the linker map places it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct InputSection {
-    name: String,
-    address: u64,
-    size: u64,
+pub(crate) struct InputSection {
+    pub(crate) name: String,
+    pub(crate) address: u64,
+    pub(crate) size: u64,
     /// `path` or `path(member)`.
-    file: String,
+    pub(crate) file: String,
 }
 
 fn hexadecimal(word: &str) -> Option<u64> {
@@ -517,7 +532,7 @@ fn member<'a>(file: &'a str, archive: &str) -> Option<&'a str> {
 
 /// A symbol in an executable section of the unstripped program.
 #[derive(Debug, Clone)]
-struct Symbol {
+pub(crate) struct Symbol {
     name: String,
     address: u64,
     size: u64,
@@ -527,17 +542,17 @@ struct Symbol {
 
 /// What a function of the program really is.
 #[derive(Debug, PartialEq, Eq)]
-struct Function {
-    address: u64,
-    size: u64,
+pub(crate) struct Function {
+    pub(crate) address: u64,
+    pub(crate) size: u64,
     /// Every name the program has for this address.
-    names: BTreeSet<String>,
+    pub(crate) names: BTreeSet<String>,
     section: InputSection,
 }
 
 /// The functions of the program. `length(address, end)` gives the size of one
 /// that no symbol sizes, where `end` is the furthest it can reach.
-fn functions(
+pub(crate) fn functions(
     symbols: &[Symbol],
     sections: &[InputSection],
     length: impl Fn(u64, u64) -> u64,
@@ -623,13 +638,13 @@ fn mask(size: usize, relocations: &[Relocation]) -> Vec<bool> {
 }
 
 /// How many bytes of the mask's windows lie in a function of `size` bytes.
-fn masked(size: usize, relocations: &[Relocation]) -> usize {
+pub(crate) fn masked(size: usize, relocations: &[Relocation]) -> usize {
     mask(size, relocations).iter().filter(|byte| **byte).count()
 }
 
 /// Offsets where the linked bytes differ from the library's outside its mask.
 /// Every byte that only one of the two has is a difference.
-fn differences(linked: &[u8], code: &[u8], relocations: &[Relocation]) -> Vec<usize> {
+pub(crate) fn differences(linked: &[u8], code: &[u8], relocations: &[Relocation]) -> Vec<usize> {
     let length = linked.len().max(code.len());
     let mask = mask(length, relocations);
     (0..length)

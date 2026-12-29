@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -1563,4 +1563,78 @@ fn anything_but_one_whole_frame_is_refused() {
             "{message}: {error}"
         );
     }
+}
+
+// ---- Rehearsal of a release -------------------------------------------------
+
+/// `archive` as the release `version`: the same members under another name.
+fn renamed(archive: &[u8], version: &str) -> Vec<u8> {
+    let tar = zstd::decode_all(archive).unwrap();
+    let mut entries = Vec::new();
+    for entry in tar::Archive::new(tar.as_slice()).entries().unwrap() {
+        let mut entry = entry.unwrap();
+        let path = entry.path().unwrap().to_str().unwrap().to_owned();
+        let mut data = Vec::new();
+        entry.read_to_end(&mut data).unwrap();
+        if path == MANIFEST {
+            let mut manifest: Value = serde_json::from_slice(&data).unwrap();
+            manifest["version"] = json!(version);
+            manifest["tag"] = json!(format!("fkb-{version}"));
+            data = serde_json::to_vec(&manifest).unwrap();
+        }
+        entries.push(file(&path, &data));
+    }
+    compress(&tar_of(&entries))
+}
+
+/// Install `archive`, install it again as the next patch release, and move
+/// between the two. `image_root` is what the build read from its image.
+fn rehearse(archive: &[u8], image_root: Option<&str>) {
+    let sandbox = Sandbox::new();
+    let (path, sha256) = sandbox.download("built.tar.zst", archive);
+    let built = InstallRequest {
+        image_root_sha256: image_root,
+        ..request(&path, &sha256)
+    };
+    let report = sandbox.store.install(&built).unwrap();
+    assert_eq!(report.outcome, Outcome::Installed);
+    let first = report.release.version;
+    assert_eq!(sandbox.active(), first);
+
+    let (series, patch) = first.rsplit_once('.').unwrap();
+    let second = format!("{series}.{}", patch.parse::<u64>().unwrap() + 1);
+    let report = sandbox.install_archive(&renamed(archive, &second)).unwrap();
+    assert_eq!(report.outcome, Outcome::Installed);
+    assert_eq!(sandbox.active(), second);
+    assert_eq!(sandbox.previous().as_ref(), Some(&first));
+
+    assert_eq!(sandbox.store.rollback(TARGET).unwrap().version, first);
+    assert_eq!(sandbox.active(), first);
+    let activated = sandbox.store.activate(TARGET, &second).unwrap();
+    assert_eq!(activated.version, second);
+    assert_eq!(sandbox.active(), second);
+    assert_eq!(sandbox.store.rollback(TARGET).unwrap().version, first);
+    assert_eq!(sandbox.active(), first);
+}
+
+#[test]
+fn the_rehearsal_passes_a_release_made_here() {
+    let fixture = Fixture::new("1.0.0");
+    let root = fixture.manifest["image"]["root_sha256"].as_str().unwrap();
+    rehearse(&fixture.archive(), Some(root));
+}
+
+#[test]
+#[should_panic(expected = "PinMismatch")]
+fn the_rehearsal_refuses_another_image_than_the_build_read() {
+    rehearse(&Fixture::new("1.0.0").archive(), Some(&"0".repeat(64)));
+}
+
+/// What `fkb-release.yml` runs on the archive that it has just built.
+#[test]
+#[ignore = "needs a built release archive in FKB_RELEASE_ARCHIVE"]
+fn a_built_release_installs_activates_and_rolls_back() {
+    let path = std::env::var_os("FKB_RELEASE_ARCHIVE").expect("FKB_RELEASE_ARCHIVE is not set");
+    let root = std::env::var("FKB_RELEASE_ROOT").ok();
+    rehearse(&fs::read(path).unwrap(), root.as_deref());
 }

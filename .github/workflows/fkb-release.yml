@@ -183,6 +183,8 @@ jobs:
     needs: [reproduce, gate]
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      root_sha256: ${{ steps.fpk3.outputs.root_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install pinned Rust toolchain
@@ -377,6 +379,19 @@ jobs:
       - name: Run installer contract tests
         shell: bash
         run: cargo test --locked -p fission-kb --features install,writer --test install --test install_memory --test release_manifest
+      - name: Install, activate and roll back the built archive
+        shell: bash
+        env:
+          FKB_RELEASE_ROOT: ${{ needs.build-pack.outputs.root_sha256 }}
+        run: |
+          set -euo pipefail
+          FKB_RELEASE_ARCHIVE="$(ls "$RUNNER_TEMP"/release-assets/fission-fkb-*.tar.zst)"
+          export FKB_RELEASE_ARCHIVE
+          cargo test --locked -p fission-kb --features install,writer --test install -- \
+            --ignored --exact a_built_release_installs_activates_and_rolls_back \
+            | tee "$RUNNER_TEMP/rehearsal.log"
+          # A filter that matches no test passes too.
+          grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/rehearsal.log"
 
   publish:
     name: Publish GitHub Release

@@ -1126,6 +1126,59 @@ fn identical_code_under_two_names_is_not_usable() {
     assert_eq!(built.report.confusable, 2);
 }
 
+/// LLVM counts out the names of the code that it outlines anew in each object,
+/// so the name an image would give is not the one a program has there.
+#[test]
+fn a_name_that_the_outliner_counted_out_is_not_usable() {
+    let outlined = [
+        "OUTLINED_FUNCTION_0",
+        "OUTLINED_FUNCTION_2_13",
+        "OUTLINED_FUNCTION_3.content.4242",
+        "OUTLINED_FUNCTION_4.llvm.99",
+    ];
+    let named = [
+        "OUTLINED_FUNCTION_",
+        "OUTLINED_FUNCTION_table",
+        "OUTLINED_FUNCTION_1_2_3",
+        "MY_OUTLINED_FUNCTION_1",
+    ];
+    let mut object = Object::new(EM_AARCH64);
+    for (seed, name) in outlined.iter().chain(&named).enumerate() {
+        object.function(name, LOCAL, &a64(seed as u32, 8));
+    }
+    let built = built(&[object]);
+    let resolver = resolver(&built);
+
+    for (seed, name) in outlined.iter().chain(&named).enumerate() {
+        let found = identify(&resolver, linux_aarch64_target(), "c", &a64(seed as u32, 8));
+        let expected = if named.contains(name) {
+            BTreeSet::from([*name])
+        } else {
+            BTreeSet::new()
+        };
+        assert_eq!(found.len(), 1, "{name}");
+        assert_eq!(usable(&found), expected, "{name}");
+    }
+    assert_eq!(built.report.usable, 4);
+    assert_eq!(built.report.confusable, 4);
+}
+
+/// Code that a program has at a function's address can as well be an outlined
+/// fragment with the same bytes, so the fragment stays in the image.
+#[test]
+fn an_outlined_fragment_still_blocks_a_function_with_its_bytes() {
+    let mut object = Object::new(EM_AARCH64);
+    object.function("real", GLOBAL, &a64(1, 8));
+    object.function("OUTLINED_FUNCTION_0", LOCAL, &a64(1, 8));
+    let built = built(&[object]);
+
+    let found = identify(&resolver(&built), linux_aarch64_target(), "c", &a64(1, 8));
+
+    assert_eq!(found.len(), 2);
+    assert!(usable(&found).is_empty());
+    assert_eq!(built.report.confusable, 2);
+}
+
 #[test]
 fn refuses_inputs_of_different_targets() {
     let mut x86 = Object::new(EM_X86_64);

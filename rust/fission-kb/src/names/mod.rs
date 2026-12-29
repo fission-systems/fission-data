@@ -9,7 +9,8 @@
 //! `identified`, so it can reach `hint` at most (ADR 0003), and it gets there
 //! only by passing a self-identification test: the image is built, every
 //! function's own bytes are looked up in it, and a function is trusted only if
-//! no lookup can give it, or give its bytes, another name.
+//! no lookup can give it, or give its bytes, another name, and its name is not
+//! one that the compiler counted out for code of its own.
 
 pub mod coff;
 pub mod elf;
@@ -201,6 +202,21 @@ fn is_rust_legacy(name: &str) -> bool {
                     .strip_prefix('E')
                     .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('.'))
         })
+}
+
+/// Whether `name` is one that LLVM's machine outliner gives to code that it
+/// moved out of functions: `OUTLINED_FUNCTION_<n>` or
+/// `OUTLINED_FUNCTION_<round>_<n>`, with whatever follows a `.`. It counts the
+/// numbers anew in each object, so such a name names nothing.
+fn is_outlined(name: &str) -> bool {
+    let Some(rest) = name.strip_prefix("OUTLINED_FUNCTION_") else {
+        return false;
+    };
+    let numbers = rest.split_once('.').map_or(rest, |(numbers, _)| numbers);
+    let (round, number) = numbers.split_once('_').unwrap_or(("0", numbers));
+    [round, number]
+        .iter()
+        .all(|part| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// The target of x86-64 Windows programs.
@@ -928,6 +944,10 @@ fn self_identify<'a>(
             for one in &found {
                 trusted.remove(one.entity_id.as_str());
             }
+        }
+        // It stays in the image, where it blocks others that have its bytes.
+        if is_outlined(&item.function.name) {
+            trusted.remove(item.implementation_id.as_str());
         }
     }
     Ok(trusted)

@@ -126,9 +126,9 @@ per-area status is in [`STATUS.md`](STATUS.md).
 - [ ] Phase 3 — Rust Knowledge Pack
 - [ ] Phase 4 — Go Knowledge Pack
 - [ ] Phase 5 — packaging, consumer contract and migration hardening
-      (started: the FPK3 runtime image in `fission-kb` and, in Fission, the
-      `fission-knowledge` consumer with root pinning; there is no packaging or
-      release pipeline yet)
+      (started: the FPK3 runtime image and the installer in `fission-kb`, the
+      `fkb-release.yml` pipeline, which has been rehearsed and has never published,
+      and, in Fission, the `fission-knowledge` consumer with root pinning)
 - [ ] Phase 6 — 1.0.0 acceptance and the `fkb-1.0.0` release
 
 FKB ships once, as `fkb-1.0.0`; no intermediate FKB release is published.
@@ -148,7 +148,11 @@ Release blockers (section 13 of the design):
       part exists; reading images and pinning their root does
 - [ ] Release rehearsal: build the release archives in CI without tagging
       and run Fission's install, activation and rollback against them, so the
-      first public release is not the first run of the pipeline
+      first public release is not the first run of the pipeline.
+      `fkb-release.yml` builds the archives and, on Linux, macOS and Windows,
+      installs, activates and rolls back the built one with `fission-kb`'s
+      installer. Open: a CI run of that last step, and the same through Fission's
+      commands, which do not exist yet
 
 ### Toolchain track
 

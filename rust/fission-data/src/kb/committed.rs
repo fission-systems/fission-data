@@ -7,6 +7,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::rc::Rc;
 
 use fission_kb::generation::{ShardReader, VerifiedGeneration};
 
@@ -14,7 +15,7 @@ use crate::compilerdb::dataset;
 use crate::detection::dataset as detection;
 use crate::error::{Error, Result};
 use crate::kb::common::{invalid, subscript, text_at};
-use crate::kb::generation::{generation_files, Shard, ValidatedShard, Validators};
+use crate::kb::generation::{generation_files, Shard, ShardCache, ValidatedShard, Validators};
 use crate::kb::packs;
 use crate::kb::provenance::{verify_attestations, Verification};
 use crate::kb::zlib;
@@ -132,6 +133,7 @@ pub(crate) fn inventory(root: &Path) -> Result<(usize, usize)> {
 struct Checker<'a> {
     root: &'a Path,
     validators: Validators,
+    cache: &'a mut ShardCache,
     record_schema: Value,
     errors: Vec<String>,
 }
@@ -143,9 +145,9 @@ impl Checker<'_> {
 
     /// The rules of the shard loader and of the reader, and those that only a
     /// whole dataset shows.
-    fn dataset(&mut self, directory: &str) -> Result<ValidatedShard> {
+    fn dataset(&mut self, directory: &str) -> Result<Rc<ValidatedShard>> {
         let path = self.root.join(directory);
-        let validated = self.validators.load_shard(&path)?;
+        let validated = self.cache.load(&self.validators, &path)?;
         ShardReader::load(&path)
             .map_err(|error| invalid(format!("the reader rejects it: {error}")))?;
         for error in self.table_errors(validated.shard())? {
@@ -254,7 +256,7 @@ impl Checker<'_> {
     /// What the builders write from the committed inputs. The generation is
     /// assembled from the committed shards, which must themselves be the
     /// rebuilt ones.
-    fn expected(&mut self, shards: &BTreeMap<String, ValidatedShard>) -> Result<Expected> {
+    fn expected(&mut self, shards: &BTreeMap<String, Rc<ValidatedShard>>) -> Result<Expected> {
         let mut expected = Expected::default();
         let manifest = format!("{}/{DATASET_MANIFEST}", dataset::DATASET_ROOT);
         if !self.root.join(&manifest).exists() {
@@ -345,10 +347,11 @@ impl Checker<'_> {
 }
 
 /// What is wrong below `datasets/fkb` of the repository at `root`.
-pub(crate) fn check(root: &Path) -> Result<Vec<String>> {
+pub(crate) fn check(root: &Path, cache: &mut ShardCache) -> Result<Vec<String>> {
     let mut checker = Checker {
         root,
         validators: Validators::load(root)?,
+        cache,
         record_schema: load_json(&root.join(RECORD_SCHEMA))?,
         errors: Vec::new(),
     };
@@ -377,4 +380,26 @@ pub(crate) fn check(root: &Path) -> Result<Vec<String>> {
     let expected = checker.expected(&shards)?;
     checker.compare(&files, &expected)?;
     Ok(checker.errors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::kb::ledger::check_committed_ledger_with;
+
+    /// The ledger names its shards through the generation manifest, not by
+    /// walking `datasets/fkb`: both must come to the same directories, or the
+    /// shards would silently be checked twice.
+    #[test]
+    fn the_ledger_reuses_the_shards_that_the_dataset_check_read() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut cache = ShardCache::default();
+
+        assert_eq!(check(&root, &mut cache).unwrap(), Vec::<String>::new());
+        let read = cache.len();
+        check_committed_ledger_with(&root, &mut cache).unwrap();
+
+        assert!(read > 0);
+        assert_eq!(cache.len(), read);
+    }
 }
